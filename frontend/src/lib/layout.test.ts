@@ -57,6 +57,14 @@ describe("page layout", () => {
     expect(moveTo(rows, "a", "c", "right")[0]).toEqual([spot("b", 0.2), spot("c", 0.2), spot("a", 0.6)]);
   });
 
+  it("makes room in its row for a panel that had been pushed onto the next line", () => {
+    // The roller made as wide as the page: the calculator, still in its row, is on the next line.
+    const rows: Row[] = [[spot("roller", 1), spot("calc", 0.05)]];
+    const back = moveTo(rows, "calc", "roller", "right");
+    expect(ids(back)).toEqual([["roller", "calc"]]);
+    expect(parts(back[0])).toEqual([0.5, 0.5]);
+  });
+
   it("stacks a panel above or below another, and takes it out of a stack", () => {
     const rows: Row[] = [[spot("a", 0.5), spot("b", 0.5)], [spot("c", 1)]];
     const stacked = moveTo(rows, "c", "b", "below");

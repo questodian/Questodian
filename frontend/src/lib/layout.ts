@@ -148,8 +148,9 @@ export function moveTo(rows: Row[], id: string, target: string, side: Side): Row
       return { ...s, ids };
     })));
   }
-  if (from === r && rows[r][at].ids.length === 1) {
-    if (at === i) return rows;
+  // Along its own row, a panel on its own keeps its width, as long as the row fits on one line
+  // (if a spot was made wide enough to push the rest onto the next line, it's placed as if joining).
+  if (from === r && rows[r][at].ids.length === 1 && rows[r].reduce((sum, s) => sum + s.part, 0) <= 1.001) {
     const spot = rows[r][at];
     const row = rows[r].filter((_, j) => j !== at);
     row.splice(row.indexOf(rows[r][i]) + (side === "right" ? 1 : 0), 0, spot);
