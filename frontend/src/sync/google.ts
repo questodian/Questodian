@@ -136,12 +136,16 @@ export async function signOutOfGoogle() {
   }
 }
 
-// ---------------------------------------------------------------- the desktop app
+// ---------------------------------------------------------------- the app on this computer
 
-// The desktop app signs in through the system browser and keeps a lasting sign-in itself
-// (src-tauri/src/google.rs); the page asks it for an access token when it needs one.
+// The desktop app and `questodian serve` sign in through the system browser and keep a lasting
+// sign-in themselves (crates/google); the page asks them for an access token when it needs one.
 
-export interface DesktopGoogle {
+/** Whether the app on this computer signs in (the desktop app, `questodian serve`), rather than
+ *  the page (the web version, which has no app behind it). */
+export const signsInHere = () => import.meta.env.MODE !== "web";
+
+export interface LocalGoogle {
   /** This build can sign in (it was built with the client's secret). */
   available: boolean;
   connected: boolean;
@@ -154,28 +158,30 @@ async function desktop<T>(method: string, path: string): Promise<T> {
   const res = await fetch(`/desktop/google${path}`, { method });
   const data = (await res.json().catch(() => ({}))) as T & { detail?: string };
   if (res.status === 401) throw new DriveError(401, data.detail || "sign in to Google again");
+  // `questodian serve` signs in only for a browser on its own computer, not players' devices.
+  if (res.status === 403) throw new DriveError(403, "sync is set up on the computer Questodian runs on");
   if (!res.ok) throw new Error(data.detail || `${res.status}`);
   return data;
 }
 
-export const desktopGoogle = () => desktop<DesktopGoogle>("GET", "");
+export const localGoogle = () => desktop<LocalGoogle>("GET", "");
 
 /** Sign in: the browser opens Google's page, and this waits until you're done there (or it's
  *  cancelled, or gave up after 5 minutes). */
-export async function desktopSignIn(): Promise<void> {
-  let state = await desktop<DesktopGoogle>("POST", "/connect");
+export async function localSignIn(): Promise<void> {
+  let state = await desktop<LocalGoogle>("POST", "/connect");
   while (state.signing_in) {
     await new Promise((r) => setTimeout(r, 1000));
-    state = await desktopGoogle();
+    state = await localGoogle();
   }
   if (!state.connected || state.error) throw new Error(state.error || "not signed in");
 }
 
-export const desktopCancelSignIn = () => desktop("POST", "/cancel");
+export const localCancelSignIn = () => desktop("POST", "/cancel");
 
-export const desktopSignOut = () => desktop("POST", "/disconnect");
+export const localSignOut = () => desktop("POST", "/disconnect");
 
 /** An access token; `fresh` for a new one (Google refused the last). */
-export async function desktopToken(fresh = false): Promise<string> {
+export async function localToken(fresh = false): Promise<string> {
   return (await desktop<{ access_token: string }>("GET", fresh ? "/token/fresh" : "/token")).access_token;
 }

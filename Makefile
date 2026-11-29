@@ -59,9 +59,9 @@ pwa: wasm ## Build the web version (installable, offline) into frontend/dist-web
 
 test: ## Rust: format check, lint and tests
 	cargo fmt --all --check
-	cargo clippy -p questodian-core -p questodian-cli --all-targets -- -D warnings
+	cargo clippy -p questodian-core -p questodian-cli -p questodian-google --all-targets -- -D warnings
 	cargo clippy -p questodian-core -p questodian-web --target wasm32-unknown-unknown -- -D warnings
-	cargo test -p questodian-core -p questodian-cli
+	cargo test -p questodian-core -p questodian-cli -p questodian-google
 
 typecheck: ## Typecheck and test the frontend
 	$(NPM) run typecheck

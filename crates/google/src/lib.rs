@@ -1,4 +1,5 @@
-//! Signing in to Google for sync, the way Google's guide for desktop apps says (RFC 8252): the
+//! Signing in to Google for sync on this computer, for the desktop app (src-tauri) and
+//! `questodian serve` (crates/cli), the way Google's guide for desktop apps says (RFC 8252): the
 //! system browser opens Google's page, which sends you back to a listener on this computer
 //! (`http://127.0.0.1:<port>`), with PKCE (the code is useless without a verifier only this app
 //! holds) and a random `state` (so no other page can pass its own sign-in off as yours). Only
@@ -11,7 +12,9 @@
 //! way the web version does (frontend/src/sync/).
 //!
 //! Signing in runs in the background: the page starts it, then asks how it's going, and can
-//! cancel it. The desktop client's secret is added when building (build.rs). Google says a
+//! cancel it. Both apps answer the same routes ([`answer`]) and keep the sign-in in the same
+//! place, so signing in with one signs in the other. The desktop client's secret is added when
+//! building (build.rs). Google says a
 //! desktop app's secret can't be kept secret, and doesn't rely on it; it's only kept out of the
 //! repository. A build without it can't sign in.
 
@@ -69,13 +72,20 @@ pub struct Status {
     error: Option<String>,
 }
 
+/// The current access token. The refresh token isn't held here: it's read from where it's kept
+/// each time, as the desktop app and `questodian serve` share it, and either may sign in or out.
 #[derive(Default)]
 struct Tokens {
-    /// The refresh token: `None` until read from where it's kept.
-    refresh: Option<Option<String>>,
-    /// The current access token and when Google stops taking it (wall-clock time, so a computer
-    /// asleep meanwhile doesn't make it look younger than it is).
-    access: Option<(String, SystemTime)>,
+    access: Option<Access>,
+}
+
+struct Access {
+    /// The refresh token it came from: it's used only while that's still the one kept.
+    from: String,
+    token: String,
+    /// When Google stops taking it (wall-clock time, so a computer asleep meanwhile doesn't make
+    /// it look younger than it is).
+    until: SystemTime,
 }
 
 enum SignIn {
@@ -87,6 +97,8 @@ enum SignIn {
 pub struct Google {
     /// The fallback file, in the app's settings folder.
     file: PathBuf,
+    /// Whether the credential store is used (not by tests, which mustn't touch a real sign-in).
+    keyring: bool,
     /// Held while tokens are read, refreshed or replaced, so those never cross.
     tokens: tokio::sync::Mutex<Tokens>,
     signing: Mutex<SignIn>,
@@ -119,16 +131,20 @@ impl Google {
     pub fn new(config_dir: PathBuf) -> Google {
         Google {
             file: config_dir.join("google-sync.token"),
+            keyring: true,
             tokens: Default::default(),
             signing: Mutex::new(SignIn::Idle),
         }
     }
 
+    /// Keeping the sign-in only in a file in `dir`, never the credential store: for tests, so a
+    /// real sign-in on the computer running them is left alone.
+    pub fn file_only(dir: PathBuf) -> Google {
+        Google { keyring: false, ..Google::new(dir) }
+    }
+
     pub async fn status(&self) -> Status {
-        let connected = {
-            let mut tokens = self.tokens.lock().await;
-            self.refresh_token(&mut tokens).await.is_some()
-        };
+        let connected = self.stored().await.is_some();
         let (signing_in, error) = match &*self.signing.lock().expect("not poisoned") {
             SignIn::Idle => (false, None),
             SignIn::Waiting(_) => (true, None),
@@ -149,7 +165,7 @@ impl Google {
             *signing = SignIn::Waiting(cancel.clone());
         }
         let google = self.clone();
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             let result = google.sign_in(open, &cancel).await;
             *google.signing.lock().expect("not poisoned") = match result {
                 Ok(()) => SignIn::Idle,
@@ -219,13 +235,13 @@ impl Google {
         }
         let refresh = tokens.refresh_token.ok_or("Google gave no lasting sign-in: try again")?;
         let mut held = self.tokens.lock().await;
-        let previous = self.refresh_token(&mut held).await;
+        let previous = self.stored().await;
         self.keep(refresh.clone()).await?;
         if let Some(previous) = previous.filter(|p| *p != refresh) {
             revoke(&previous).await; // the sign-in this one replaces
         }
-        held.refresh = Some(Some(refresh));
-        held.access = Some((tokens.access_token, SystemTime::now() + Duration::from_secs(tokens.expires_in)));
+        let until = SystemTime::now() + Duration::from_secs(tokens.expires_in);
+        held.access = Some(Access { from: refresh, token: tokens.access_token, until });
         Ok(())
     }
 
@@ -233,16 +249,16 @@ impl Google {
     /// the last one).
     pub async fn access_token(&self, fresh: bool) -> Result<(String, u64), Problem> {
         let mut held = self.tokens.lock().await;
+        let refresh = self.stored().await.ok_or_else(|| Problem::SignIn("not signed in to Google".into()))?;
         if !fresh
-            && let Some((token, until)) = &held.access
-            && let Ok(left) = until.duration_since(SystemTime::now())
+            && let Some(access) = &held.access
+            && access.from == refresh
+            && let Ok(left) = access.until.duration_since(SystemTime::now())
             && left > MARGIN
         {
-            return Ok((token.clone(), left.as_secs()));
+            return Ok((access.token.clone(), left.as_secs()));
         }
         held.access = None;
-        let refresh =
-            self.refresh_token(&mut held).await.ok_or_else(|| Problem::SignIn("not signed in to Google".into()))?;
         let response = client()
             .post(TOKEN)
             .form(&[
@@ -257,55 +273,49 @@ impl Google {
         let tokens = match read_tokens(response).await {
             Ok(tokens) => tokens,
             Err(Problem::SignIn(e)) => {
-                // Withdrawn or expired: it's no use any more.
-                self.forget().await;
-                held.refresh = Some(None);
+                // Withdrawn or expired: it's no use any more (unless the other app has kept a new
+                // sign-in meanwhile, which stays).
+                self.forget(Some(refresh)).await;
                 return Err(Problem::SignIn(e));
             }
             Err(e) => return Err(e),
         };
-        held.access = Some((tokens.access_token.clone(), SystemTime::now() + Duration::from_secs(tokens.expires_in)));
+        let until = SystemTime::now() + Duration::from_secs(tokens.expires_in);
+        held.access = Some(Access { from: refresh, token: tokens.access_token.clone(), until });
         Ok((tokens.access_token, tokens.expires_in))
     }
 
-    /// Sign out: Google withdraws the tokens (if it can be reached), and they're forgotten here.
+    /// Sign out: Google withdraws the tokens (if it can be reached), and they're forgotten here
+    /// (for both apps: they share the sign-in).
     pub async fn sign_out(&self) {
         let mut held = self.tokens.lock().await;
-        if let Some(refresh) = self.refresh_token(&mut held).await {
+        if let Some(refresh) = self.stored().await {
             revoke(&refresh).await;
         }
-        self.forget().await;
-        *held = Tokens { refresh: Some(None), access: None };
+        self.forget(None).await;
+        held.access = None;
     }
 
-    /// The refresh token, read from where it's kept the first time.
-    async fn refresh_token(&self, held: &mut Tokens) -> Option<String> {
-        if held.refresh.is_none() {
-            let file = self.file.clone();
-            let found = tokio::task::spawn_blocking(move || {
-                let from_keyring = keyring::Entry::new(KEYRING.0, KEYRING.1).and_then(|e| e.get_password()).ok();
-                from_keyring.or_else(|| std::fs::read_to_string(&file).ok())
-            })
-            .await
-            .ok()
-            .flatten();
-            held.refresh = Some(found.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()));
-        }
-        held.refresh.clone().flatten()
+    /// The refresh token, from where it's kept.
+    async fn stored(&self) -> Option<String> {
+        let (file, keyring) = (self.file.clone(), self.keyring);
+        tokio::task::spawn_blocking(move || stored_in(&file, keyring)).await.ok().flatten()
     }
 
     /// Keep the refresh token: in the credential store, else in a file only this user can read;
     /// never in both, so an old one can't come back from the other.
     async fn keep(&self, refresh: String) -> Result<(), String> {
-        let file = self.file.clone();
+        let (file, keyring) = (self.file.clone(), self.keyring);
         tokio::task::spawn_blocking(move || {
-            let entry = keyring::Entry::new(KEYRING.0, KEYRING.1);
-            if entry.as_ref().is_ok_and(|e| e.set_password(&refresh).is_ok()) {
-                let _ = std::fs::remove_file(&file);
-                return Ok(());
-            }
-            if let Ok(entry) = entry {
-                let _ = entry.delete_credential();
+            if keyring {
+                let entry = keyring::Entry::new(KEYRING.0, KEYRING.1);
+                if entry.as_ref().is_ok_and(|e| e.set_password(&refresh).is_ok()) {
+                    let _ = std::fs::remove_file(&file);
+                    return Ok(());
+                }
+                if let Ok(entry) = entry {
+                    let _ = entry.delete_credential();
+                }
             }
             if let Some(dir) = file.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| format!("couldn't keep the sign-in: {e}"))?;
@@ -316,16 +326,28 @@ impl Google {
         .map_err(|e| e.to_string())?
     }
 
-    async fn forget(&self) {
-        let file = self.file.clone();
+    /// Forget the kept refresh token; with `only`, only if it's still that one.
+    async fn forget(&self, only: Option<String>) {
+        let (file, keyring) = (self.file.clone(), self.keyring);
         let _ = tokio::task::spawn_blocking(move || {
-            if let Ok(entry) = keyring::Entry::new(KEYRING.0, KEYRING.1) {
+            if only.is_some() && stored_in(&file, keyring) != only {
+                return;
+            }
+            if keyring && let Ok(entry) = keyring::Entry::new(KEYRING.0, KEYRING.1) {
                 let _ = entry.delete_credential();
             }
             let _ = std::fs::remove_file(&file);
         })
         .await;
     }
+}
+
+/// The refresh token in the credential store (if it's used), else in the fallback file.
+fn stored_in(file: &std::path::Path, keyring: bool) -> Option<String> {
+    let from_keyring =
+        if keyring { keyring::Entry::new(KEYRING.0, KEYRING.1).and_then(|e| e.get_password()).ok() } else { None };
+    let found = from_keyring.or_else(|| std::fs::read_to_string(file).ok())?;
+    Some(found.trim().to_string()).filter(|t| !t.is_empty())
 }
 
 async fn revoke(token: &str) {
@@ -425,6 +447,58 @@ fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     }
 }
 
+/// Where the desktop app keeps its settings, and the sign-in when there's no credential store:
+/// the system's settings folder and the app's identifier, as Tauri works it out
+/// (`app_config_dir`), so `questodian serve` finds the same one.
+pub fn config_dir() -> PathBuf {
+    let home = std::env::home_dir().unwrap_or_default();
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Roaming"))
+    } else if cfg!(target_os = "macos") {
+        home.join("Library").join("Application Support")
+    } else {
+        let config = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
+        config.unwrap_or_else(|| home.join(".config"))
+    };
+    base.join("app.questodian.desktop")
+}
+
+/// An answer to the page: a status code and JSON.
+pub struct Answer {
+    pub status: u16,
+    pub body: serde_json::Value,
+}
+
+/// The page's routes, after `/desktop/google`: `GET` whether this build can sign in, whether
+/// it's signed in, and how a sign-in is going; `POST /connect` (`open` opens Google's page in the
+/// browser; follow it with `GET`); `POST /cancel`; `GET /token` (an access token; `/token/fresh`
+/// for a new one; 401 if it needs signing in again); `POST /disconnect`. `None` for anything else.
+pub async fn answer(
+    google: &Arc<Google>,
+    method: &str,
+    rest: &str,
+    open: impl FnOnce(String) -> Result<(), String> + Send + 'static,
+) -> Option<Answer> {
+    let json = |status: u16, body: serde_json::Value| Some(Answer { status, body });
+    match (method, rest) {
+        ("GET", "") => {}
+        ("POST", "/connect") => google.start_sign_in(open),
+        ("POST", "/cancel") => google.cancel_sign_in(),
+        ("GET", "/token" | "/token/fresh") => {
+            return match google.access_token(rest.ends_with("/fresh")).await {
+                Ok((token, expires_in)) => {
+                    json(200, serde_json::json!({"access_token": token, "expires_in": expires_in}))
+                }
+                Err(Problem::SignIn(e)) => json(401, serde_json::json!({"detail": e})),
+                Err(Problem::Other(e)) => json(502, serde_json::json!({"detail": e})),
+            };
+        }
+        ("POST", "/disconnect") => google.sign_out().await,
+        _ => return None,
+    }
+    json(200, serde_json::to_value(google.status().await).expect("the status serializes"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -477,5 +551,22 @@ mod tests {
         let waiting = tokio::spawn(async move { wait_for_code(&listener, "right").await });
         visit(port, &[b"GET /?state=right&error=access_denied HTTP/1.1\r\n\r\n"]).await;
         assert_eq!(waiting.await.unwrap(), Err("Google sign-in was cancelled".into()));
+    }
+
+    /// The desktop app and `questodian serve` share the kept sign-in: each sees the other's new
+    /// one without restarting, and one whose old sign-in Google refused doesn't delete it.
+    #[tokio::test]
+    async fn a_sign_in_kept_by_the_other_app_is_seen_and_not_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let google = Google::file_only(dir.path().to_path_buf());
+        let file = dir.path().join("google-sync.token");
+        assert_eq!(google.stored().await, None);
+        std::fs::write(&file, "new\n").unwrap(); // the other app signs in
+        assert_eq!(google.stored().await.as_deref(), Some("new"));
+        assert!(google.status().await.connected);
+        google.forget(Some("old".into())).await; // this app's old one was refused
+        assert_eq!(google.stored().await.as_deref(), Some("new"));
+        google.forget(Some("new".into())).await;
+        assert_eq!(google.stored().await, None);
     }
 }

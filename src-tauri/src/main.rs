@@ -7,12 +7,11 @@
 //!
 //! Addresses under `/desktop/` belong to the desktop app itself (see [`desktop`]): the
 //! players' window for a second screen, the update check (`updates.rs`), and signing in to
-//! Google for sync (`google.rs`).
+//! Google for sync (crates/google).
 //! Set `QUESTODIAN_LOG=1` to print every request.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod google;
 mod updates;
 
 use std::borrow::Cow;
@@ -21,9 +20,9 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, Request, Response, StatusCode, header};
-use google::Google;
 use questodian_core::db::{self, Database};
 use questodian_core::server::{self, App, Ui};
+use questodian_google::{self as google, Google};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use tower::ServiceExt;
@@ -146,41 +145,22 @@ async fn desktop(app: &AppHandle, method: &Method, rest: &str, body: &[u8]) -> R
     }
 }
 
-/// Signing in to Google for sync (google.rs): `GET` whether this build can, whether it's signed
-/// in, and how a sign-in is going; `POST /connect` (opens the browser; follow it with `GET`);
-/// `POST /cancel`; `GET /token` (an access token; `/token/fresh` for a new one; 401 if it needs
-/// signing in again); `POST /disconnect`.
+/// Signing in to Google for sync: the routes are questodian-google's; the browser opens with
+/// the opener plugin.
 async fn google_route(app: &AppHandle, method: &Method, rest: &str) -> Response<Vec<u8>> {
     let google = app.state::<Arc<Google>>().inner().clone();
-    let json = |code: StatusCode, value: serde_json::Value| {
-        Response::builder()
-            .status(code)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(value.to_string().into_bytes())
-            .expect("a valid response")
+    let opener = app.clone();
+    let open = move |url: String| {
+        opener.opener().open_url(url, None::<&str>).map_err(|e| format!("couldn't open your browser: {e}"))
     };
-    match (method.as_str(), rest) {
-        ("GET", "") => {}
-        ("POST", "/connect") => {
-            let opener = app.clone();
-            google.start_sign_in(move |url| {
-                opener.opener().open_url(url, None::<&str>).map_err(|e| format!("couldn't open your browser: {e}"))
-            });
-        }
-        ("POST", "/cancel") => google.cancel_sign_in(),
-        ("GET", "/token" | "/token/fresh") => {
-            return match google.access_token(rest.ends_with("/fresh")).await {
-                Ok((token, expires_in)) => {
-                    json(StatusCode::OK, serde_json::json!({"access_token": token, "expires_in": expires_in}))
-                }
-                Err(google::Problem::SignIn(e)) => json(StatusCode::UNAUTHORIZED, serde_json::json!({"detail": e})),
-                Err(google::Problem::Other(e)) => json(StatusCode::BAD_GATEWAY, serde_json::json!({"detail": e})),
-            };
-        }
-        ("POST", "/disconnect") => google.sign_out().await,
-        _ => return status(StatusCode::NOT_FOUND),
+    match google::answer(&google, method.as_str(), rest, open).await {
+        Some(answer) => Response::builder()
+            .status(answer.status)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(answer.body.to_string().into_bytes())
+            .expect("a valid response"),
+        None => status(StatusCode::NOT_FOUND),
     }
-    json(StatusCode::OK, serde_json::to_value(google.status().await).expect("the status serializes"))
 }
 
 /// `GET` the state; `PUT {check, announced}`; `POST /check`, `/install` or `/page`.

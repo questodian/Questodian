@@ -35,6 +35,9 @@ API still works.
 | `--no-browser` | Don't open a browser window |
 | `--web-dir <folder>` | Serve the built UI from this folder (default `frontend/dist`) |
 
+Sync through Google Drive works here as in the desktop app, from a browser on this computer: see
+[Sync](sync.md).
+
 ## roll and calc
 
 ```bash

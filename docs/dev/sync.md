@@ -73,17 +73,36 @@ The core does no networking: the page holds the cloud's sign-in and moves the fi
 - **Web version** (`frontend/src/sync/google.ts`): Google Identity Services' token flow, with the
   web client (origin `https://veloxity343.github.io`). An access token lasts an hour and there's
   no refresh token, so sync pauses until a tap (the popup then closes by itself).
-- **Desktop app** (`src-tauri/src/google.rs`, routes under `/desktop/google`): the system browser,
+- **Desktop app and `questodian serve`** (`crates/google`, routes under `/desktop/google` that both
+  answer the same way: `questodian_google::answer`): the system browser,
   a loopback listener on `127.0.0.1`, PKCE (S256) and `state`, as RFC 8252 and Google's guide for
   desktop apps say; the desktop client. The refresh token stays in Rust, in the OS credential store
-  (`keyring`), or a file only the user can read (`google-sync.token` in the app's settings folder)
-  where there's none; the page gets access tokens from `GET /desktop/google/token` (401: sign in
-  again).
+  (`keyring`), or a file only the user can read (`google-sync.token` in the desktop app's settings
+  folder, which `serve` works out the same way: `questodian_google::config_dir`) where there's
+  none, so signing in with one signs in the other. It's read from there each time (not held in
+  memory), and one that Google refuses is deleted only if it's still the one kept, so the two
+  apps can't undo each other's sign-in. The page gets access tokens from `GET
+  /desktop/google/token` (401: sign in again); it uses these routes whenever it isn't the web
+  version (`signsInHere` in `sync/google.ts`).
+- **`serve` answers them only for this computer** (`crates/cli/src/google.rs`): a request from a
+  loopback address, to `localhost`, `127.0.0.1` or `[::1]` (not a name another site could point at
+  this computer), with no `Origin` or the app's own. Anything else gets 403, so with `--host
+  0.0.0.0` players' devices can't get the token; their Sync panel says sync is set up on the
+  computer Questodian runs on. It does answer any program on this computer, other users' included:
+  the same is true of `/api`, which holds the campaigns, and the token reaches only Questodian's
+  folder in Drive.
+- **Each browser connects with a tap** (sync settings are per page, in `localStorage`). A page
+  takes up a sign-in by itself only if it started it (a reload while signing in); **Connect** on
+  this computer uses the app's sign-in if it has one, without going to Google. **Disconnect**
+  there signs out of Google for both apps (it asks first). The desktop app and `serve` share the
+  database, so both can sync at once if both are connected: `outgoing` runs in `BEGIN IMMEDIATE`,
+  so they never send the same change file name; at worst one's `sent` is refused (an error that
+  clears on the next sync) and a change file is sent twice, which other devices apply once.
 - **The desktop client's secret** isn't in the repository. Release builds get it from the
   `GOOGLE_DESKTOP_CLIENT_SECRET` Actions secret; local builds from a `.google-desktop-secret` file
   at the top of the repository, or of the main checkout when building in a git worktree (git
   ignores it). `make` passes its contents to the build, which notices when it's added or changed;
-  `src-tauri/build.rs` also reads it for a plain `cargo` build. Without it the app builds and runs,
+  `crates/google/build.rs` also reads it for a plain `cargo` build. Without it the app builds and runs,
   but can't sign in. Google treats a desktop app's secret as not confidential.
 - **Signing in runs in the background:** `POST /desktop/google/connect` starts it, `GET
   /desktop/google` says how it's going, `POST /desktop/google/cancel` stops it. The listener
