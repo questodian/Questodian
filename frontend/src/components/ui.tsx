@@ -1,6 +1,6 @@
 // Form controls and small building blocks shared by the views.
 
-import { useEffect, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { markdown } from "../lib/markdown";
 import { hpLevel, titleCase } from "../lib/util";
 import { useApp } from "../context/app";
@@ -91,6 +91,30 @@ export function Select({ value, options, onChange, ...rest }: Omit<InputHTMLAttr
 
 export function Checkbox({ checked, onChange, ...rest }: InputProps & { checked: boolean; onChange: (v: boolean) => void }) {
   return <input type="checkbox" {...rest} checked={!!checked} onChange={(e) => onChange(e.target.checked)} />;
+}
+
+/** A ⋯ button that opens a short list of actions; it closes on a choice, a tap elsewhere or Escape. */
+export function Menu({ label, className = "btn small ghost", children }: { label: string; className?: string; children: ReactNode }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const el = menu.current;
+      if (!el?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !el.contains(e.target as Node)) el.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, []);
+  return (
+    <details ref={menu} className="menu">
+      <summary className={className} aria-label={label} title={label}>⋯</summary>
+      <div className="menu-pop" onClick={(e) => (e.target as HTMLElement).closest("button") && menu.current && (menu.current.open = false)}>{children}</div>
+    </details>
+  );
 }
 
 export function EmptyState({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {

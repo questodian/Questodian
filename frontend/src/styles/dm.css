@@ -272,13 +272,6 @@ h1, h2, h3 { font-weight: 700; letter-spacing: 0.005em; }
   .combatant .ac, .combatant .eye { display: none; }
 }
 .add-panel { border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
-.menu { position: relative; }
-.menu summary { list-style: none; }
-.menu summary::-webkit-details-marker { display: none; }
-.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; min-width: 180px; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
-.menu-pop button { background: none; border: 0; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
-.menu-pop button:hover { background: var(--accent-soft); }
-.menu-pop button.danger { color: var(--bad); }
 
 /* ---------------------------------------------------------------- right panel */
 .right-panel { display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }

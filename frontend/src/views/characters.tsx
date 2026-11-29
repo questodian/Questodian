@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import { Board } from "../components/board";
+import { ArrangeButton, Board } from "../components/board";
 import { Checkbox, EmptyState, Field, HpBar, LoadError, Loading, SaveStatus, TextInput } from "../components/ui";
 import { useApp } from "../context/app";
 import { useDice } from "../context/dice";
@@ -243,6 +243,7 @@ function Sheet({ initial, campaigns }: { initial: Character; campaigns: Campaign
           <button type="button" className="btn" onClick={async () => { await flush(); downloadJson(`${slug(ch.name, "character")}.character.json`, await api.exportOne("characters", id)); }}>Export .json</button>
           <button type="button" className="btn" onClick={duplicate}>Duplicate</button>
           <button type="button" className="btn danger" onClick={remove}>Delete</button>
+          <ArrangeButton board={built && b && rules ? "built-sheet" : "sheet"} />
         </div>
       </header>
       {built && b && rules ? (

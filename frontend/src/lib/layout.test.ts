@@ -1,85 +1,89 @@
 import { describe, expect, it } from "vitest";
-import { current, evenOut, moveTo, nudge, pack, resize, sideOf, type Row, type Width } from "./layout";
+import { current, evenOut, moveTo, nextTo, ownRow, pack, resize, sideOf, type Row, type Spot, type Width } from "./layout";
 
-const ids = (rows: Row[]) => rows.map((row) => row.map((s) => s.id));
+/** The rows as panel ids: a spot of one panel as its id, a stack as a list. */
+const ids = (rows: Row[]) => rows.map((row) => row.map((s) => (s.ids.length === 1 ? s.ids[0] : s.ids)));
+const parts = (row: Row) => row.map((s) => Math.round(s.part * 100) / 100);
 const widths: Record<string, Width> = { who: "full", a: "third", b: "third", c: "third", d: "half", e: "two-thirds" };
 const width = (id: string) => widths[id];
+const spot = (id: string, part: number, more: string[] = []): Spot => ({ key: id, ids: [id, ...more], part });
+const all = () => true;
 
 describe("page layout", () => {
   it("packs panels into rows no wider than the page", () => {
-    expect(ids(pack(["who", "a", "b", "c", "d", "e", "x"], width))).toEqual([["who"], ["a", "b", "c"], ["d"], ["e"], ["x"]]);
+    const rows = pack(["who", "a", "b", "c", "d", "e", "x"], width);
+    expect(ids(rows)).toEqual([["who"], ["a", "b", "c"], ["d"], ["e"], ["x"]]);
+    expect(parts(rows[1])).toEqual([0.33, 0.33, 0.33]);
   });
 
   it("turns a layout saved before rows into rows, keeping its order and widths", () => {
-    const saved = { order: ["c", "a", "gone"], width: { c: "half" as Width, a: "half" as Width }, hidden: ["a", "gone"], collapsed: [], height: { c: 300 } };
+    const saved = { order: ["c", "a", "gone"], width: { c: "half", a: "half" }, hidden: ["a", "gone"], collapsed: [], height: { c: 300 } };
     const layout = current(saved, ["a", "b", "c"], width);
     expect(ids(layout.rows)).toEqual([["c", "a"], ["b"]]);
     expect(layout.hidden).toEqual(["a"]);
+    // Its heights were fixed (with a scroll bar); they're kept as least heights.
+    expect(layout.height).toEqual({ c: 300 });
   });
 
   it("keeps saved rows, leaving out panels that are gone and adding new ones at the end", () => {
-    const saved = { rows: [[{ id: "a", share: 2 }, { id: "gone", share: 1 }], [{ id: "gone2", share: 1 }], [{ id: "b", share: 1 }, { id: "a", share: 1 }]] };
-    expect(ids(current(saved, ["a", "b", "c", "d"], width).rows)).toEqual([["a"], ["b"], ["c", "d"]]);
-  });
-
-  it("moves a panel beside another, or into a row of its own", () => {
-    const rows = pack(["a", "b", "c", "d"], width);
-    expect(ids(moveTo(rows, "d", "a", "right"))).toEqual([["a", "d", "b", "c"]]);
-    expect(ids(moveTo(rows, "a", "d", "above"))).toEqual([["b", "c"], ["a"], ["d"]]);
-    // Its own row left empty goes.
-    expect(ids(moveTo(rows, "d", "b", "below"))).toEqual([["a", "b", "c"], ["d"]]);
-    expect(ids(moveTo(rows, "a", "a", "left"))).toEqual(ids(rows));
-  });
-
-  it("gives a panel joining a row an average share of it", () => {
-    const rows: Row[] = [[{ id: "a", share: 1 }, { id: "b", share: 3 }], [{ id: "c", share: 5 }]];
-    expect(moveTo(rows, "c", "a", "left")[0][0]).toEqual({ id: "c", share: 2 });
-  });
-
-  it("moves with the buttons, across rows at the ends", () => {
-    const rows = pack(["a", "b", "c", "d"], width);
-    expect(ids(nudge(rows, "a", "right"))).toEqual([["b", "a", "c"], ["d"]]);
-    expect(ids(nudge(rows, "c", "right"))).toEqual([["a", "b"], ["c", "d"]]);
-    expect(ids(nudge(rows, "d", "left"))).toEqual([["a", "b", "c", "d"]]);
-    expect(ids(nudge(rows, "d", "up"))).toEqual([["a", "b", "c", "d"]]);
-    expect(ids(nudge(rows, "b", "down"))).toEqual([["a", "c"], ["d", "b"]]);
-    expect(ids(nudge(rows, "a", "up"))).toEqual([["a"], ["b", "c"], ["d"]]);
-    expect(ids(nudge(rows, "d", "down"))).toEqual(ids(rows));
-  });
-
-  it("resizes against the neighbour on the right, keeping the row full", () => {
-    const rows: Row[] = [[{ id: "a", share: 2 }, { id: "b", share: 2 }, { id: "c", share: 2 }]];
-    expect(resize(rows, "a", 0.75)[0].map((s) => s.share)).toEqual([3, 1, 2]);
-    expect(resize(rows, "a", 2)[0].map((s) => s.share)).toEqual([4, 0, 2]);
-    expect(resize(rows, "c", 0.5)).toBe(rows);
-    expect(evenOut(rows, "b")[0].map((s) => s.share)).toEqual([1, 1, 1]);
-  });
-
-  it("resizes against the next panel seen, past a hidden one", () => {
-    const rows: Row[] = [[{ id: "a", share: 1 }, { id: "b", share: 1 }, { id: "c", share: 1 }]];
-    expect(resize(rows, "a", 0.75, new Set(["b"]))[0].map((s) => s.share)).toEqual([1.5, 1, 0.5]);
-  });
-
-  it("steps over hidden panels with the buttons", () => {
-    const rows: Row[] = [[{ id: "h", share: 1 }], [{ id: "a", share: 1 }, { id: "b", share: 1 }, { id: "c", share: 1 }]];
-    const away = new Set(["b", "h"]);
-    expect(ids(nudge(rows, "a", "right", away))).toEqual([["h"], ["b", "c", "a"]]);
-    // Nothing seen above, and nothing else seen in its row to make a row of its own from.
-    expect(nudge([[{ id: "a", share: 1 }, { id: "b", share: 1 }]], "a", "up", new Set(["b"]))).toEqual([[{ id: "a", share: 1 }, { id: "b", share: 1 }]]);
-  });
-
-  it("keeps a panel's width when it moves along its own row", () => {
-    const rows: Row[] = [[{ id: "a", share: 4 }, { id: "b", share: 1 }, { id: "c", share: 1 }]];
-    expect(moveTo(rows, "a", "c", "right")[0]).toEqual([{ id: "b", share: 1 }, { id: "c", share: 1 }, { id: "a", share: 4 }]);
-    expect(nudge(rows, "a", "right")[0][1]).toEqual({ id: "a", share: 4 });
+    const saved = { rows: [[{ key: "a", ids: ["a", "gone"], part: 0.6 }, { key: "g", ids: ["gone"], part: 0.4 }], [{ key: "x", ids: ["b", "a"], part: 1 }]] };
+    const layout = current(saved, ["a", "b", "c", "d"], width);
+    expect(ids(layout.rows)).toEqual([["a"], ["b"], ["c", "d"]]);
+    expect(new Set(layout.rows.flat().map((s) => s.key)).size).toBe(4);
   });
 
   it("lays out the page's own layout when what's saved is damaged", () => {
-    for (const bad of [null, "garbage", 42, [], { order: "abc" }, { rows: {} }, { rows: [null, [null, { id: 3 }, { id: "a", share: -1 }]] }, { hidden: "a" }, { order: ["a"], width: { a: "quarter" } }]) {
+    for (const bad of [null, "garbage", 42, [], { order: "abc" }, { rows: {} }, { rows: [null, [null, { ids: [3] }, { ids: ["a"], part: -1, key: 5 }]] }, { hidden: "a" }, { order: ["a"], width: { a: "quarter" } }, { height: { a: "tall", b: -4, gone: 9 } }]) {
       const layout = current(bad, ["a", "b"], width);
-      expect(layout.rows.flat().map((s) => s.id).sort()).toEqual(["a", "b"]);
-      expect(layout.rows.flat().every((s) => s.share > 0)).toBe(true);
+      expect(layout.rows.flat().flatMap((s) => s.ids).sort()).toEqual(["a", "b"]);
+      expect(layout.rows.flat().every((s) => s.part > 0 && typeof s.key === "string")).toBe(true);
+      expect(layout.height).toEqual({});
     }
+  });
+
+  it("moves a panel beside another, making room for it in that row", () => {
+    const rows = pack(["a", "b", "c", "d"], width);
+    const moved = moveTo(rows, "d", "a", "right");
+    expect(ids(moved)).toEqual([["a", "d", "b", "c"]]);
+    expect(parts(moved[0])).toEqual([0.25, 0.25, 0.25, 0.25]);
+    // The row it left widens to fill the page.
+    const left = moveTo(rows, "a", "d", "left");
+    expect(ids(left)).toEqual([["b", "c"], ["a", "d"]]);
+    expect(parts(left[0])).toEqual([0.5, 0.5]);
+  });
+
+  it("keeps a panel's width when it moves along its own row", () => {
+    const rows: Row[] = [[spot("a", 0.6), spot("b", 0.2), spot("c", 0.2)]];
+    expect(moveTo(rows, "a", "c", "right")[0]).toEqual([spot("b", 0.2), spot("c", 0.2), spot("a", 0.6)]);
+  });
+
+  it("stacks a panel above or below another, and takes it out of a stack", () => {
+    const rows: Row[] = [[spot("a", 0.5), spot("b", 0.5)], [spot("c", 1)]];
+    const stacked = moveTo(rows, "c", "b", "below");
+    expect(ids(stacked)).toEqual([["a", ["b", "c"]]]);
+    expect(ids(moveTo(stacked, "a", "c", "above"))).toEqual([[["b", "a", "c"]]]);
+    expect(ids(moveTo(stacked, "c", "a", "left"))).toEqual([["c", "a", "b"]]);
+    expect(ids(ownRow(stacked, "b", null))).toEqual([["a", "c"], ["b"]]);
+  });
+
+  it("moves a panel into a row of its own", () => {
+    const rows = pack(["a", "b", "c", "d"], width);
+    expect(ids(ownRow(rows, "d", "a"))).toEqual([["d"], ["a", "b", "c"]]);
+    expect(ids(ownRow(rows, "a", "d"))).toEqual([["b", "c"], ["a"], ["d"]]);
+    expect(ids(ownRow(rows, "a", null))).toEqual([["b", "c"], ["d"], ["a"]]);
+    expect(ownRow(rows, "a", null).at(-1)![0].part).toBe(1);
+  });
+
+  it("sets a spot's width against the next one seen, up to the whole row", () => {
+    const rows: Row[] = [[spot("a", 0.4), spot("b", 0.3), spot("c", 0.3)]];
+    expect(parts(resize(rows, "a", 0.5, all)[0])).toEqual([0.5, 0.2, 0.3]);
+    // Past the next one's room, it keeps a little (its content keeps it wider, or it wraps).
+    expect(parts(resize(rows, "a", 1.4, all)[0])).toEqual([1, 0.05, 0.3]);
+    // A hidden one is passed over.
+    expect(parts(resize(rows, "a", 0.5, (s) => s.key !== "b")[0])).toEqual([0.5, 0.3, 0.2]);
+    expect(nextTo(rows, "c", all)).toBeUndefined();
+    expect(resize(rows, "c", 0.1, all)).toBe(rows);
+    expect(parts(evenOut(rows, "b")[0])).toEqual([0.33, 0.33, 0.33]);
   });
 
   it("tells which side of a panel the pointer is on", () => {

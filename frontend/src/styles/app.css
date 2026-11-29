@@ -449,24 +449,35 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 .settings-btn .dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .page-search { margin-bottom: 16px; }
 
+/* ---------------------------------------------------------------- ⋯ menus (components/ui.tsx Menu) */
+.menu { position: relative; }
+.menu summary { list-style: none; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; min-width: 180px; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+.menu-pop button { background: none; border: 0; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
+.menu-pop button:hover { background: var(--accent-soft); }
+.menu-pop button.danger { color: var(--bad); }
+
 /* ---------------------------------------------------------------- panels in rows (components/board.tsx) */
-.board-bar { margin-bottom: 8px; min-height: 28px; }
+.board-bar { margin-bottom: 8px; }
+/* Rows of spots. A spot is never narrower than its content needs (so nothing is cut off); one
+   that doesn't fit goes on to the next line, and the spots in a line stretch to fill it and are as
+   tall as the tallest. The space under each spot is its margin, so a row break's empty line adds none. */
 .board-rows { display: flex; flex-wrap: wrap; column-gap: var(--gap); margin-bottom: calc(var(--gap) * -1); }
-/* Each row fills the page; a panel that doesn't fit goes to the next line and stretches to fill it.
-   Every panel in a line is as tall as the tallest. The space under each panel is its margin, so
-   the empty line a row break makes adds none. */
 .row-break { flex-basis: 100%; height: 0; }
-.tile { --tile-min: 300px; position: relative; flex: 1 1 0; min-width: min(100%, var(--tile-min)); margin-bottom: var(--gap); display: flex; flex-direction: column; }
+.spot { position: relative; flex-shrink: 1; margin-bottom: var(--gap); display: flex; flex-direction: column; gap: var(--gap); }
 /* A panel with nothing to show (a warnings panel with no warnings) takes no room. */
-.tile.empty { display: none; }
-.tile-body { flex: 1; display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
+.spot.empty, .tile.empty { display: none; }
+.tile { position: relative; display: flex; flex-direction: column; }
+.tile.bottom { flex: 1; }
+.tile-body { flex: 1; display: flex; flex-direction: column; gap: var(--gap); }
 .tile-body > * { margin: 0; }
 .tile-body > :last-child { flex: 1; }
 /* Room for the panel's own buttons in its header. */
 .tile-body > .panel > .panel-head, .tile-body > .panel > h2:first-child, .tile-body > .panel > h3:first-child { padding-right: 40px; }
-.arranging .tile-body > .panel > .panel-head, .arranging .tile-body > .panel > h2:first-child, .arranging .tile-body > .panel > h3:first-child { padding-right: 200px; }
+.arranging .tile-body > .panel > .panel-head, .arranging .tile-body > .panel > h2:first-child, .arranging .tile-body > .panel > h3:first-child { padding-right: 96px; }
 .tile-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; align-items: center; z-index: 2; }
-.tile-tools .icon-btn:hover { color: var(--accent); }
+.tile-tools .icon-btn:hover, .tile-tools .menu summary:hover { color: var(--accent); }
 .collapse-btn { font-size: 0.95rem; }
 /* Collapsed: only the panel's heading shows. */
 .tile.collapsed .tile-body > .panel > :not(:first-child), .tile.collapsed .tile-body > :not(:first-child) { display: none; }
@@ -474,24 +485,43 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 .tile.collapsed .tile-body > .panel > .panel-head { margin-bottom: 0; }
 .arranging .tile-body { outline: 1px dashed var(--border); outline-offset: 2px; border-radius: var(--radius); }
 .tile.dragging { opacity: 0.45; }
-/* Where the dragged panel goes: a bar in the gap on that side. */
-.tile[class*="drop-"]::before { content: ""; position: absolute; background: var(--accent); border-radius: 2px; z-index: 3; }
-.tile.drop-left::before { top: 0; bottom: 0; left: calc(var(--gap) / -2 - 2px); width: 4px; }
-.tile.drop-right::before { top: 0; bottom: 0; right: calc(var(--gap) / -2 - 2px); width: 4px; }
-.tile.drop-above::before, .tile.drop-below::before { left: calc(var(--gap) / -2); right: calc(var(--gap) / -2); height: 4px; }
+.board-help { margin-top: 4px; }
+/* Where the dragged panel goes: a bar in the gap beside a spot, or above or below a panel in it. */
+.spot[class*="drop-"]::before, .tile[class*="drop-"]::before { content: ""; position: absolute; background: var(--accent); border-radius: 2px; z-index: 3; }
+.spot.drop-left::before { top: 0; bottom: 0; left: calc(var(--gap) / -2 - 2px); width: 4px; }
+.spot.drop-right::before { top: 0; bottom: 0; right: calc(var(--gap) / -2 - 2px); width: 4px; }
+.tile.drop-above::before, .tile.drop-below::before { left: 0; right: 0; height: 4px; }
 .tile.drop-above::before { top: calc(var(--gap) / -2 - 2px); }
 .tile.drop-below::before { bottom: calc(var(--gap) / -2 - 2px); }
+/* While dragging, the breaks between rows open into strips to drop a panel on for a row of its own. */
+.board-rows.dragging .row-break {
+  height: 28px; margin-bottom: var(--gap); border: 2px dashed var(--border); border-radius: var(--radius);
+  display: grid; place-items: center; color: var(--muted); font-size: 0.85rem;
+}
+.board-rows.dragging .row-break::after { content: "New row"; pointer-events: none; }
+.board-rows.dragging .row-break.drop-here { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .board.arranging:has(.tile.dragging), .board.arranging:has(.tile.dragging) * { cursor: grabbing; }
 .drag-handle { cursor: grab; padding: 2px 6px; color: var(--muted); user-select: none; touch-action: none; font-size: 1.05rem; }
-/* The handle in the gap between two panels in a line, for sharing its width. */
-.row-divider { position: absolute; top: 0; bottom: 0; right: calc(var(--gap) * -1); width: var(--gap); cursor: col-resize; touch-action: none; border-radius: 6px; }
-.row-divider:hover, .row-divider:active { background: var(--accent-soft); }
+.tile-tools .menu summary { padding: 2px 6px; }
+/* The handle on a spot's right edge (in the gap), for setting its width. */
+.row-divider { position: absolute; top: 0; bottom: 0; right: calc(var(--gap) * -1); width: var(--gap); cursor: col-resize; touch-action: none; border-radius: 6px; z-index: 2; }
+.row-divider:hover, .row-divider:active, .height-divider:hover, .height-divider:active, .corner-handle:hover, .corner-handle:active { background: var(--accent-soft); }
+/* The handle on a panel's bottom edge (in the gap below), for its height; and the spot's corner, for both. */
+.height-divider { position: absolute; left: 0; right: 0; bottom: calc(var(--gap) * -1); height: var(--gap); cursor: row-resize; touch-action: none; border-radius: 6px; z-index: 2; }
+.corner-handle { position: absolute; right: calc(var(--gap) * -1); bottom: calc(var(--gap) * -1); width: var(--gap); height: var(--gap); cursor: nwse-resize; touch-action: none; border-radius: 4px; z-index: 3; }
+.corner-handle::after { content: ""; position: absolute; inset: 3px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); border-bottom-right-radius: 3px; }
+.corner-handle:hover::after { border-color: var(--accent); }
 /* Three short lines on a handle that's dragged sideways, so it looks like one. */
 .grip::after {
   content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 18px; transform: translate(-50%, -50%);
   background: repeating-linear-gradient(to right, var(--muted) 0 1px, transparent 1px 2px); pointer-events: none;
 }
+/* Lying down on a handle that's dragged up and down. */
+.grip[aria-orientation="horizontal"]::after { width: 18px; height: 5px; background: repeating-linear-gradient(to bottom, var(--muted) 0 1px, transparent 1px 2px); }
+.grip[aria-orientation="horizontal"]:hover::after, .grip[aria-orientation="horizontal"]:active::after { background: repeating-linear-gradient(to bottom, var(--accent) 0 1px, transparent 1px 2px); }
 .grip:hover::after, .grip:active::after { background: repeating-linear-gradient(to right, var(--accent) 0 1px, transparent 1px 2px); }
+/* On a phone the panels go one under another, the full width. */
 @media (max-width: 760px) {
-  .arranging .tile-body > .panel > .panel-head, .arranging .tile-body > .panel > h2:first-child { padding-right: 0; padding-top: 30px; }
+  .spot { flex-basis: 100% !important; min-width: 0; }
+  .row-divider, .corner-handle { display: none; }
 }

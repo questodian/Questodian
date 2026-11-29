@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { Checkbox, NumInput, TextInput } from "../components/ui";
+import { Checkbox, Menu, NumInput, TextInput } from "../components/ui";
 import { useApp } from "../context/app";
 import { useDialogs, useToast } from "../context/ui";
 import { useDebounced, usePref } from "../lib/hooks";
@@ -90,14 +90,11 @@ export function EncounterDoc({ initial }: { initial: Encounter }) {
           <button type="button" className="btn small primary" onClick={() => act({ action: "next" })}>{enc.active ? "Next →" : "Start combat →"}</button>
           <button type="button" className={`btn small ${adding ? "primary" : ""}`} onClick={() => setAdding((a) => !a)}>+ Add combatant</button>
           {enc.active && <button type="button" className="btn small ghost" onClick={() => act({ action: "end" })}>Finish</button>}
-          <details className="menu">
-            <summary className="btn small ghost" aria-label="More">⋯</summary>
-            <div className="menu-pop">
-              <button type="button" onClick={async () => (await confirm("Remove every monster and NPC? Party members stay.", { label: "Clear" })) && act({ action: "clear" })}>Clear monsters</button>
-              <button type="button" onClick={() => setShowLog((v) => !v)}>{showLog ? "Hide" : "Show"} combat log</button>
-              <button type="button" className="danger" onClick={onDelete}>Delete encounter</button>
-            </div>
-          </details>
+          <Menu label="More">
+            <button type="button" onClick={async () => (await confirm("Remove every monster and NPC? Party members stay.", { label: "Clear" })) && act({ action: "clear" })}>Clear monsters</button>
+            <button type="button" onClick={() => setShowLog((v) => !v)}>{showLog ? "Hide" : "Show"} combat log</button>
+            <button type="button" className="danger" onClick={onDelete}>Delete encounter</button>
+          </Menu>
         </div>
       </header>
 

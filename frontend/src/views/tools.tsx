@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
-import { Board } from "../components/board";
+import { ArrangeButton, Board } from "../components/board";
 import { NumInput, Select } from "../components/ui";
 import { useApp } from "../context/app";
 import { DIE_SIDES, HistoryItem, useDice } from "../context/dice";
@@ -10,7 +10,7 @@ import { modOf, profBonus, signed } from "../lib/util";
 export function Tools() {
   return (
     <>
-      <header className="page-head"><h1>Dice &amp; Calculator</h1></header>
+      <header className="page-head"><h1>Dice &amp; Calculator</h1><div className="row gap wrap"><ArrangeButton board="tools" /></div></header>
       <Board id="tools" items={[
         { id: "roller", title: "Dice", node: <Roller /> },
         { id: "calculator", title: "Calculator", node: <Calculator /> },

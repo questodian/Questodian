@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Board } from "../components/board";
+import { ArrangeButton, Board } from "../components/board";
 import { LoadError, Loading, Select, type Option } from "../components/ui";
 import { useApp } from "../context/app";
 import { useDialogs, useToast } from "../context/ui";
@@ -107,7 +107,7 @@ export function DataPage() {
 
   return (
     <>
-      <header className="page-head"><h1>Import / Export</h1></header>
+      <header className="page-head"><h1>Import / Export</h1><div className="row gap wrap"><ArrangeButton board="data" /></div></header>
       {checkError && <p className="bad small">Couldn't check for records that can't be read: {checkError.message}</p>}
       {unreadable.length > 0 && (
         <section className="panel warnings" role="alert">
