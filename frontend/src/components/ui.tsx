@@ -1,9 +1,10 @@
 // Form controls and small building blocks shared by the views.
 
-import { useEffect, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { markdown } from "../lib/markdown";
 import { hpLevel, titleCase } from "../lib/util";
 import { useApp } from "../context/app";
+import { Icon } from "./icons";
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">;
 
@@ -93,6 +94,30 @@ export function Checkbox({ checked, onChange, ...rest }: InputProps & { checked:
   return <input type="checkbox" {...rest} checked={!!checked} onChange={(e) => onChange(e.target.checked)} />;
 }
 
+/** A ⋯ button that opens a short list of actions; it closes on a choice, a tap elsewhere or Escape. */
+export function Menu({ label, className = "btn small ghost", children }: { label: string; className?: string; children: ReactNode }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const el = menu.current;
+      if (!el?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !el.contains(e.target as Node)) el.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, []);
+  return (
+    <details ref={menu} className="menu">
+      <summary className={className} aria-label={label} title={label}><Icon name="more" /></summary>
+      <div className="menu-pop" onClick={(e) => (e.target as HTMLElement).closest("button") && menu.current && (menu.current.open = false)}>{children}</div>
+    </details>
+  );
+}
+
 export function EmptyState({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
   return (
     <div className="empty">
@@ -138,7 +163,7 @@ export function Conditions({ value, onChange }: { value: string[]; onChange: (v:
       {value.map((k) => (
         <span className="chip" key={k}>
           {titleCase(k)}
-          <button type="button" className="chip-x" aria-label={`Remove ${k}`} onClick={() => onChange(value.filter((x) => x !== k))}>×</button>
+          <button type="button" className="chip-x" aria-label={`Remove ${k}`} onClick={() => onChange(value.filter((x) => x !== k))}><Icon name="close" /></button>
         </span>
       ))}
       <Select
@@ -180,7 +205,7 @@ export function ListSection<T>({ title, items, onChange, blank, head, row, extra
               <tr key={i}>
                 {row(it, (patch) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x))), i).map((cell, j) => <td key={j}>{cell}</td>)}
                 <td>
-                  <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => onChange(items.filter((_, j) => j !== i))}>✕</button>
+                  <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => onChange(items.filter((_, j) => j !== i))}><Icon name="close" /></button>
                 </td>
               </tr>
             ))}

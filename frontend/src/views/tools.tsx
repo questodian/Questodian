@@ -1,16 +1,17 @@
 import { useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
-import { Board } from "../components/board";
+import { ArrangeButton, Board } from "../components/board";
 import { NumInput, Select } from "../components/ui";
 import { useApp } from "../context/app";
 import { DIE_SIDES, HistoryItem, useDice } from "../context/dice";
 import { useDialogs } from "../context/ui";
 import { modOf, profBonus, signed } from "../lib/util";
+import { Icon } from "../components/icons";
 
 export function Tools() {
   return (
     <>
-      <header className="page-head"><h1>Dice &amp; Calculator</h1></header>
+      <header className="page-head"><h1>Dice &amp; Calculator</h1><div className="row gap wrap"><ArrangeButton board="tools" /></div></header>
       <Board id="tools" items={[
         { id: "roller", title: "Dice", node: <Roller /> },
         { id: "calculator", title: "Calculator", node: <Calculator /> },
@@ -96,7 +97,7 @@ function Roller() {
           value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} />
       </div>
       <div className="row gap">
-        <button type="button" className="btn primary big-btn" onClick={go}>🎲 Roll</button>
+        <button type="button" className="btn primary big-btn" onClick={go}><Icon name="d20" /> Roll</button>
         <label className="row gap small">× <NumInput min={1} max={20} aria-label="Number of times" value={times} onChange={setTimes} /></label>
         <button type="button" className="btn" onClick={saveMacro}>Save macro</button>
       </div>
@@ -108,7 +109,7 @@ function Roller() {
           <li><code>3d6!</code> exploding dice · <code>2d6ro2</code> reroll 1–2 once (Great Weapon Fighting) · <code>r1</code> reroll 1s until not 1</li>
           <li><code>d%</code> percentile · <code>4dF</code> Fate dice</li>
           <li>Math: <code>+ − × / // % ^ ( )</code> and <code>floor ceil round abs min max sqrt mod(score) prof(level)</code></li>
-          <li>On every other page, press <kbd>R</kbd> (or click 🎲) for the quick roll.</li>
+          <li>On every other page, press <kbd>R</kbd> (or click <Icon name="d20" />) for the quick roll.</li>
         </ul>
       </details>
     </section>
@@ -124,7 +125,7 @@ function Macros() {
         {macros.map((m, i) => (
           <div className="macro" key={i}>
             <button type="button" className="btn" title={m.expr} onClick={() => roll(m.expr, m.label)}>{m.label}<span className="muted small"> {m.expr}</span></button>
-            <button type="button" className="icon-btn" aria-label={`Delete ${m.label}`} onClick={() => setMacros(macros.filter((_, j) => j !== i))}>✕</button>
+            <button type="button" className="icon-btn" aria-label={`Delete ${m.label}`} onClick={() => setMacros(macros.filter((_, j) => j !== i))}><Icon name="close" /></button>
           </div>
         ))}
       </div>
@@ -151,7 +152,7 @@ function History() {
 // ------------------------------------------------------------------ calculator
 
 const KEYS = [
-  ["C", "(", ")", "⌫"],
+  ["C", "(", ")", "back"],
   ["7", "8", "9", "÷"],
   ["4", "5", "6", "×"],
   ["1", "2", "3", "−"],
@@ -182,7 +183,7 @@ function Calculator() {
     if (k === "C") {
       setDisplay("");
       setResult(" ");
-    } else if (k === "⌫") setDisplay((d) => d.slice(0, -1));
+    } else if (k === "back") setDisplay((d) => d.slice(0, -1));
     else if (k === "=") return void evaluate();
     else setDisplay((d) => d + k);
     input.current?.focus();
@@ -202,7 +203,7 @@ function Calculator() {
       <div className="calc-result" aria-live="polite">{result}</div>
       <div className="keypad">
         {KEYS.map((k) => (
-          <button type="button" key={k} className={`key ${k === "=" ? "primary" : ""} ${"÷×−+//%^".includes(k) ? "op" : ""}`} onClick={() => press(k)}>{k}</button>
+          <button type="button" key={k} className={`key ${k === "=" ? "primary" : ""} ${"÷×−+//%^".includes(k) ? "op" : ""}`} onClick={() => press(k)} aria-label={k === "back" ? "Delete the last character" : undefined}>{k === "back" ? <Icon name="backspace" /> : k}</button>
         ))}
       </div>
       <div className="row gap wrap fn-row">
@@ -282,7 +283,7 @@ function EncounterXp() {
             <NumInput className="num-input tiny" min={0} aria-label="Count" value={r.n} onChange={(v) => setRow(i, { n: v })} />
             <span>× CR</span>
             <Select aria-label="Challenge rating" value={r.cr} options={Object.keys(crXp)} onChange={(v) => setRow(i, { cr: v })} />
-            <button type="button" className="icon-btn" aria-label="Remove" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>✕</button>
+            <button type="button" className="icon-btn" aria-label="Remove" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}><Icon name="close" /></button>
           </div>
         ))}
         <button type="button" className="link small" onClick={() => setRows((rs) => [...rs, { cr: "1", n: 1 }])}>+ Add monsters</button>

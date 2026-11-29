@@ -1,6 +1,6 @@
 // Settings: update checks (desktop app only) and the theme.
 
-import { Board } from "../components/board";
+import { ArrangeButton, Board } from "../components/board";
 import { Checkbox } from "../components/ui";
 import { useUpdates } from "../context/updates";
 import { usePref } from "../lib/hooks";
@@ -9,7 +9,7 @@ import { fmtDate } from "../lib/util";
 export function Settings() {
   return (
     <>
-      <header className="page-head"><h1>Settings</h1></header>
+      <header className="page-head"><h1>Settings</h1><div className="row gap wrap"><ArrangeButton board="settings" /></div></header>
       <Board id="settings" items={[
         { id: "updates", title: "Updates", node: <UpdatesPanel /> },
         { id: "appearance", title: "Appearance", node: <ThemePanel /> },

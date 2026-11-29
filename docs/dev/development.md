@@ -83,7 +83,7 @@ A Cargo workspace plus a React app:
   - `dm/`: the DM screen (`map.tsx`: the map editor, its drawing and exports)
   - `views/`: the other pages (`characters.tsx` and `sheet-panels.tsx`: the character sheet;
     `builder.tsx`: the builder's panels; `rules-data.tsx`; `settings.tsx`)
-  - `components/`: shared pieces (`board.tsx`: arrangeable panels; `splitter.tsx`: drag handles)
+  - `components/`: shared pieces (`board.tsx`: arrangeable panels in rows, laid out by `lib/layout.ts`; `splitter.tsx`: drag handles)
   - `context/`: app-wide state (dice and the quick roll, dialogs, update checks)
   - `lib/`: logic with no UI:
     - `builder.ts`: everything the character builder works out, and how;

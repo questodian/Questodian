@@ -32,25 +32,36 @@ Markdown. Importing a `.md` file on the Data page makes a handbook entry.
 
 ## Arranging a page
 
-Every page is made of panels, and you can lay each page out the way you like:
+Every page is made of panels, in rows that fill the page. The panels in a row share its width
+and are as tall as the tallest of them. A panel is never narrower than its content needs, so
+nothing is cut off: when there isn't room, it goes on to the next line, and the panels in each line
+stretch to fill it. On a phone, the panels go one under another.
 
-![Arrange mode on the Tools page: each panel has its controls, and the panel being dragged outlines where it will go](../images/arrange.webp)
+![Arrange mode on the Tools page, mid-drag: each panel has its handle and ⋯ menu, a bar shows where the dragged panel will go, and New row strips open between the rows](../images/arrange.webp)
 
-- **▾** on a panel folds it to its title; **▸** opens it again.
-- **Arrange** (top right of the page) turns on the controls:
-  - drag a panel by **⠿** onto another to move it there (Escape cancels), or use **↑ ↓**;
-  - set its width: ⅓, ½, ⅔ or full;
-  - drag its bottom edge to set its height; double-click the edge to fit the content again;
-  - **✕** hides it. Hidden panels are listed at the top; click one to bring it back.
+- The arrow at the top right of a panel folds it to its title; click it again to open it.
+- **Arrange** (with the page's buttons, at the top) turns on the controls:
+  - drag a panel by its handle (six dots): onto the left or right edge of another to put it beside it, onto its
+    top or bottom half to stack it above or below it (two short panels can share one place in a
+    row), or onto a **New row** strip between rows to give it a row of its own. A bar shows where
+    it will go; Escape cancels.
+  - size a panel like a window: drag its right edge (the gap with three short lines) for its
+    width, from as narrow as its content allows to the whole page; its bottom edge for its
+    height, never less than its content; or its bottom-right corner for both. The last panel in a
+    row reaches the edge of the page, so its width is what the others leave. Double-click the
+    right edge to make the row even, or the bottom edge to fit the height to the content again.
+  - **⋯** (the three dots) on a panel: **Hide** it (hidden panels are listed at the top; click one to bring it
+    back), make it the **same width as the others in its row**, or **fit the height to its
+    content**.
 - **Done arranging** finishes, and **Reset layout** goes back to the page's own layout.
 
 Each page remembers its layout on this computer (per browser, or per desktop app).
 
 ## Settings
 
-Open **⚙** in the top bar.
+Open the gear in the top bar.
 
 - **Updates** (desktop app): **Check for updates once a day** and **Check now**. When a new
   version is out, **Update to …** and **What's new** (its release page) appear here. See
   [Updates](updates.md).
-- **Appearance:** dark (the default) or light. **◐** in the top bar switches too.
+- **Appearance:** dark (the default) or light. The half-filled circle in the top bar switches too.

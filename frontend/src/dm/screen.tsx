@@ -1,6 +1,6 @@
 // The DM screen: navigator on the left, tabbed workspace in the middle, reference on the right.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Splitter } from "../components/splitter";
 import { EmptyState, HpBar, Loading } from "../components/ui";
@@ -16,6 +16,7 @@ import { EncounterDoc } from "./encounter";
 import { CommandPalette } from "./palette";
 import { RightPanel } from "./panel";
 import { DMProvider, KIND_LABEL, titleOf, useDM, useParty, type DocKind, type DocRef, type ListKind } from "./store";
+import { Icon } from "../components/icons";
 
 export function DmScreen() {
   const { campaigns, campaignId } = useApp();
@@ -60,9 +61,9 @@ function Screen({ campaign }: { campaign: Campaign }) {
   return (
     <div className="dm" style={{ gridTemplateColumns: cols }}>
       {navOpen && <Navigator />}
-      {navOpen && <Splitter className="resizer" axis="x" start={() => left} onChange={setLeft} min={220} max={480} onReset={() => setLeft(300)} label="Resize the navigator" />}
+      {navOpen && <Splitter className="resizer grip" axis="x" start={() => left} onChange={setLeft} min={220} max={480} onReset={() => setLeft(300)} label="Resize the navigator" />}
       <Workspace campaign={campaign} />
-      <Splitter className="resizer" axis="x" start={() => right} onChange={setRight} min={300} max={720} invert onReset={() => setRight(420)} label="Resize the reference panel" />
+      <Splitter className="resizer grip" axis="x" start={() => right} onChange={setRight} min={300} max={720} invert onReset={() => setRight(420)} label="Resize the reference panel" />
       <RightPanel />
       <CommandPalette />
     </div>
@@ -140,7 +141,7 @@ function Navigator() {
 
 const STATUS_ORDER: SceneStatus[] = ["active", "planned", "completed", "skipped"];
 
-function Card({ kind, id, title, sub, extra, className = "" }: { kind: DocKind; id: string; title: string; sub?: string; extra?: string; className?: string }) {
+function Card({ kind, id, title, sub, extra, className = "" }: { kind: DocKind; id: string; title: ReactNode; sub?: string; extra?: string; className?: string }) {
   const dm = useDM();
   const on = dm.active?.kind === kind && dm.active.id === id;
   return (
@@ -189,7 +190,7 @@ function SectionList({ section, q }: { section: Section; q: string }) {
     case "monsters":
       return <>{dm.lists.monsters.filter((m) => match(m.name)).map((m) => <Card key={m.id} kind="monsters" id={m.id} title={m.name} sub={`CR ${m.cr}`} extra={m.kind} />)}</>;
     case "notes":
-      return <>{dm.lists.notes.filter((n) => match(`${n.title} ${n.body}`)).map((n) => <Card key={n.id} kind="notes" id={n.id} title={`${n.pinned ? "📌 " : ""}${n.title}`} sub={n.kind === "pin" ? "pin board" : n.kind} />)}</>;
+      return <>{dm.lists.notes.filter((n) => match(`${n.title} ${n.body}`)).map((n) => <Card key={n.id} kind="notes" id={n.id} title={<>{n.pinned && <><Icon name="pin" label="Pinned" />{" "}</>}{n.title}</>} sub={n.kind === "pin" ? "pin board" : n.kind} />)}</>;
     case "trackers":
       return <>{dm.lists.trackers.filter((t) => match(t.name)).map((t) => <Card key={t.id} kind="trackers" id={t.id} title={t.name} sub={`${t.value} of ${t.max}`} extra={sessionLabel(t.session_id)} />)}</>;
     case "handouts": {
@@ -311,7 +312,7 @@ function Workspace({ campaign }: { campaign: Campaign }) {
               <button type="button" className="doc-tab-main" onClick={() => dm.open(t)}>
                 <span className="kind-badge">{KIND_LABEL[t.kind]}</span><span className="doc-tab-title">{label(t)}</span>
               </button>
-              <button type="button" className="doc-tab-x" aria-label={`Close ${label(t)}`} onClick={() => dm.close(t)}>×</button>
+              <button type="button" className="doc-tab-x" aria-label={`Close ${label(t)}`} onClick={() => dm.close(t)}><Icon name="close" /></button>
             </div>
           );
         })}

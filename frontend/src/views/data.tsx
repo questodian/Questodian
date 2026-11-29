@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Board } from "../components/board";
+import { ArrangeButton, Board } from "../components/board";
 import { LoadError, Loading, Select, type Option } from "../components/ui";
 import { useApp } from "../context/app";
 import { useDialogs, useToast } from "../context/ui";
@@ -15,6 +15,10 @@ import {
 } from "../sync/runner";
 import { checkThisBrowser, reportText, type Check } from "../web/selftest";
 import type { ExportBundle, Kind, Unreadable } from "../types";
+import { Icon } from "../components/icons";
+
+/** A line of the import report: a file that came in, or one that didn't. */
+interface Report { ok: boolean; text: string }
 
 const KINDS: Kind[] = ["campaigns", "sessions", "characters", "handbook"];
 const MODES: [string, string][] = [
@@ -39,7 +43,7 @@ export function DataPage() {
   const toast = useToast();
   const [exportId, setExportId] = useState(campaignId);
   const [mode, setMode] = useState("overwrite");
-  const [report, setReport] = useState<string[]>([]);
+  const [report, setReport] = useState<Report[]>([]);
   const [lastBackup, setLastBackup] = useLastBackup();
   /** A file waiting for a tap to open the Share sheet (see saveFile). */
   const [ready, setReady] = useState<{ name: string; text: string; full: boolean } | null>(null);
@@ -59,25 +63,25 @@ export function DataPage() {
   const doImport = async () => {
     const files = await pickFiles({ accept: ".json,.md,.markdown,.txt,application/json", multiple: true });
     if (!files.length) return;
-    const lines: string[] = [];
+    const lines: Report[] = [];
     for (const f of files) {
       try {
         if (/\.(md|markdown|txt)$/i.test(f.name)) {
           const r = await api.importMarkdown([{ filename: f.name, text: f.text }], campaignId || "");
-          lines.push(`✔ ${f.name}: handbook entry “${r.created[0].title}”`);
+          lines.push({ ok: true, text: `${f.name}: handbook entry “${r.created[0].title}”` });
         } else {
           const r = await api.importData(JSON.parse(f.text), mode);
           const imp = Object.entries(r.imported).map(([k, v]) => `${v} ${k}`).join(", ") || "nothing new";
           const skip = Object.entries(r.skipped).map(([k, v]) => `${v} ${k}`).join(", ");
-          lines.push(`✔ ${f.name}: imported ${imp}${skip ? ` (skipped ${skip})` : ""}`);
+          lines.push({ ok: true, text: `${f.name}: imported ${imp}${skip ? ` (skipped ${skip})` : ""}` });
           const missing = r.unreadable?.length || 0;
           if (missing) {
             const which = r.unreadable.map((u) => `${u.kind} ${u.id || "(no id)"}`).join(", ");
-            lines.push(`✘ ${f.name} is incomplete: ${records(missing)} couldn't be read when it was made and ${missing === 1 ? "isn't" : "aren't"} in it (${which})`);
+            lines.push({ ok: false, text: `${f.name} is incomplete: ${records(missing)} couldn't be read when it was made and ${missing === 1 ? "isn't" : "aren't"} in it (${which})` });
           }
         }
       } catch (e) {
-        lines.push(`✘ ${f.name}: ${(e as Error).message}`);
+        lines.push({ ok: false, text: `${f.name}: ${(e as Error).message}` });
       }
     }
     setReport(lines);
@@ -107,7 +111,7 @@ export function DataPage() {
 
   return (
     <>
-      <header className="page-head"><h1>Import / Export</h1></header>
+      <header className="page-head"><h1>Import / Export</h1><div className="row gap wrap"><ArrangeButton board="data" /></div></header>
       {checkError && <p className="bad small">Couldn't check for records that can't be read: {checkError.message}</p>}
       {unreadable.length > 0 && (
         <section className="panel warnings" role="alert">
@@ -126,7 +130,7 @@ export function DataPage() {
           <p>Everything is plain JSON you can back up, version, or hand to another DM.</p>
           <div className="stack">
             <button type="button" className="btn primary" onClick={fullBackup}>
-              ⬇ Full backup (all data)
+              <Icon name="download" /> Full backup (all data)
             </button>
             {ready && (
               <div className="row gap">
@@ -137,7 +141,7 @@ export function DataPage() {
             {campaigns.length > 0 && (
               <div className="row gap">
                 <Select aria-label="Campaign to export" value={exportId || campaigns[0].id} options={campaigns.map((c): Option => [c.id, c.name])} onChange={setExportId} />
-                <button type="button" className="btn" onClick={exportCampaign}>⬇ Export campaign</button>
+                <button type="button" className="btn" onClick={exportCampaign}><Icon name="download" /> Export campaign</button>
               </div>
             )}
             <p className="muted small">Single characters, sessions and handbook entries can be exported as JSON or Markdown from their own pages.</p>
@@ -165,11 +169,11 @@ export function DataPage() {
                 <input type="radio" name="mode" value={v} checked={v === mode} onChange={() => setMode(v)} /> {label}
               </label>
             ))}
-            <button type="button" className="btn primary" onClick={doImport}>⬆ Choose files to import</button>
+            <button type="button" className="btn primary" onClick={doImport}><Icon name="upload" /> Choose files to import</button>
           </div>
           {report.length > 0 && (
             <div className="import-report">
-              <ul>{report.map((l, i) => <li key={i} className={l.startsWith("✘") ? "bad" : ""}>{l}</li>)}</ul>
+              <ul>{report.map((l, i) => <li key={i} className={l.ok ? "" : "bad"}><Icon name={l.ok ? "check" : "close"} /> {l.text}</li>)}</ul>
             </div>
           )}
         </section>
@@ -407,7 +411,7 @@ function BrowserCheck() {
           <ul className="browser-check small">
             {checks.map((c) => (
               <li key={c.name} className={c.ok === false ? "bad" : ""}>
-                <span aria-hidden="true">{c.ok === null ? "ℹ" : c.ok ? "✔" : "✘"}</span> {c.name}{c.detail && <span className="muted">: {c.detail}</span>}
+                <Icon name={c.ok === null ? "info" : c.ok ? "check" : "close"} /> {c.name}{c.detail && <span className="muted">: {c.detail}</span>}
               </li>
             ))}
           </ul>

@@ -3,7 +3,7 @@
 [Documentation](../README.md) › The DM screen
 
 The DM screen is the home page while a campaign is open. It has three columns. Drag the borders
-between them to resize them (double-click a border to reset it). **☰** in the top bar hides or
+between them (the three short lines) to resize them (double-click a border to reset it). The menu button (three lines) at the left of the top bar hides or
 shows the left column.
 
 ![The DM screen: scenes grouped by status on the left, a scene open in the middle, the rules reference on the right](../images/dm-scene.webp)
@@ -75,7 +75,7 @@ Three tabs:
 - **View:** whatever you last clicked to look at, such as a stat block, a spell or a linked record.
 - **Notes:** quick notes for the session.
 
-Dice are in the 🎲 quick roll, bottom right, as on every page: see [Dice](dice.md).
+Dice are in the quick roll (the d20 button), bottom right, as on every page: see [Dice](dice.md).
 
 ## Linking and searching
 

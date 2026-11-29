@@ -4,7 +4,7 @@
 
 ## The quick roll
 
-The 🎲 button at the bottom right of every page (except Tools, which has the full roller) opens the
+The round dice button (a d20) at the bottom right of every page (except Tools, which has the full roller) opens the
 quick roll. Press **R** to open or close it, when you're not typing in a field; **Escape** closes
 it.
 
@@ -14,7 +14,7 @@ it.
   **DIS**.
 - The last result shows large, with how it was rolled. It's green on a natural 20 and red on a
   natural 1.
-- **▸ History** unfolds your earlier rolls. On each one, **↻** rolls it again and **✎** adds it to
+- **History** unfolds your earlier rolls. On each one, the circular arrow rolls it again and the pencil adds it to
   the open session's log. **clear** empties the history.
 - **Full roller →** goes to the Tools page.
 

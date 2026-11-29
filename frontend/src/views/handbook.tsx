@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import { Board } from "../components/board";
+import { ArrangeButton, Board } from "../components/board";
 import { EmptyState, Field, LoadError, Loading, Markdown, SaveStatus, Select, TextArea, TextInput, type Option } from "../components/ui";
 import { useApp } from "../context/app";
 import { Modal, useDialogs, useToast } from "../context/ui";
@@ -77,6 +77,7 @@ export function HandbookList() {
           )}
           <button type="button" className="btn" onClick={importFiles}>Import .md</button>
           <button type="button" className="btn primary" onClick={() => setCreating(true)}>+ New entry</button>
+          {list.length > 0 && <ArrangeButton board="handbook" />}
         </div>
       </header>
       <p className="muted">Your own rules, lore and notes — searchable alongside the SRD in Rules &amp; SRD.</p>
@@ -158,6 +159,7 @@ function Editor({ initial, campaigns }: { initial: HandbookEntry; campaigns: Opt
           <button type="button" className="btn" onClick={async () => { await flush(); download(`${slug(e.title)}.md`, `# ${e.title}\n\n${e.body}\n`, "text/markdown"); }}>Export .md</button>
           <button type="button" className="btn" onClick={async () => { await flush(); downloadJson(`${slug(e.title)}.handbook.json`, await api.exportOne("handbook", id)); }}>Export .json</button>
           <button type="button" className="btn danger" onClick={remove}>Delete</button>
+          <ArrangeButton board="handbook-entry" />
         </div>
       </header>
       <Board id="handbook-entry" items={[

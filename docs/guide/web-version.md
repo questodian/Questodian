@@ -21,7 +21,7 @@ tab:
 Everything is stored in the browser, on that device only. Nothing is uploaded anywhere. Removing
 the app from the Home Screen or clearing the site's data can delete it, so save a full backup now
 and then:
-- On the **Data** page, **⬇ Full backup (all data)**. On an iPad this opens the Share sheet:
+- On the **Data** page, **Full backup (all data)**. On an iPad this opens the Share sheet:
   choose **Save to Files** and pick iCloud Drive or a folder. Other exports open the Share sheet
   too.
 - If the Share sheet doesn't open straight away (preparing a large backup takes a moment), a
@@ -41,7 +41,7 @@ desktop app first if it's behind.
 
 ## Showing things to players
 
-On a tablet, **📽 Show to players** switches the same window to the players' view; **← DM screen**
+On a tablet, **Show to players** switches the same window to the players' view; **← DM screen**
 (top left) brings you back, with your tabs as you left them. To put it on a TV, use screen
 mirroring (AirPlay on an iPad). In a browser on a computer, it opens a second window as the
 desktop app does.

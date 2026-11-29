@@ -38,7 +38,8 @@ jobs:
       # The check builds the site again (to try an update), so this build is set aside first.
       - run: cp -r frontend/dist-web site
       - run: pip install playwright && python -m playwright install --with-deps chromium
-      - run: python crates/web/smoke/pwa.py
+      - run: python -u crates/web/smoke/pwa.py
+        timeout-minutes: 10
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

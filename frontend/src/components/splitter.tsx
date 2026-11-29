@@ -1,6 +1,29 @@
-// A handle you drag to change a size: the DM screen's columns or a panel's height.
+// Handles you drag to change a size: an edge (the DM screen's columns, a panel's width or
+// height) or a corner (a panel's width and height at once, like a window's).
 
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+
+/** Pointer handling for a handle: `move(dx, dy)` with how far the pointer is from where it was
+ *  pressed; `start` and `end` around a drag. */
+function useHandle({ start, move, end }: { start: () => void; move: (dx: number, dy: number) => void; end?: () => void }) {
+  const at = useRef<{ x: number; y: number } | null>(null);
+  return {
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.button !== 0) return;
+      start();
+      at.current = { x: e.clientX, y: e.clientY };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    },
+    onPointerMove: (e: ReactPointerEvent) => at.current && move(e.clientX - at.current.x, e.clientY - at.current.y),
+    onPointerUp: () => {
+      if (at.current) end?.();
+      at.current = null;
+    },
+  };
+}
+
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(n)));
 
 export function Splitter({ axis, start, onChange, min = 0, max = Infinity, invert = false, onRelease, onReset, className = "", label, title }: {
   /** "x" changes a width (drag sideways), "y" a height (drag up and down). */
@@ -21,26 +44,39 @@ export function Splitter({ axis, start, onChange, min = 0, max = Infinity, inver
   label?: string;
   title?: string;
 }) {
-  const drag = useRef<{ at: number; size: number; last: number } | null>(null);
-  const pos = (e: ReactPointerEvent) => (axis === "x" ? e.clientX : e.clientY);
+  const drag = useRef({ size: 0, last: 0 });
+  const handle = useHandle({
+    start: () => {
+      const size = start();
+      drag.current = { size, last: size };
+    },
+    move: (dx, dy) => {
+      const top = typeof max === "function" ? max() : max;
+      drag.current.last = clamp(drag.current.size + (axis === "x" ? dx : dy) * (invert ? -1 : 1), min, top);
+      onChange(drag.current.last);
+    },
+    end: () => onRelease?.(drag.current.last),
+  });
   return (
     <div className={className} role="separator" aria-orientation={axis === "x" ? "vertical" : "horizontal"} aria-label={label} title={title}
-      onPointerDown={(e) => {
-        const size = start();
-        drag.current = { at: pos(e), size, last: size };
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        const d = drag.current;
-        if (!d) return;
-        const top = typeof max === "function" ? max() : max;
-        d.last = Math.max(min, Math.min(top, Math.round(d.size + (pos(e) - d.at) * (invert ? -1 : 1))));
-        onChange(d.last);
-      }}
-      onPointerUp={() => {
-        if (drag.current) onRelease?.(drag.current.last);
-        drag.current = null;
-      }}
-      onDoubleClick={onReset} />
+      {...handle} onDoubleClick={onReset} />
   );
+}
+
+/** A corner handle: drag it to change a width and a height together. */
+export function Corner({ start, onChange, onReset, className = "", label, title }: {
+  /** The width and height when a drag starts. */
+  start: () => [number, number];
+  onChange: (width: number, height: number) => void;
+  onReset?: () => void;
+  className?: string;
+  label?: string;
+  title?: string;
+}) {
+  const from = useRef<[number, number]>([0, 0]);
+  const handle = useHandle({
+    start: () => (from.current = start()),
+    move: (dx, dy) => onChange(clamp(from.current[0] + dx, 0, Infinity), clamp(from.current[1] + dy, 0, Infinity)),
+  });
+  return <div className={className} role="separator" aria-label={label} title={title} {...handle} onDoubleClick={onReset} />;
 }

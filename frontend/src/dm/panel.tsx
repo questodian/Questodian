@@ -12,6 +12,7 @@ import { useApp } from "../context/app";
 import type { NoteKind, SrdEntry } from "../types";
 import { StatSummary } from "./docs";
 import { useDM, type RightTab } from "./store";
+import { Icon } from "../components/icons";
 
 const TABS: [RightTab, string][] = [["reference", "Reference"], ["view", "View"], ["notes", "Notes"]];
 
@@ -180,7 +181,7 @@ function AddToEncounter({ srdId, monsterId }: { srdId?: string; monsterId?: stri
         } catch (e) {
           toast((e as Error).message, "error");
         }
-      }}>⚔ Add to {target.name}</button>
+      }}><Icon name="swords" /> Add to {target.name}</button>
       <label className="row gap small">× <NumInput className="num-input tiny" min={1} max={50} value={count} onChange={(v) => setCount(Math.max(1, v))} /></label>
     </div>
   );
@@ -245,7 +246,7 @@ function NotesTab() {
           {notes.map((n) => (
             <li key={n.id} className={n.done ? "done" : ""}>
               <button type="button" onClick={() => dm.open({ kind: "notes", id: n.id })}>
-                <span className="row gap"><strong className="grow">{n.pinned ? "📌 " : ""}{n.title}</strong><span className="kind-badge">{n.kind === "pin" ? "pin" : n.kind}</span></span>
+                <span className="row gap"><strong className="grow">{n.pinned && <><Icon name="pin" label="Pinned" />{" "}</>}{n.title}</strong><span className="kind-badge">{n.kind === "pin" ? "pin" : n.kind}</span></span>
                 {n.body && <span className="muted small clamp">{plain(n.body)}</span>}
               </button>
             </li>
