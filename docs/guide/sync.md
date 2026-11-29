@@ -4,7 +4,8 @@
 
 Sync keeps your devices up to date with each other through your own Google Drive. There's no
 Questodian account and no Questodian server: each device reads and writes a folder in your Drive.
-For now it's in the [web version](web-version.md) (the desktop app comes next).
+It's in the [web version](web-version.md) and the desktop app (not `questodian serve` in a
+browser, yet).
 
 ## Connecting
 
@@ -23,7 +24,12 @@ switch away from it. **Sync now** syncs straight away.
 Without internet everything works as before: changes wait on the device and go when it's back
 online.
 
-**Every hour**, Google asks the web version to sign in again. Sync then shows **Paused**: tap
+**In the desktop app**, **Connect Google Drive** opens your browser at Google's page: sign in,
+allow Questodian its folder, and come back once the page says you're connected. The app stays
+signed in from then on (in your system's keychain), until you disconnect or withdraw its access in
+your Google account.
+
+**In the web version, every hour**, Google asks it to sign in again. Sync then shows **Paused**: tap
 **Carry on syncing**. A Google window opens and closes by itself; nothing to click. Changes made
 meanwhile wait, and nothing is lost.
 

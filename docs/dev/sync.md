@@ -68,6 +68,22 @@ The core does no networking: the page holds the cloud's sign-in and moves the fi
    null. Pass the listing as it is after each send: a listing without any of this device's files
    means a new folder, and everything is queued again.
 
+## Signing in
+
+- **Web version** (`frontend/src/sync/google.ts`): Google Identity Services' token flow, with the
+  web client (origin `https://veloxity343.github.io`). An access token lasts an hour and there's
+  no refresh token, so sync pauses until a tap (the popup then closes by itself).
+- **Desktop app** (`src-tauri/src/google.rs`, routes under `/desktop/google`): the system browser,
+  a loopback listener on `127.0.0.1`, PKCE (S256) and `state`, as RFC 8252 and Google's guide for
+  desktop apps say; the desktop client. The refresh token stays in Rust, in the OS credential store
+  (`keyring`), or a file only the user can read (`google-sync.token` in the app's settings folder)
+  where there's none; the page gets access tokens from `GET /desktop/google/token` (401: sign in
+  again).
+- **The desktop client's secret** isn't in the repository. Release builds get it from the
+  `GOOGLE_DESKTOP_CLIENT_SECRET` Actions secret; local builds from a `.google-desktop-secret` file
+  at the top of the repository (git ignores it), read by `src-tauri/build.rs`. Without it the app
+  builds and runs, but can't sign in. Google treats a desktop app's secret as not confidential.
+
 ## Tests
 
 `crates/core/tests/sync.rs` (devices through an in-memory folder: conflicts, deletions,

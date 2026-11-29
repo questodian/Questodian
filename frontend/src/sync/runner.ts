@@ -9,7 +9,11 @@ import { useSyncExternalStore } from "react";
 import { backUp, backUpIfDue, backupsIn, noteChanged, restore, type CloudBackup } from "./backups";
 import { DriveError, googleDrive } from "./drive";
 import type { Folder } from "./folder";
-import { currentGoogleToken, forgetGoogleToken, signInToGoogle, signOutOfGoogle } from "./google";
+import { isDesktop } from "../lib/desktop";
+import {
+  currentGoogleToken, desktopSignIn, desktopSignOut, desktopToken, forgetGoogleToken, signInToGoogle, signOutOfGoogle,
+} from "./google";
+import { sha256Hex } from "./sha256";
 
 const API = `${import.meta.env.BASE_URL}api/`;
 const SETTINGS_KEY = "questodian-sync";
@@ -122,15 +126,15 @@ interface Outgoing {
 
 function folder(): Folder | null {
   if (settings()?.provider !== "google") return null;
+  // The desktop app keeps its own lasting sign-in (src-tauri/src/google.rs).
+  if (isDesktop()) return googleDrive(desktopToken);
   if (!currentGoogleToken()) return null;
   return googleDrive(() => currentGoogleToken() || "");
 }
 
-/** The name sync gives an image with these bytes: `image-<sha256>.<ext>`. */
-async function hashOf(bytes: ArrayBuffer): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
+/** Whether sync could go on now without a tap to sign in again. */
+const signedIn = () => isDesktop() || !!currentGoogleToken();
+
 
 /** Fetch and apply other devices' change files, in batches. Returns what came in. */
 async function receive(cloud: Folder, listing: string[]): Promise<{ received: number; skipped: string[] }> {
@@ -183,7 +187,7 @@ async function send(cloud: Folder, listing: string[]) {
       if (!res.ok) throw new Error(`couldn't read a handout's image (${res.status}): trying again next sync`);
       const bytes = await res.arrayBuffer();
       // Changed since: the change file is made again next sync, with the new image.
-      if (!image.name.startsWith(`image-${await hashOf(bytes)}.`)) throw new Error("a handout's image changed while syncing: trying again");
+      if (!image.name.startsWith(`image-${await sha256Hex(bytes)}.`)) throw new Error("a handout's image changed while syncing: trying again");
       await cloud.put(image.name, new Blob([bytes], { type: res.headers.get("Content-Type") || "application/octet-stream" }));
       listing.push(image.name);
     }
@@ -232,9 +236,10 @@ export function syncNow(): Promise<void> {
   // One sync at a time across this browser's windows (where the browser can say so).
   running = (navigator.locks ? navigator.locks.request("questodian-sync", () => syncOnce(cloud)) : syncOnce(cloud))
     .catch((e: Error) => {
-      if (e instanceof DriveError && e.status === 401) forgetGoogleToken(); // Google refused it: sign in again
+      const refused = e instanceof DriveError && e.status === 401; // Google refused the sign-in
+      if (refused && !isDesktop()) forgetGoogleToken();
       if (!settings()) update({ phase: "off", error: undefined }); // disconnected meanwhile
-      else update({ phase: currentGoogleToken() ? "error" : "paused", error: e.message });
+      else update({ phase: refused || !signedIn() ? "paused" : "error", error: e.message });
     })
     .finally(() => {
       running = null;
@@ -332,7 +337,8 @@ export async function forgetKept(kept: Kept) {
 
 /** Connect Google Drive: call straight from a tap. */
 export async function connectGoogleDrive() {
-  await signInToGoogle(true);
+  if (isDesktop()) await desktopSignIn();
+  else await signInToGoogle(true);
   saveSettings({ provider: "google" });
   update({ phase: "idle", error: undefined });
   await syncNow();
@@ -340,7 +346,8 @@ export async function connectGoogleDrive() {
 
 /** After "paused": sign in again (from a tap) and carry on. */
 export async function resumeSync() {
-  await signInToGoogle(false);
+  if (isDesktop()) await desktopSignIn();
+  else await signInToGoogle(false);
   await syncNow();
 }
 
@@ -348,7 +355,8 @@ export async function resumeSync() {
 export async function disconnect() {
   saveSettings(null);
   update({ phase: "off", error: undefined, skipped: undefined });
-  await signOutOfGoogle();
+  if (isDesktop()) await desktopSignOut().catch(() => {});
+  else await signOutOfGoogle();
 }
 
 let started = false;

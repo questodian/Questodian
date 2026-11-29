@@ -36,10 +36,12 @@ async function check(res: Response, what: string): Promise<Response> {
   throw new DriveError(res.status, message);
 }
 
-export function googleDrive(token: () => string): Folder {
-  const send = (url: string, init: RequestInit = {}) => {
+/** The folder, with `token` giving an access token for each request (the web version's, or the
+ *  desktop app's from its sign-in). */
+export function googleDrive(token: () => string | Promise<string>): Folder {
+  const send = async (url: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
-    headers.set("Authorization", `Bearer ${token()}`);
+    headers.set("Authorization", `Bearer ${await token()}`);
     return fetch(url, { ...init, headers });
   };
   const ids = new Map<string, string>();

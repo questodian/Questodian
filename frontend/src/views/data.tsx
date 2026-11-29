@@ -7,7 +7,8 @@ import { useDialogs, useToast } from "../context/ui";
 import { useLoad } from "../lib/hooks";
 import { pickFiles, slug, today } from "../lib/util";
 import { daysSince, saveFile, useLastBackup } from "../web/backup";
-import { loadGoogle } from "../sync/google";
+import { isDesktop } from "../lib/desktop";
+import { desktopGoogle, loadGoogle } from "../sync/google";
 import {
   backUpNow, connectGoogleDrive, disconnect, forgetKept, keptVersions, refreshBackups, restoreBackup, restoreKept, resumeSync, syncNow, useSyncStatus,
   type Kept,
@@ -175,7 +176,9 @@ export function DataPage() {
         ) },
         ...(import.meta.env.MODE === "web"
           ? [{ id: "sync", title: "Sync", node: <SyncPanel /> }, { id: "browser", title: "This browser", node: <BrowserCheck /> }]
-          : []),
+          : isDesktop()
+            ? [{ id: "sync", title: "Sync", node: <SyncPanel /> }]
+            : []),
         { id: "about", title: "About the rules content", width: "full", node: (
         <section className="panel">
           <h2>About the rules content</h2>
@@ -201,9 +204,13 @@ function SyncPanel() {
   const status = useSyncStatus();
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
-  // Google's script loads before the tap that signs in, so its window opens straight away.
+  /** The desktop app: whether this build can sign in to Google (it's built with the client's secret). */
+  const [canSignIn, setCanSignIn] = useState(!isDesktop());
+  const desktop = isDesktop();
   useEffect(() => {
-    if (navigator.onLine) loadGoogle().catch(() => {});
+    // Google's script loads before the tap that signs in, so its window opens straight away.
+    if (!desktop && navigator.onLine) loadGoogle().catch(() => {});
+    if (desktop) desktopGoogle().then((g) => setCanSignIn(g.available), () => setCanSignIn(false));
     void refreshBackups();
     const timer = setInterval(() => tick((n) => n + 1), 30000); // keep "… minutes ago" current
     return () => clearInterval(timer);
@@ -231,16 +238,26 @@ function SyncPanel() {
             Keep this device and your others up to date through your own Google Drive. Questodian uses a hidden folder there that only it
             can see, and can't see anything else in your Drive. Without internet, everything works as before and changes wait.
           </p>
-          <button type="button" className="btn primary" disabled={busy || !navigator.onLine} onClick={() => act(connectGoogleDrive)}>
-            Connect Google Drive
-          </button>
+          {canSignIn ? (
+            <>
+              <button type="button" className="btn primary" disabled={busy || !navigator.onLine} onClick={() => act(connectGoogleDrive)}>
+                {busy && desktop ? "Finish signing in in your browser…" : "Connect Google Drive"}
+              </button>
+              {desktop && <p className="muted small">Your browser opens to sign in to Google; come back here once it says you're connected.</p>}
+            </>
+          ) : (
+            <p className="muted small">This copy of Questodian was built without Google sign-in, so it can't sync.</p>
+          )}
         </>
       ) : (
         <>
           <p className="small">
             {status.phase === "syncing" && "Syncing…"}
             {status.phase === "idle" && (status.last ? `Synced ${ago(status.last)}.` : "Connected to Google Drive.")}
-            {status.phase === "paused" && "Paused: Google asks Questodian to sign in again every hour. Tap to carry on."}
+            {status.phase === "paused" &&
+              (desktop
+                ? "Paused: Google needs you to sign in again (the sign-in was withdrawn or ran out)."
+                : "Paused: Google asks Questodian to sign in again every hour. Tap to carry on.")}
             {status.phase === "error" && `Couldn't sync: ${status.error}`}
             {status.received ? ` ${status.received} change${status.received === 1 ? "" : "s"} came in.` : ""} {waiting}
           </p>

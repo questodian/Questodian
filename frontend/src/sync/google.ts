@@ -3,6 +3,8 @@
 // the popup otherwise); with the app already allowed, the popup closes by itself in about a
 // second. Tested on desktop Chrome, iPad Safari and the iPad Home Screen app.
 
+import { DriveError } from "./drive";
+
 /** Questodian's OAuth client for the web version (public by design: Google identifies the site
  *  by its origin, registered with the client). */
 export const GOOGLE_WEB_CLIENT = "177586812233-1f6utln2a5759dqjb62r6c0vf53tf2br.apps.googleusercontent.com";
@@ -132,4 +134,29 @@ export async function signOutOfGoogle() {
       // offline: the token runs out within the hour anyway
     }
   }
+}
+
+// ---------------------------------------------------------------- the desktop app
+
+// The desktop app signs in through the system browser and keeps a lasting sign-in itself
+// (src-tauri/src/google.rs); the page asks it for an access token when it needs one.
+
+async function desktop<T>(method: string, path: string): Promise<T> {
+  const res = await fetch(`/desktop/google${path}`, { method });
+  const data = (await res.json().catch(() => ({}))) as T & { detail?: string };
+  if (res.status === 401) throw new DriveError(401, data.detail || "sign in to Google again");
+  if (!res.ok) throw new Error(data.detail || `${res.status}`);
+  return data;
+}
+
+/** Whether this desktop build can sign in, and whether it is signed in. */
+export const desktopGoogle = () => desktop<{ available: boolean; connected: boolean }>("GET", "");
+
+/** Sign in: the browser opens Google's page; this answers once you're done there (or gave up). */
+export const desktopSignIn = () => desktop("POST", "/connect");
+
+export const desktopSignOut = () => desktop("POST", "/disconnect");
+
+export async function desktopToken(): Promise<string> {
+  return (await desktop<{ access_token: string }>("GET", "/token")).access_token;
 }

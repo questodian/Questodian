@@ -51,6 +51,10 @@ Run `make` to list them all. The main ones:
 To try a build against scratch data instead of your own, set `QUESTODIAN_DATA` to an empty folder
 first. Setting `QUESTODIAN_LOG=1` makes the desktop app log every request.
 
+To try sync's Google sign-in in a desktop build, put the desktop Google client's secret in a
+`.google-desktop-secret` file at the top of the repository (git ignores it); see
+[Sync](sync.md#signing-in).
+
 ## How the code is laid out
 
 A Cargo workspace plus a React app:

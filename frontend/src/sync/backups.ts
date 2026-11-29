@@ -4,6 +4,7 @@
 // files sync already keeps in the folder (`sync_image`) instead of each backup holding a copy.
 
 import type { Folder } from "./folder";
+import { sha256Hex } from "./sha256";
 
 const API = `${import.meta.env.BASE_URL}api/`;
 const DAILY = 14;
@@ -88,10 +89,6 @@ function noteBackedUp() {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-async function sha256(bytes: ArrayBuffer): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 /** The extension sync names an image with (crates/core/src/sync.rs, `image_name`). */
 function extension(filename: string): string {
@@ -125,7 +122,7 @@ export async function backUp(cloud: Folder, listing: string[], what = ""): Promi
       continue;
     }
     const bytes = fromBase64(handout.file_b64);
-    const name = `image-${await sha256(bytes.buffer)}.${extension(handout.filename || "")}`;
+    const name = `image-${await sha256Hex(bytes)}.${extension(handout.filename || "")}`;
     if (!listing.includes(name)) {
       await cloud.put(name, new Blob([bytes]));
       listing.push(name);
