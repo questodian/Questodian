@@ -451,13 +451,14 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 
 /* ---------------------------------------------------------------- panels in rows (components/board.tsx) */
 .board-bar { margin-bottom: 8px; min-height: 28px; }
-.board-rows { display: flex; flex-direction: column; gap: var(--gap); }
+.board-rows { display: flex; flex-wrap: wrap; column-gap: var(--gap); margin-bottom: calc(var(--gap) * -1); }
 /* Each row fills the page; a panel that doesn't fit goes to the next line and stretches to fill it.
-   Every panel in a line is as tall as the tallest. */
-.board-row { display: flex; flex-wrap: wrap; gap: var(--gap); }
-.tile { position: relative; flex: 1 1 0; min-width: min(100%, 300px); display: flex; flex-direction: column; }
-/* A panel with nothing to show (a warnings panel with no warnings) takes no room, nor its row. */
-.tile:not(:has(> .tile-body > *)), .board-row:not(:has(> .tile > .tile-body > *)) { display: none; }
+   Every panel in a line is as tall as the tallest. The space under each panel is its margin, so
+   the empty line a row break makes adds none. */
+.row-break { flex-basis: 100%; height: 0; }
+.tile { --tile-min: 300px; position: relative; flex: 1 1 0; min-width: min(100%, var(--tile-min)); margin-bottom: var(--gap); display: flex; flex-direction: column; }
+/* A panel with nothing to show (a warnings panel with no warnings) takes no room. */
+.tile.empty { display: none; }
 .tile-body { flex: 1; display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
 .tile-body > * { margin: 0; }
 .tile-body > :last-child { flex: 1; }
@@ -477,8 +478,9 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 .tile[class*="drop-"]::before { content: ""; position: absolute; background: var(--accent); border-radius: 2px; z-index: 3; }
 .tile.drop-left::before { top: 0; bottom: 0; left: calc(var(--gap) / -2 - 2px); width: 4px; }
 .tile.drop-right::before { top: 0; bottom: 0; right: calc(var(--gap) / -2 - 2px); width: 4px; }
-.tile.drop-above::before { left: 0; right: 0; top: calc(var(--gap) / -2 - 2px); height: 4px; }
-.tile.drop-below::before { left: 0; right: 0; bottom: calc(var(--gap) / -2 - 2px); height: 4px; }
+.tile.drop-above::before, .tile.drop-below::before { left: calc(var(--gap) / -2); right: calc(var(--gap) / -2); height: 4px; }
+.tile.drop-above::before { top: calc(var(--gap) / -2 - 2px); }
+.tile.drop-below::before { bottom: calc(var(--gap) / -2 - 2px); }
 .board.arranging:has(.tile.dragging), .board.arranging:has(.tile.dragging) * { cursor: grabbing; }
 .drag-handle { cursor: grab; padding: 2px 6px; color: var(--muted); user-select: none; touch-action: none; font-size: 1.05rem; }
 /* The handle in the gap between two panels in a line, for sharing its width. */

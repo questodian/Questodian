@@ -49,10 +49,37 @@ describe("page layout", () => {
 
   it("resizes against the neighbour on the right, keeping the row full", () => {
     const rows: Row[] = [[{ id: "a", share: 2 }, { id: "b", share: 2 }, { id: "c", share: 2 }]];
-    expect(resize(rows, "a", 3)[0].map((s) => s.share)).toEqual([3, 1, 2]);
-    expect(resize(rows, "a", 9)[0].map((s) => s.share)).toEqual([4, 0, 2]);
-    expect(resize(rows, "c", 1)).toBe(rows);
+    expect(resize(rows, "a", 0.75)[0].map((s) => s.share)).toEqual([3, 1, 2]);
+    expect(resize(rows, "a", 2)[0].map((s) => s.share)).toEqual([4, 0, 2]);
+    expect(resize(rows, "c", 0.5)).toBe(rows);
     expect(evenOut(rows, "b")[0].map((s) => s.share)).toEqual([1, 1, 1]);
+  });
+
+  it("resizes against the next panel seen, past a hidden one", () => {
+    const rows: Row[] = [[{ id: "a", share: 1 }, { id: "b", share: 1 }, { id: "c", share: 1 }]];
+    expect(resize(rows, "a", 0.75, new Set(["b"]))[0].map((s) => s.share)).toEqual([1.5, 1, 0.5]);
+  });
+
+  it("steps over hidden panels with the buttons", () => {
+    const rows: Row[] = [[{ id: "h", share: 1 }], [{ id: "a", share: 1 }, { id: "b", share: 1 }, { id: "c", share: 1 }]];
+    const away = new Set(["b", "h"]);
+    expect(ids(nudge(rows, "a", "right", away))).toEqual([["h"], ["b", "c", "a"]]);
+    // Nothing seen above, and nothing else seen in its row to make a row of its own from.
+    expect(nudge([[{ id: "a", share: 1 }, { id: "b", share: 1 }]], "a", "up", new Set(["b"]))).toEqual([[{ id: "a", share: 1 }, { id: "b", share: 1 }]]);
+  });
+
+  it("keeps a panel's width when it moves along its own row", () => {
+    const rows: Row[] = [[{ id: "a", share: 4 }, { id: "b", share: 1 }, { id: "c", share: 1 }]];
+    expect(moveTo(rows, "a", "c", "right")[0]).toEqual([{ id: "b", share: 1 }, { id: "c", share: 1 }, { id: "a", share: 4 }]);
+    expect(nudge(rows, "a", "right")[0][1]).toEqual({ id: "a", share: 4 });
+  });
+
+  it("lays out the page's own layout when what's saved is damaged", () => {
+    for (const bad of [null, "garbage", 42, [], { order: "abc" }, { rows: {} }, { rows: [null, [null, { id: 3 }, { id: "a", share: -1 }]] }, { hidden: "a" }, { order: ["a"], width: { a: "quarter" } }]) {
+      const layout = current(bad, ["a", "b"], width);
+      expect(layout.rows.flat().map((s) => s.id).sort()).toEqual(["a", "b"]);
+      expect(layout.rows.flat().every((s) => s.share > 0)).toBe(true);
+    }
   });
 
   it("tells which side of a panel the pointer is on", () => {
