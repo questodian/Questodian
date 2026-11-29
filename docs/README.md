@@ -20,7 +20,7 @@ The screenshots in these pages show an invented demo campaign, *The Drowned Abbe
 | [Library, Handbook, Tools and Settings](guide/other-pages.md) | The SRD library, your own documents, calculators, arranging any page, the theme |
 | [Data and backups](guide/data-and-backups.md) | Exports and imports, automatic backups, moving to another computer |
 | [The web version](guide/web-version.md) | Questodian in a browser, on an iPad: the Home Screen, backups, moving data, players' view |
-| [Sync](guide/sync.md) | Keeping the web version's devices up to date through your own Google Drive |
+| [Sync](guide/sync.md) | Keeping your devices up to date (desktop app, web version, `questodian serve`) through your own Google Drive |
 | [Updates](guide/updates.md) | How the desktop app finds and installs new versions |
 | [Command line](guide/command-line.md) | The `questodian` command: serve, roll, calc, srd, export, import |
 | [Troubleshooting and known issues](guide/troubleshooting.md) | First-launch warnings, common problems, mistakes in the bundled data |

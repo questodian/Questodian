@@ -48,7 +48,7 @@ Behaviour around the routes that must carry over:
 
 - Errors are `{"detail": "..."}`: not found → 404, bad input → 400. FastAPI's own validation errors are 422 with a list; the UI handles both (`frontend/src/api.ts`).
 - Writes (`POST/PUT/DELETE` on `/api/`) with an `Origin` whose host differs from `Host` get 403. Bodies over 20 MB get 413.
-- (Since the Rust port, not in the Python version:) a request whose `Host` is a name other than `localhost`, a `.localhost` or `.local` name, or an IP address gets 403, as a website can point its own name at this computer (DNS rebinding). Every response has `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; pages also get a content security policy (`server::security_headers`). Handout images are served only as image types, an SVG with `Content-Security-Policy: sandbox`.
+- (Since the Rust port, not in the Python version:) `serve` listens on this computer only (`--host` is gone), and a request whose `Host` isn't `localhost`, a `.localhost` name or a loopback address gets 403, as a website can point its own name at this computer (DNS rebinding). Every response has `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; pages also get a content security policy (`server::security_headers`). Handout images are served only as image types, an SVG with `Content-Security-Policy: sandbox`.
 - Any other path serves a file from the built UI, else `index.html`.
 
 ## 2. Architecture

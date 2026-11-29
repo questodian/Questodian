@@ -1,15 +1,18 @@
 # Questodian
 
-An all-in-one table manager for 5e tabletop games that runs on your own computer:
-a DM screen for running sessions, campaign prep, encounters, maps, character sheets with a
-character builder, the System Reference Document for both rule sets, your own handbook, and a dice
-roller. Fully offline: one local database file, no account, nothing to connect.
+An all-in-one table manager for 5e tabletop games that runs on your own device: a DM screen for
+running sessions, campaign prep, encounters, maps, character sheets with a character builder, the
+System Reference Document for both rule sets, your own handbook, and a dice roller. Works offline,
+with no account; if you want, it keeps your devices in step through your own Google Drive.
 
 ![The DM screen: the navigator on the left, an encounter running in the middle, a stat block on the right](docs/images/dm-screen.webp)
 
 - **Rules:** each campaign uses either the 2014 rules (SRD 5.1) or the 2024 rules (SRD 5.2.1)
 - **Desktop app:** Windows, macOS and Linux, built with [Tauri 2](https://v2.tauri.app/), and it
-  updates itself; it can also run as a local web server for any browser
+  updates itself; it can also run as a local web server for a browser on the same computer
+- **Web version:** the same app in the browser, for an iPad or any tablet, installable and
+  offline: [veloxity343.github.io/Questodian](https://veloxity343.github.io/Questodian/)
+- **Sync:** optional, through a hidden folder in your own Google Drive, with daily backups there
 - **Backend:** Rust: [axum](https://github.com/tokio-rs/axum) for the API, [rusqlite](https://github.com/rusqlite/rusqlite) on SQLite
 - **Frontend:** [React](https://react.dev/) + TypeScript, built with [Vite](https://vite.dev/)
 
@@ -29,6 +32,12 @@ The `.sig`, `.app.tar.gz` and `latest.json` files are for the app's own updates.
 code-signed yet, so the first launch needs one extra step: see
 [Getting started](docs/guide/getting-started.md#first-launch).
 
+### Or use it in a browser
+
+Open **https://veloxity343.github.io/Questodian/**: nothing to install. On an iPad, tap
+**Share → Add to Home Screen** to use it like an app, offline. Your data stays on that device
+(back it up from the Data page, or turn on sync). See [The web version](docs/guide/web-version.md).
+
 To run it from the source code instead, see [Development](docs/dev/development.md).
 
 ## Documentation
@@ -38,10 +47,12 @@ The full documentation is in [docs/](docs/README.md).
 **Using Questodian**
 - [Getting started](docs/guide/getting-started.md): downloading, the first launch, where your data
   lives, running it in a browser
+- [The web version](docs/guide/web-version.md): Questodian in the browser, on an iPad or tablet
+- [Sync](docs/guide/sync.md): keeping your devices in step through your own Google Drive
 - [The DM screen](docs/guide/dm-screen.md): the navigator, tabs, encounters, sessions, linking
   notes, Ctrl K search
-- [Maps and handouts](docs/guide/maps-and-handouts.md): drawing maps, showing them to players,
-  exporting
+- [Maps and handouts](docs/guide/maps-and-handouts.md): drawing maps, showing them to players on a
+  projector or TV, exporting
 - [Characters](docs/guide/characters.md): the character builder, sheets filled in by hand, rules
   data
 - [Dice](docs/guide/dice.md): the quick roll, the full roller, dice syntax

@@ -81,6 +81,6 @@ make install
 make run
 ```
 
-This opens http://localhost:8765. To let other devices on your network connect, such as a TV
-showing handouts, start it with `--host 0.0.0.0` (see [Command line](command-line.md)). There's no
-password, so only do this on a network you trust.
+This opens http://localhost:8765. It answers this computer only. To show maps and handouts on a
+projector or TV, use the players' window on a second screen: see
+[Maps and handouts](maps-and-handouts.md#showing-it-to-players).

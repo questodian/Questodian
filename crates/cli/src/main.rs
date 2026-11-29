@@ -81,9 +81,6 @@ enum Command {
 
 #[derive(clap::Args, Default)]
 struct ServeArgs {
-    /// Use 0.0.0.0 to let players on your network connect.
-    #[arg(long, default_value = "127.0.0.1")]
-    host: String,
     #[arg(long, default_value_t = 8765)]
     port: u16,
     /// Don't open a browser window.
@@ -96,8 +93,7 @@ struct ServeArgs {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let command =
-        cli.command.unwrap_or(Command::Serve(ServeArgs { host: "127.0.0.1".into(), port: 8765, ..Default::default() }));
+    let command = cli.command.unwrap_or(Command::Serve(ServeArgs { port: 8765, ..Default::default() }));
     match command {
         Command::Serve(args) => serve(cli.data_dir, args),
         Command::Roll { expressions, times, verbose } => roll(&expressions, times, verbose),
@@ -123,39 +119,11 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
         }
         let database_path = database.path.clone();
         let app = App::new(database, ui);
-        // `localhost`, `::` and the like as well as plain addresses ([::]:8765 needs brackets).
-        let host = args.host.trim_start_matches('[').trim_end_matches(']');
-        let listener = tokio::net::TcpListener::bind((host, args.port)).await?;
-        let address = listener.local_addr()?;
-        // Shown as localhost where that reaches it (and signing in to Google for sync answers only
-        // there: google.rs). A name the server doesn't answer to (only localhost, `.local` names and
-        // addresses: server::allowed_host) is shown as the address it's listening on.
-        let localhost = [std::net::Ipv4Addr::LOCALHOST.into(), std::net::Ipv6Addr::LOCALHOST.into()];
-        let shown = if localhost.contains(&address.ip()) || address.ip().is_unspecified() {
-            "localhost".to_string()
-        } else if server::allowed_host(&args.host) {
-            args.host.clone()
-        } else {
-            println!(
-                "Answering at this computer's address rather than {}: names other than localhost and .local ones \
-                 are refused, as a website can point any name at this computer.",
-                args.host
-            );
-            match address.ip() {
-                std::net::IpAddr::V6(ip) => format!("[{ip}]"),
-                ip => ip.to_string(),
-            }
-        };
-        let url = format!("http://{shown}:{}/", address.port());
+        // This computer only: other devices can't reach it. (Players see maps and handouts in the
+        // players' window, on a second screen: docs/guide/maps-and-handouts.md.)
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", args.port)).await?;
+        let url = format!("http://localhost:{}/", listener.local_addr()?.port());
         println!("Questodian {} running at {url}", env!("CARGO_PKG_VERSION"));
-        if !address.ip().is_loopback() {
-            println!(
-                "Open to your network: any device on it can see and change everything, with no password. Only do \
-                 this on a network you trust (your home, not public Wi-Fi). Other devices use this computer's \
-                 address (or its .local name): http://<its IP address>:{}/",
-                address.port()
-            );
-        }
         println!("Database: {}", database_path.display());
         println!("Press Ctrl+C to stop.");
         if !args.no_browser && open_browser(&url).is_err() {

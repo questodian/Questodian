@@ -915,13 +915,12 @@ async fn guard_writes(headers: HeaderMap, request: Request, next: Next) -> Respo
     next.run(request).await
 }
 
-/// Refuse requests addressed to a name other than this computer's or a network address. A website
-/// can point its own name at this computer (DNS rebinding) and so get past the `Origin` check, as
-/// its pages and the request then share a name; it can't make the browser send this computer's
-/// address or `localhost`. Allowed: `localhost` and names under it (the desktop app's
-/// `questodian.localhost`), `.local` names (found on the local network, not from the internet), and
-/// IP addresses (players' devices on a trusted network). A request with no `Host` (the desktop
-/// app's, and the web version's, which don't come over the network) is let through.
+/// Refuse requests addressed to anything but this computer. A website can point its own name at
+/// this computer (DNS rebinding) and so get past the `Origin` check, as its pages and the request
+/// then share a name; it can't make the browser send `localhost`. Allowed: `localhost` and names
+/// under it (the desktop app's `questodian.localhost`), and loopback addresses (127.x, [::1]). A
+/// request with no `Host` (the desktop app's, and the web version's, which don't come over the
+/// network) is let through.
 async fn guard_host(headers: HeaderMap, request: Request, next: Next) -> Response {
     let host = headers.get(header::HOST).map(|h| h.to_str().unwrap_or("").to_string());
     if let Some(host) = host
@@ -932,21 +931,25 @@ async fn guard_host(headers: HeaderMap, request: Request, next: Next) -> Respons
     next.run(request).await
 }
 
-/// Whether a `Host` header names this computer or a network address (see [`guard_host`]).
+/// Whether a `Host` header names this computer (see [`guard_host`]).
 pub fn allowed_host(host: &str) -> bool {
     let name = match host.strip_prefix('[') {
         // [IPv6]:port
-        Some(rest) => return rest.split_once(']').is_some_and(|(ip, _)| ip.parse::<std::net::Ipv6Addr>().is_ok()),
+        Some(rest) => {
+            return rest
+                .split_once(']')
+                .and_then(|(ip, _)| ip.parse::<std::net::Ipv6Addr>().ok())
+                .is_some_and(|ip| ip.is_loopback());
+        }
         None => match host.rsplit_once(':') {
             Some((name, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => name,
             _ => host,
         },
     }
     .to_ascii_lowercase();
-    name.parse::<std::net::Ipv4Addr>().is_ok()
+    name.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
         || name == "localhost"
         || name.ends_with(".localhost")
-        || (name.ends_with(".local") && name.len() > ".local".len())
 }
 
 /// Headers on every response: no guessing a file's type from its contents, no showing the app

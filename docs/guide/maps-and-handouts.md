@@ -52,13 +52,27 @@ Wherever you are, the mouse wheel zooms and the middle or right mouse button pan
 
 ## Showing it to players
 
-**Show to players** opens the players' view:
+**Show to players** opens the players' view, for a projector or TV the table can see, while your
+own screen keeps the DM's view.
 
-- A second window opens (a pop-up window in a browser). Drag it onto the projector or TV; its
-  **Full screen** button (top right, faint until you point at it) fills the screen.
-- Or, when Questodian runs as a server on your network, open `/project` on another device, such as
-  `http://192.168.1.20:8765/project` (see
-  [Getting started](getting-started.md#in-a-browser-instead)).
+### On a projector or TV
+
+1. Connect the projector or TV to your computer as a second screen: with a cable (HDMI, say), or
+   by casting it as an extended display. Set it to extend your desktop, not mirror it, so the two
+   screens show different things.
+2. Open the map or handout, and click **Show to players**. A second window opens (a pop-up window
+   in a browser).
+3. Drag that window onto the projector or TV, and click its **Full screen** button (top right,
+   faint until you point at it).
+
+Your own screen stays on the DM's view. Everything happens on your computer: nothing goes over a
+network, so no one else can reach your campaign, and the screen shows only the players' picture.
+
+### On an iPad
+
+In the [web version](web-version.md), **Show to players** switches the same window to the players'
+view, and **← DM screen** switches it back. Show it on a TV by mirroring the iPad (AirPlay, or a
+cable).
 
 ![The players' view of the same map: the fogged scriptorium is dark, the DM-only markers don't show, and the secret door looks like a wall](../images/players-view.webp)
 

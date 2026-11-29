@@ -86,9 +86,9 @@ The core does no networking: the page holds the cloud's sign-in and moves the fi
   version (`signsInHere` in `sync/google.ts`).
 - **`serve` answers them only for this computer** (`crates/cli/src/google.rs`): a request from a
   loopback address, to `localhost`, `127.0.0.1` or `[::1]` (not a name another site could point at
-  this computer), with no `Origin` or the app's own. Anything else gets 403, so with `--host
-  0.0.0.0` players' devices can't get the token; their Sync panel says sync is set up on the
-  computer Questodian runs on. It does answer any program on this computer, other users' included:
+  this computer), with no `Origin` or the app's own. Anything else gets 403. `serve` listens on this
+  computer only, so this is a second guard; a page that gets a 403 anyway says sync is set up on
+  the computer Questodian runs on. It does answer any program on this computer, other users' included:
   the same is true of `/api`, which holds the campaigns, and the token reaches only Questodian's
   folder in Drive.
 - **Each browser connects with a tap** (sync settings are per page, in `localStorage`). A page

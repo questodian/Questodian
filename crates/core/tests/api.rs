@@ -624,25 +624,26 @@ async fn with_headers(
 }
 
 #[tokio::test]
-async fn only_this_computer_or_a_network_address_is_answered() {
+async fn only_this_computer_is_answered() {
     let dir = tempfile::tempdir().unwrap();
     let router = app(dir.path()).await;
     let status = |host: &'static str| {
         let router = router.clone();
         async move { with_headers(&router, Method::GET, "/api/meta", &[("host", host)], vec![]).await.status() }
     };
-    for host in [
-        "localhost:8765",
-        "127.0.0.1:8765",
-        "[::1]:8765",
-        "192.168.1.20:8765",
-        "questodian.localhost",
-        "dm-laptop.local:8765",
-    ] {
+    for host in ["localhost:8765", "LOCALHOST:8765", "127.0.0.1:8765", "[::1]:8765", "questodian.localhost"] {
         assert_eq!(status(host).await, StatusCode::OK, "{host}");
     }
-    // A website's own name pointed at this computer (DNS rebinding) is refused, reads included.
-    for host in ["evil.example:8765", "evil.example", "localhost.evil.example", ".local"] {
+    // A website's own name pointed at this computer (DNS rebinding) is refused, reads included, as
+    // is anything addressed to another computer.
+    for host in [
+        "evil.example:8765",
+        "evil.example",
+        "localhost.evil.example",
+        "192.168.1.20:8765",
+        "dm-laptop.local:8765",
+        "[2001:db8::1]:8765",
+    ] {
         assert_eq!(status(host).await, StatusCode::FORBIDDEN, "{host}");
     }
     // No Host: the desktop app's and the web version's requests, which don't come over the network.

@@ -2,10 +2,10 @@
 //! the desktop app's (`/desktop/google/…`, questodian-google), and the same sign-in (signing in
 //! with one signs in the other).
 //!
-//! The server can be open to the network (`--host 0.0.0.0`, for players' devices), and these
-//! routes hand out a Google access token, so they answer only a browser on this computer that
-//! reached the app as `localhost` (not by a name another site could point at this computer), and
-//! only the app's own page: anything else gets 403.
+//! These routes hand out a Google access token, so they answer only a browser on this computer
+//! that reached the app as `localhost` (not by a name another site could point at this computer),
+//! and only the app's own page: anything else gets 403. (The server listens on this computer only,
+//! so this is a second guard.)
 
 use std::net::SocketAddr;
 use std::sync::Arc;
