@@ -11,7 +11,7 @@ import { DriveError, googleDrive } from "./drive";
 import type { Folder } from "./folder";
 import { isDesktop } from "../lib/desktop";
 import {
-  currentGoogleToken, desktopSignIn, desktopSignOut, desktopToken, forgetGoogleToken, signInToGoogle, signOutOfGoogle,
+  currentGoogleToken, desktopGoogle, desktopSignIn, desktopSignOut, desktopToken, forgetGoogleToken, signInToGoogle, signOutOfGoogle,
 } from "./google";
 import { sha256Hex } from "./sha256";
 
@@ -127,7 +127,7 @@ interface Outgoing {
 function folder(): Folder | null {
   if (settings()?.provider !== "google") return null;
   // The desktop app keeps its own lasting sign-in (src-tauri/src/google.rs).
-  if (isDesktop()) return googleDrive(desktopToken);
+  if (isDesktop()) return googleDrive((fresh) => desktopToken(fresh));
   if (!currentGoogleToken()) return null;
   return googleDrive(() => currentGoogleToken() || "");
 }
@@ -359,6 +359,20 @@ export async function disconnect() {
   else await signOutOfGoogle();
 }
 
+/** The desktop app: match the page to the app's sign-in (one finished after the page was reloaded,
+ *  or one Google withdrew). */
+export async function adoptDesktopSignIn() {
+  if (!isDesktop()) return;
+  const google = await desktopGoogle().catch(() => null);
+  if (!google) return;
+  if (google.connected && !settings()) {
+    saveSettings({ provider: "google" });
+    update({ phase: "idle" });
+  } else if (!google.connected && settings() && status.phase !== "paused") {
+    update({ phase: "paused" });
+  }
+}
+
 let started = false;
 
 /** Start syncing on a schedule (once, at startup). */
@@ -394,6 +408,7 @@ export function startSync() {
     else soon(1000);
   });
   setInterval(() => void syncNow(), EVERY_MS);
+  void adoptDesktopSignIn();
   if (settings()) counts();
   soon(2000);
 }

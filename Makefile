@@ -3,6 +3,14 @@
 FRONTEND := frontend
 NPM := npm --prefix $(FRONTEND)
 
+# The desktop Google client's secret, for sync's sign-in (docs/dev/sync.md#signing-in): from a
+# git-ignored .google-desktop-secret here, or in the main checkout when this is a git worktree.
+# Passed to the build in the environment, so adding or changing the file is noticed.
+SECRET_FILE := $(firstword $(wildcard .google-desktop-secret $(dir $(shell git rev-parse --git-common-dir 2>/dev/null)).google-desktop-secret))
+ifneq ($(SECRET_FILE),)
+export QUESTODIAN_GOOGLE_DESKTOP_SECRET := $(shell cat $(SECRET_FILE))
+endif
+
 .DEFAULT_GOAL := help
 .PHONY: help install dev api web ui run app desktop wasm pwa test typecheck check clean
 

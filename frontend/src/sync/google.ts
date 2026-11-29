@@ -141,6 +141,15 @@ export async function signOutOfGoogle() {
 // The desktop app signs in through the system browser and keeps a lasting sign-in itself
 // (src-tauri/src/google.rs); the page asks it for an access token when it needs one.
 
+export interface DesktopGoogle {
+  /** This build can sign in (it was built with the client's secret). */
+  available: boolean;
+  connected: boolean;
+  signing_in: boolean;
+  /** Why the last sign-in didn't work. */
+  error: string | null;
+}
+
 async function desktop<T>(method: string, path: string): Promise<T> {
   const res = await fetch(`/desktop/google${path}`, { method });
   const data = (await res.json().catch(() => ({}))) as T & { detail?: string };
@@ -149,14 +158,24 @@ async function desktop<T>(method: string, path: string): Promise<T> {
   return data;
 }
 
-/** Whether this desktop build can sign in, and whether it is signed in. */
-export const desktopGoogle = () => desktop<{ available: boolean; connected: boolean }>("GET", "");
+export const desktopGoogle = () => desktop<DesktopGoogle>("GET", "");
 
-/** Sign in: the browser opens Google's page; this answers once you're done there (or gave up). */
-export const desktopSignIn = () => desktop("POST", "/connect");
+/** Sign in: the browser opens Google's page, and this waits until you're done there (or it's
+ *  cancelled, or gave up after 5 minutes). */
+export async function desktopSignIn(): Promise<void> {
+  let state = await desktop<DesktopGoogle>("POST", "/connect");
+  while (state.signing_in) {
+    await new Promise((r) => setTimeout(r, 1000));
+    state = await desktopGoogle();
+  }
+  if (!state.connected || state.error) throw new Error(state.error || "not signed in");
+}
+
+export const desktopCancelSignIn = () => desktop("POST", "/cancel");
 
 export const desktopSignOut = () => desktop("POST", "/disconnect");
 
-export async function desktopToken(): Promise<string> {
-  return (await desktop<{ access_token: string }>("GET", "/token")).access_token;
+/** An access token; `fresh` for a new one (Google refused the last). */
+export async function desktopToken(fresh = false): Promise<string> {
+  return (await desktop<{ access_token: string }>("GET", fresh ? "/token/fresh" : "/token")).access_token;
 }

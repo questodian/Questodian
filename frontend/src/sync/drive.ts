@@ -37,12 +37,17 @@ async function check(res: Response, what: string): Promise<Response> {
 }
 
 /** The folder, with `token` giving an access token for each request (the web version's, or the
- *  desktop app's from its sign-in). */
-export function googleDrive(token: () => string | Promise<string>): Folder {
+ *  desktop app's from its sign-in). If Drive refuses one, a new one is asked for (`fresh`) and the
+ *  request tried once more (an expired token the clock didn't catch, say). */
+export function googleDrive(token: (fresh?: boolean) => string | Promise<string>): Folder {
   const send = async (url: string, init: RequestInit = {}) => {
-    const headers = new Headers(init.headers);
-    headers.set("Authorization", `Bearer ${await token()}`);
-    return fetch(url, { ...init, headers });
+    const attempt = async (fresh: boolean) => {
+      const headers = new Headers(init.headers);
+      headers.set("Authorization", `Bearer ${await token(fresh)}`);
+      return fetch(url, { ...init, headers });
+    };
+    const res = await attempt(false);
+    return res.status === 401 ? attempt(true) : res;
   };
   const ids = new Map<string, string>();
 

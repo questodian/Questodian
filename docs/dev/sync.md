@@ -81,8 +81,16 @@ The core does no networking: the page holds the cloud's sign-in and moves the fi
   again).
 - **The desktop client's secret** isn't in the repository. Release builds get it from the
   `GOOGLE_DESKTOP_CLIENT_SECRET` Actions secret; local builds from a `.google-desktop-secret` file
-  at the top of the repository (git ignores it), read by `src-tauri/build.rs`. Without it the app
-  builds and runs, but can't sign in. Google treats a desktop app's secret as not confidential.
+  at the top of the repository, or of the main checkout when building in a git worktree (git
+  ignores it). `make` passes its contents to the build, which notices when it's added or changed;
+  `src-tauri/build.rs` also reads it for a plain `cargo` build. Without it the app builds and runs,
+  but can't sign in. Google treats a desktop app's secret as not confidential.
+- **Signing in runs in the background:** `POST /desktop/google/connect` starts it, `GET
+  /desktop/google` says how it's going, `POST /desktop/google/cancel` stops it. The listener
+  ignores any visit without the right `state` (and gives each 5 seconds to say what it wants), and
+  requests to Google time out after 30 seconds. A token Drive refuses is replaced once
+  (`/desktop/google/token/fresh`) before sync pauses. The app's windows only show its own pages;
+  other links open in the browser.
 
 ## Tests
 

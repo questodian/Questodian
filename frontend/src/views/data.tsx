@@ -8,9 +8,9 @@ import { useLoad } from "../lib/hooks";
 import { pickFiles, slug, today } from "../lib/util";
 import { daysSince, saveFile, useLastBackup } from "../web/backup";
 import { isDesktop } from "../lib/desktop";
-import { desktopGoogle, loadGoogle } from "../sync/google";
+import { desktopCancelSignIn, desktopGoogle, loadGoogle } from "../sync/google";
 import {
-  backUpNow, connectGoogleDrive, disconnect, forgetKept, keptVersions, refreshBackups, restoreBackup, restoreKept, resumeSync, syncNow, useSyncStatus,
+  adoptDesktopSignIn, backUpNow, connectGoogleDrive, disconnect, forgetKept, keptVersions, refreshBackups, restoreBackup, restoreKept, resumeSync, syncNow, useSyncStatus,
   type Kept,
 } from "../sync/runner";
 import { checkThisBrowser, reportText, type Check } from "../web/selftest";
@@ -210,7 +210,10 @@ function SyncPanel() {
   useEffect(() => {
     // Google's script loads before the tap that signs in, so its window opens straight away.
     if (!desktop && navigator.onLine) loadGoogle().catch(() => {});
-    if (desktop) desktopGoogle().then((g) => setCanSignIn(g.available), () => setCanSignIn(false));
+    if (desktop) {
+      desktopGoogle().then((g) => setCanSignIn(g.available), () => setCanSignIn(false));
+      void adoptDesktopSignIn();
+    }
     void refreshBackups();
     const timer = setInterval(() => tick((n) => n + 1), 30000); // keep "… minutes ago" current
     return () => clearInterval(timer);
@@ -243,6 +246,9 @@ function SyncPanel() {
               <button type="button" className="btn primary" disabled={busy || !navigator.onLine} onClick={() => act(connectGoogleDrive)}>
                 {busy && desktop ? "Finish signing in in your browser…" : "Connect Google Drive"}
               </button>
+              {desktop && busy && (
+                <button type="button" className="btn ghost" onClick={() => void desktopCancelSignIn()}>Cancel</button>
+              )}
               {desktop && <p className="muted small">Your browser opens to sign in to Google; come back here once it says you're connected.</p>}
             </>
           ) : (
@@ -268,7 +274,12 @@ function SyncPanel() {
           )}
           <div className="row gap">
             {status.phase === "paused" ? (
-              <button type="button" className="btn primary" disabled={busy} onClick={() => act(resumeSync)}>Carry on syncing</button>
+              <>
+                <button type="button" className="btn primary" disabled={busy} onClick={() => act(resumeSync)}>
+                  {busy && desktop ? "Finish signing in in your browser…" : "Carry on syncing"}
+                </button>
+                {desktop && busy && <button type="button" className="btn ghost" onClick={() => void desktopCancelSignIn()}>Cancel</button>}
+              </>
             ) : (
               <button type="button" className="btn" disabled={busy || status.phase === "syncing"} onClick={() => act(syncNow)}>Sync now</button>
             )}

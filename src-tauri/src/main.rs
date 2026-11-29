@@ -79,6 +79,7 @@ fn main() {
                 }
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(base_url()))
+                .on_navigation(stay_in_app(app.handle().clone()))
                 .title(format!("Questodian {}", env!("CARGO_PKG_VERSION")))
                 .inner_size(1600.0, 960.0)
                 .min_inner_size(900.0, 600.0)
@@ -145,9 +146,10 @@ async fn desktop(app: &AppHandle, method: &Method, rest: &str, body: &[u8]) -> R
     }
 }
 
-/// Signing in to Google for sync (google.rs): `GET` whether this build can and whether it's
-/// signed in; `POST /connect` (opens the browser, answers once you're done there);
-/// `GET /token` (an access token, 401 if it needs signing in again); `POST /disconnect`.
+/// Signing in to Google for sync (google.rs): `GET` whether this build can, whether it's signed
+/// in, and how a sign-in is going; `POST /connect` (opens the browser; follow it with `GET`);
+/// `POST /cancel`; `GET /token` (an access token; `/token/fresh` for a new one; 401 if it needs
+/// signing in again); `POST /disconnect`.
 async fn google_route(app: &AppHandle, method: &Method, rest: &str) -> Response<Vec<u8>> {
     let google = app.state::<Arc<Google>>().inner().clone();
     let json = |code: StatusCode, value: serde_json::Value| {
@@ -158,32 +160,27 @@ async fn google_route(app: &AppHandle, method: &Method, rest: &str) -> Response<
             .expect("a valid response")
     };
     match (method.as_str(), rest) {
-        ("GET", "") => {
-            json(StatusCode::OK, serde_json::json!({"available": google::available(), "connected": google.connected()}))
-        }
+        ("GET", "") => {}
         ("POST", "/connect") => {
             let opener = app.clone();
-            let open = move |url: String| {
+            google.start_sign_in(move |url| {
                 opener.opener().open_url(url, None::<&str>).map_err(|e| format!("couldn't open your browser: {e}"))
+            });
+        }
+        ("POST", "/cancel") => google.cancel_sign_in(),
+        ("GET", "/token" | "/token/fresh") => {
+            return match google.access_token(rest.ends_with("/fresh")).await {
+                Ok((token, expires_in)) => {
+                    json(StatusCode::OK, serde_json::json!({"access_token": token, "expires_in": expires_in}))
+                }
+                Err(google::Problem::SignIn(e)) => json(StatusCode::UNAUTHORIZED, serde_json::json!({"detail": e})),
+                Err(google::Problem::Other(e)) => json(StatusCode::BAD_GATEWAY, serde_json::json!({"detail": e})),
             };
-            match google.sign_in(open).await {
-                Ok(()) => json(StatusCode::OK, serde_json::json!({"connected": true})),
-                Err(e) => json(StatusCode::BAD_REQUEST, serde_json::json!({"detail": e})),
-            }
         }
-        ("GET", "/token") => match google.access_token().await {
-            Ok((token, expires_in)) => {
-                json(StatusCode::OK, serde_json::json!({"access_token": token, "expires_in": expires_in}))
-            }
-            Err(google::Problem::SignIn(e)) => json(StatusCode::UNAUTHORIZED, serde_json::json!({"detail": e})),
-            Err(google::Problem::Other(e)) => json(StatusCode::BAD_GATEWAY, serde_json::json!({"detail": e})),
-        },
-        ("POST", "/disconnect") => {
-            google.sign_out().await;
-            json(StatusCode::OK, serde_json::json!({"connected": false}))
-        }
-        _ => status(StatusCode::NOT_FOUND),
+        ("POST", "/disconnect") => google.sign_out().await,
+        _ => return status(StatusCode::NOT_FOUND),
     }
+    json(StatusCode::OK, serde_json::to_value(google.status().await).expect("the status serializes"))
 }
 
 /// `GET` the state; `PUT {check, announced}`; `POST /check`, `/install` or `/page`.
@@ -279,6 +276,23 @@ fn status(code: StatusCode) -> Response<Vec<u8>> {
 }
 
 /// Open the players' window at `path`, or point the open one there and bring it forward.
+/// The app's windows only ever show the app's own pages (which reach its data and Google
+/// sign-in): a link to anywhere else opens in the browser instead.
+fn stay_in_app(app: AppHandle) -> impl Fn(&Url) -> bool + Send + 'static {
+    let base = base_url();
+    move |url| {
+        if url.scheme() == base.scheme() && url.host_str() == base.host_str() || url.scheme() == "about" {
+            return true;
+        }
+        if matches!(url.scheme(), "http" | "https" | "mailto")
+            && let Err(e) = app.opener().open_url(url.as_str(), None::<&str>)
+        {
+            eprintln!("questodian: couldn't open {url}: {e}");
+        }
+        false
+    }
+}
+
 fn open_players(app: &AppHandle, path: &str) -> tauri::Result<()> {
     let url = base_url().join(path.trim_start_matches('/')).unwrap_or_else(|_| base_url());
     if let Some(window) = app.get_webview_window("players") {
@@ -287,6 +301,7 @@ fn open_players(app: &AppHandle, path: &str) -> tauri::Result<()> {
         return window.set_focus();
     }
     WebviewWindowBuilder::new(app, "players", WebviewUrl::External(url))
+        .on_navigation(stay_in_app(app.clone()))
         .title("Questodian: players")
         .inner_size(1280.0, 800.0)
         .disable_drag_drop_handler()
