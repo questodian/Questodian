@@ -28,7 +28,7 @@ jobs:
     container:
       image: semgrep/semgrep:1.185.0
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: >
           semgrep scan --metrics=off
           --config p/default --config p/rust --config p/typescript --config p/react
@@ -39,7 +39,7 @@ jobs:
       - if: >
           always() && github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: semgrep.sarif
           category: semgrep
