@@ -44,6 +44,11 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
+  // Another device's changes arrived (sync/runner.ts): show them.
+  useEffect(() => {
+    window.addEventListener("questodian:synced", reload);
+    return () => window.removeEventListener("questodian:synced", reload);
+  }, [reload]);
   return { data, setData, error, reload };
 }
 
@@ -79,6 +84,8 @@ export function useDraft<T>(
   const [status, setStatus] = useState<SaveStatus>("");
   const docRef = useRef(doc);
   const pending = useRef(false);
+  /** A save is on its way: a copy read before it would undo it. */
+  const saving = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -89,12 +96,15 @@ export function useDraft<T>(
     clearTimeout(timer.current);
     if (!pending.current || !docRef.current) return;
     pending.current = false;
+    saving.current = true;
     try {
       await saveRef.current(docRef.current);
       setStatus("Saved");
     } catch (e) {
       setStatus("Save failed");
       errRef.current?.(e as Error);
+    } finally {
+      saving.current = false;
     }
   }, []);
 
@@ -103,6 +113,18 @@ export function useDraft<T>(
     docRef.current = next;
     setDocState(next);
   }, []);
+
+  // A fresh copy from the page (another device's changes arrived by sync, say) replaces the draft,
+  // unless the draft has edits not saved yet, or being saved (they're the later change), or the
+  // copy is older than the draft (read before its last save).
+  const base = useRef(initial);
+  useEffect(() => {
+    if (initial === base.current) return;
+    base.current = initial;
+    const updated = (d: T | null) => (d as { updated?: string } | null)?.updated ?? "";
+    if (pending.current || saving.current || updated(initial) < updated(docRef.current)) return;
+    setDoc(initial);
+  }, [initial, setDoc]);
 
   const edit = useCallback(
     (fn: (draft: T) => void) => {

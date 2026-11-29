@@ -1,12 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Board } from "../components/board";
 import { LoadError, Loading, Select, type Option } from "../components/ui";
 import { useApp } from "../context/app";
-import { useToast } from "../context/ui";
+import { useDialogs, useToast } from "../context/ui";
 import { useLoad } from "../lib/hooks";
 import { pickFiles, slug, today } from "../lib/util";
 import { daysSince, saveFile, useLastBackup } from "../web/backup";
+import { isDesktop } from "../lib/desktop";
+import { desktopCancelSignIn, desktopGoogle, loadGoogle } from "../sync/google";
+import {
+  adoptDesktopSignIn, backUpNow, connectGoogleDrive, disconnect, forgetKept, keptVersions, refreshBackups, restoreBackup, restoreKept, resumeSync, syncNow, useSyncStatus,
+  type Kept,
+} from "../sync/runner";
 import { checkThisBrowser, reportText, type Check } from "../web/selftest";
 import type { ExportBundle, Kind, Unreadable } from "../types";
 
@@ -168,7 +174,11 @@ export function DataPage() {
           )}
         </section>
         ) },
-        ...(import.meta.env.MODE === "web" ? [{ id: "browser", title: "This browser", node: <BrowserCheck /> }] : []),
+        ...(import.meta.env.MODE === "web"
+          ? [{ id: "sync", title: "Sync", node: <SyncPanel /> }, { id: "browser", title: "This browser", node: <BrowserCheck /> }]
+          : isDesktop()
+            ? [{ id: "sync", title: "Sync", node: <SyncPanel /> }]
+            : []),
         { id: "about", title: "About the rules content", width: "full", node: (
         <section className="panel">
           <h2>About the rules content</h2>
@@ -179,6 +189,189 @@ export function DataPage() {
         ) },
       ]} />
     </>
+  );
+}
+
+function ago(time: number): string {
+  const minutes = Math.round((Date.now() - time) / 60000);
+  return minutes < 1 ? "just now" : minutes === 1 ? "a minute ago" : minutes < 60 ? `${minutes} minutes ago` : new Date(time).toLocaleString();
+}
+
+/** Sync through the user's own Google Drive (sync/runner.ts). */
+function SyncPanel() {
+  const toast = useToast();
+  const { confirm } = useDialogs();
+  const status = useSyncStatus();
+  const [busy, setBusy] = useState(false);
+  const [, tick] = useState(0);
+  /** The desktop app: whether this build can sign in to Google (it's built with the client's secret). */
+  const [canSignIn, setCanSignIn] = useState(!isDesktop());
+  const desktop = isDesktop();
+  useEffect(() => {
+    // Google's script loads before the tap that signs in, so its window opens straight away.
+    if (!desktop && navigator.onLine) loadGoogle().catch(() => {});
+    if (desktop) {
+      desktopGoogle().then((g) => setCanSignIn(g.available), () => setCanSignIn(false));
+      void adoptDesktopSignIn();
+    }
+    void refreshBackups();
+    const timer = setInterval(() => tick((n) => n + 1), 30000); // keep "… minutes ago" current
+    return () => clearInterval(timer);
+  }, []);
+  /** True if it worked (a failure is shown). */
+  const act = async (what: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await what();
+      return true;
+    } catch (e) {
+      toast(`Sync: ${(e as Error).message}`);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const waiting = status.waiting ? `${status.waiting} change${status.waiting === 1 ? "" : "s"} waiting to be sent.` : "";
+  return (
+    <section className="panel">
+      <h2>Sync</h2>
+      {status.phase === "off" ? (
+        <>
+          <p className="small">
+            Keep this device and your others up to date through your own Google Drive. Questodian uses a hidden folder there that only it
+            can see, and can't see anything else in your Drive. Without internet, everything works as before and changes wait.
+          </p>
+          {canSignIn ? (
+            <>
+              <button type="button" className="btn primary" disabled={busy || !navigator.onLine} onClick={() => act(connectGoogleDrive)}>
+                {busy && desktop ? "Finish signing in in your browser…" : "Connect Google Drive"}
+              </button>
+              {desktop && busy && (
+                <button type="button" className="btn ghost" onClick={() => void desktopCancelSignIn()}>Cancel</button>
+              )}
+              {desktop && <p className="muted small">Your browser opens to sign in to Google; come back here once it says you're connected.</p>}
+            </>
+          ) : (
+            <p className="muted small">This copy of Questodian was built without Google sign-in, so it can't sync.</p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="small">
+            {status.phase === "syncing" && "Syncing…"}
+            {status.phase === "idle" && (status.last ? `Synced ${ago(status.last)}.` : "Connected to Google Drive.")}
+            {status.phase === "paused" &&
+              (desktop
+                ? "Paused: Google needs you to sign in again (the sign-in was withdrawn or ran out)."
+                : "Paused: Google asks Questodian to sign in again every hour. Tap to carry on.")}
+            {status.phase === "error" && `Couldn't sync: ${status.error}`}
+            {status.received ? ` ${status.received} change${status.received === 1 ? "" : "s"} came in.` : ""} {waiting}
+          </p>
+          {!!status.skipped?.length && (
+            <ul className="browser-check small">
+              {status.skipped.map((s) => <li key={s} className="bad">Not synced yet: {s}</li>)}
+            </ul>
+          )}
+          <div className="row gap">
+            {status.phase === "paused" ? (
+              <>
+                <button type="button" className="btn primary" disabled={busy} onClick={() => act(resumeSync)}>
+                  {busy && desktop ? "Finish signing in in your browser…" : "Carry on syncing"}
+                </button>
+                {desktop && busy && <button type="button" className="btn ghost" onClick={() => void desktopCancelSignIn()}>Cancel</button>}
+              </>
+            ) : (
+              <button type="button" className="btn" disabled={busy || status.phase === "syncing"} onClick={() => act(syncNow)}>Sync now</button>
+            )}
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => act(disconnect)}>Disconnect</button>
+          </div>
+          {!!status.replaced && <KeptVersions count={status.replaced} />}
+          <h3 className="sync-section">Backups in Google Drive</h3>
+          <p className="muted small">
+            A full backup is saved there once a day when something changed. The last 14 days' are kept, and one a week for 8 weeks before.
+            Restoring makes this device's data what the backup holds, and sync takes it to your other devices; what's here now is backed up first.
+          </p>
+          {status.backupError && <p className="bad small">Couldn't back up: {status.backupError}</p>}
+          {status.backups?.length ? (
+            <ul className="backup-list small">
+              {status.backups.map((b) => (
+                <li key={b.name}>
+                  <span>
+                    {b.made ? b.made.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : new Date(`${b.date}T12:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium" })}
+                    {b.name.includes("before-restore") ? " (before a restore)" : ""}
+                  </span>
+                  <button type="button" className="btn ghost small" disabled={busy || status.phase === "syncing" || status.phase === "paused"} onClick={async () => {
+                    if (await confirm(`Restore the backup from ${b.made ? b.made.toLocaleString() : b.date}? This device's data becomes what it holds (what's here now is backed up first), and sync takes it to your other devices.`, { label: "Restore", danger: true })) {
+                      if (await act(() => restoreBackup(b.name))) toast("Restored");
+                    }
+                  }}>Restore</button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small">
+              {status.backups ? "None yet: the first is made at the next sync." : "Listed here once signed in to Google Drive."}
+            </p>
+          )}
+          <div className="sync-actions">
+            <button type="button" className="btn small" disabled={busy || status.phase === "syncing" || status.phase === "paused"} onClick={() => act(backUpNow)}>Back up now</button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+const KIND_NAMES: Record<string, string> = {
+  campaigns: "Campaign", sessions: "Session", characters: "Character", handbook: "Handbook entry", scenes: "Scene", npcs: "NPC",
+  monsters: "Monster", notes: "Note", encounters: "Encounter", trackers: "Tracker", handouts: "Handout", rule_overrides: "Rules data edit",
+};
+
+/** Versions replaced (or deleted) by another device's change, kept 30 days to restore. */
+function KeptVersions({ count }: { count: number }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<Kept[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) keptVersions().then(setList, (e: Error) => toast(e.message, "error"));
+  }, [open, count, toast]);
+  const act = async (what: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await what();
+      setList(await keptVersions());
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="kept" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="small">
+        {count} version{count === 1 ? "" : "s"} replaced or deleted by another device, kept for 30 days
+      </summary>
+      {list && (
+        <ul className="backup-list small">
+          {list.map((k) => (
+            <li key={k.n}>
+              <span>
+                {KIND_NAMES[k.kind] ?? k.kind}: {k.title || "(untitled)"}
+                <span className="muted"> · {new Date(k.replaced).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}{k.exists ? "" : " · deleted"}</span>
+              </span>
+              <span className="row gap">
+                <button type="button" className="btn ghost small" disabled={busy} onClick={() => act(async () => {
+                  const image = await restoreKept(k);
+                  toast(image ? "Restored" : "Restored, without its image (it couldn't be fetched)");
+                })}>Restore</button>
+                <button type="button" className="btn ghost small" disabled={busy} onClick={() => act(() => forgetKept(k))}>Dismiss</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
   );
 }
 

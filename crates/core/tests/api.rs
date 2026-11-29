@@ -414,3 +414,196 @@ async fn campaign_exports_list_their_unreadable_records_of_every_kind() {
     assert_eq!(found, [&theirs["id"]], "{other}");
     assert_eq!(other["collections"]["npcs"], json!([]));
 }
+
+async fn raw(router: &Router, method: Method, path: &str, body: Vec<u8>, content_type: &str) -> (StatusCode, Vec<u8>) {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", content_type)
+        .body(Body::from(body))
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    (status, axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec())
+}
+
+/// One sync through the API, as the page does it, with `folder` standing in for the cloud.
+async fn sync_through_api(router: &Router, folder: &mut std::collections::BTreeMap<String, Vec<u8>>) -> Value {
+    let listing: Vec<&String> = folder.keys().collect();
+    let (status, wanted) = call(router, Method::POST, "/api/sync/wanted", Some(json!({"listing": listing}))).await;
+    assert_eq!(status, StatusCode::OK, "{wanted}");
+    let files: Vec<Value> = wanted["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| serde_json::from_slice(&folder[n.as_str().unwrap()]).unwrap())
+        .collect();
+    let (_, needed) = call(router, Method::POST, "/api/sync/images-needed", Some(json!({"files": files}))).await;
+    for name in needed["images"].as_array().unwrap() {
+        let name = name.as_str().unwrap();
+        let (status, _) = raw(
+            router,
+            Method::PUT,
+            &format!("/api/sync/images/{name}"),
+            folder[name].clone(),
+            "application/octet-stream",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, applied) = call(router, Method::POST, "/api/sync/apply", Some(json!({"files": files}))).await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    loop {
+        let listing: Vec<String> = folder.keys().cloned().collect();
+        let (status, out) = call(router, Method::POST, "/api/sync/outgoing", Some(json!({"listing": listing}))).await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+        if out.is_null() {
+            break;
+        }
+        for image in out["images"].as_array().unwrap() {
+            let (status, bytes) = raw(
+                router,
+                Method::GET,
+                &format!("/api/handouts/{}/file", image["handout"].as_str().unwrap()),
+                vec![],
+                "",
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            folder.insert(image["name"].as_str().unwrap().to_string(), bytes);
+        }
+        folder.insert(out["name"].as_str().unwrap().to_string(), out["file"].to_string().into_bytes());
+        let (status, _) = call(router, Method::POST, "/api/sync/sent", Some(json!({"name": out["name"]}))).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    applied
+}
+
+#[tokio::test]
+async fn sync_through_the_api_moves_records_and_images() {
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (a, b) = (app(one.path()).await, app(two.path()).await);
+    let mut folder = std::collections::BTreeMap::new();
+    let (_, handout) = call(&a, Method::POST, "/api/handouts", Some(json!({"title": "Map"}))).await;
+    let id = handout["id"].as_str().unwrap().to_string();
+    let png = vec![137u8, 80, 78, 71, 9, 9, 9];
+    raw(&a, Method::PUT, &format!("/api/handouts/{id}/file"), png.clone(), "image/png").await;
+
+    sync_through_api(&a, &mut folder).await;
+    let (_, status) = call(&a, Method::GET, "/api/sync", None).await;
+    assert_eq!((status["started"].clone(), status["waiting"].clone()), (json!(true), json!(0)));
+    let applied = sync_through_api(&b, &mut folder).await;
+    assert_eq!(applied["changed"], 1, "{applied}");
+    let (_, copy) = raw(&b, Method::GET, &format!("/api/handouts/{id}/file"), vec![], "").await;
+    assert_eq!(copy, png);
+    assert!(
+        !two.path().join("handouts").join("sync-fetched").read_dir().unwrap().any(|_| true),
+        "fetched images are cleared"
+    );
+
+    let (status, refused) =
+        raw(&b, Method::PUT, "/api/sync/images/..%2Fescape.png", vec![1], "application/octet-stream").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{}", String::from_utf8_lossy(&refused));
+}
+
+#[tokio::test]
+async fn replacing_with_a_full_backup_makes_the_data_exactly_that() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let (_, campaign) = call(&router, Method::POST, "/api/campaigns", Some(json!({"name": "Kept"}))).await;
+    let cid = campaign["id"].as_str().unwrap().to_string();
+    let (_, note) = call(&router, Method::POST, "/api/notes", Some(json!({"title": "Before"}))).await;
+    let (_, backup) = call(&router, Method::GET, "/api/export", None).await;
+
+    // After the backup: an edit, new records (one with an image) and a rules edit.
+    call(
+        &router,
+        Method::PUT,
+        &format!("/api/notes/{}", note["id"].as_str().unwrap()),
+        Some(json!({"title": "After"})),
+    )
+    .await;
+    call(&router, Method::POST, "/api/sessions", Some(json!({"campaign_id": cid}))).await;
+    let (_, handout) = call(&router, Method::POST, "/api/handouts", Some(json!({"title": "New map"}))).await;
+    raw(
+        &router,
+        Method::PUT,
+        &format!("/api/handouts/{}/file", handout["id"].as_str().unwrap()),
+        vec![137, 80, 78, 71, 1],
+        "image/png",
+    )
+    .await;
+    call(&router, Method::PUT, "/api/rules/settings/score_cap", Some(json!(22))).await;
+
+    let (_, scoped) = call(&router, Method::GET, &format!("/api/export?campaign_id={cid}"), None).await;
+    let (status, refused) = call(&router, Method::POST, "/api/import?mode=replace", Some(scoped)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a campaign's export can't stand for everything: {refused}");
+
+    let (status, report) = call(&router, Method::POST, "/api/import?mode=replace", Some(backup.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    assert_eq!(report["mode"], "replace");
+    let (_, now) = call(&router, Method::GET, "/api/export", None).await;
+    assert_eq!(now["collections"], backup["collections"]);
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("handouts")).unwrap().count(),
+        0,
+        "the new handout's image went with it"
+    );
+}
+
+#[tokio::test]
+async fn a_cloud_backups_images_come_by_name_so_large_ones_restore() {
+    use sha2::Digest;
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let (_, big) = call(&router, Method::POST, "/api/handouts", Some(json!({"title": "Big map"}))).await;
+    let (_, gone) = call(&router, Method::POST, "/api/handouts", Some(json!({"title": "Its file went"}))).await;
+    let mut png = vec![137u8, 80, 78, 71];
+    png.resize(15 * 1024 * 1024 - 10, 7); // just under the image limit; with base64, over the request limit
+    for (handout, bytes) in [(&big, png.clone()), (&gone, vec![137, 80, 78, 71, 2])] {
+        let (status, _) = raw(
+            &router,
+            Method::PUT,
+            &format!("/api/handouts/{}/file", handout["id"].as_str().unwrap()),
+            bytes,
+            "image/png",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    // As frontend/src/sync/backups.ts makes it: images by name, and one whose file couldn't be read.
+    let (_, mut backup) = call(&router, Method::GET, "/api/export", None).await;
+    let hash: String = sha2::Sha256::digest(&png).iter().map(|b| format!("{b:02x}")).collect();
+    let name = format!("image-{hash}.png");
+    for handout in backup["collections"]["handouts"].as_array_mut().unwrap() {
+        let handout = handout.as_object_mut().unwrap();
+        handout.remove("file_b64");
+        if handout["title"] == "Big map" {
+            handout.insert("sync_image".into(), json!(name));
+        } else {
+            handout.insert("keep_image".into(), json!(true));
+        }
+    }
+    call(&router, Method::DELETE, &format!("/api/handouts/{}", big["id"].as_str().unwrap()), None).await;
+
+    let (status, _) =
+        raw(&router, Method::PUT, &format!("/api/sync/images/{name}"), png.clone(), "application/octet-stream").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, report) = call(&router, Method::POST, "/api/import?mode=replace", Some(backup)).await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    let (_, restored) =
+        raw(&router, Method::GET, &format!("/api/handouts/{}/file", big["id"].as_str().unwrap()), vec![], "").await;
+    assert_eq!(restored.len(), png.len());
+    let (_, kept) =
+        raw(&router, Method::GET, &format!("/api/handouts/{}/file", gone["id"].as_str().unwrap()), vec![], "").await;
+    assert_eq!(kept, vec![137, 80, 78, 71, 2], "an image the backup couldn't hold is kept");
+    assert!(!dir.path().join("handouts").join("sync-fetched").join(&name).exists(), "the fetched image is used up");
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("handouts"))
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().is_file())
+            .count(),
+        2
+    );
+}

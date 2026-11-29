@@ -1,0 +1,481 @@
+//! Signing in to Google for sync, the way Google's guide for desktop apps says (RFC 8252): the
+//! system browser opens Google's page, which sends you back to a listener on this computer
+//! (`http://127.0.0.1:<port>`), with PKCE (the code is useless without a verifier only this app
+//! holds) and a random `state` (so no other page can pass its own sign-in off as yours). Only
+//! Questodian's hidden Drive folder is asked for (`drive.appdata`).
+//!
+//! The refresh token Google gives a desktop app stays here, in the operating system's
+//! credential store (Keychain, Credential Manager, the Secret Service), or where there's none (a
+//! Linux system without one) in a file only this user can read. The page asks for an access
+//! token (an hour's) when it needs one (`GET /desktop/google/token`), and syncs with it the same
+//! way the web version does (frontend/src/sync/).
+//!
+//! Signing in runs in the background: the page starts it, then asks how it's going, and can
+//! cancel it. The desktop client's secret is added when building (build.rs). Google says a
+//! desktop app's secret can't be kept secret, and doesn't rely on it; it's only kept out of the
+//! repository. A build without it can't sign in.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rand::RngExt;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
+
+/// Questodian's OAuth client for desktop apps (public, like the web version's).
+pub const CLIENT_ID: &str = "177586812233-itich281g87nnqhk7fp6oihfk2uevrd6.apps.googleusercontent.com";
+const SECRET: Option<&str> = option_env!("QUESTODIAN_GOOGLE_DESKTOP_SECRET");
+const SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata";
+const AUTHORIZE: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN: &str = "https://oauth2.googleapis.com/token";
+const REVOKE: &str = "https://oauth2.googleapis.com/revoke";
+/// How long the listener waits for you to finish in the browser.
+const SIGN_IN_WAIT: Duration = Duration::from_secs(5 * 60);
+/// How long one visit to the listener may take to say what it wants.
+const VISIT_WAIT: Duration = Duration::from_secs(5);
+/// How long a request to Google may take.
+const GOOGLE_WAIT: Duration = Duration::from_secs(30);
+/// An access token isn't handed out with less than this left.
+const MARGIN: Duration = Duration::from_secs(120);
+/// Where the refresh token is kept in the credential store.
+const KEYRING: (&str, &str) = ("Questodian", "google-sync");
+
+/// Whether this build can sign in at all (it was built with the client secret).
+pub fn available() -> bool {
+    SECRET.is_some_and(|s| !s.is_empty())
+}
+
+fn secret() -> &'static str {
+    SECRET.unwrap_or("")
+}
+
+fn client() -> reqwest::Client {
+    reqwest::Client::builder().timeout(GOOGLE_WAIT).build().expect("an HTTP client")
+}
+
+/// The signed-in state, for the page.
+#[derive(Serialize)]
+pub struct Status {
+    available: bool,
+    connected: bool,
+    signing_in: bool,
+    /// Why the last sign-in didn't work, if it didn't.
+    error: Option<String>,
+}
+
+#[derive(Default)]
+struct Tokens {
+    /// The refresh token: `None` until read from where it's kept.
+    refresh: Option<Option<String>>,
+    /// The current access token and when Google stops taking it (wall-clock time, so a computer
+    /// asleep meanwhile doesn't make it look younger than it is).
+    access: Option<(String, SystemTime)>,
+}
+
+enum SignIn {
+    Idle,
+    Waiting(Arc<Notify>),
+    Failed(String),
+}
+
+pub struct Google {
+    /// The fallback file, in the app's settings folder.
+    file: PathBuf,
+    /// Held while tokens are read, refreshed or replaced, so those never cross.
+    tokens: tokio::sync::Mutex<Tokens>,
+    signing: Mutex<SignIn>,
+}
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    expires_in: u64,
+    refresh_token: Option<String>,
+    scope: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TokenError {
+    error: String,
+    error_description: Option<String>,
+}
+
+/// Why a token couldn't be had.
+#[derive(Debug)]
+pub enum Problem {
+    /// Not signed in, or Google no longer accepts the sign-in (withdrawn, expired): sign in again.
+    SignIn(String),
+    /// Anything else (offline, Google unreachable): try again later.
+    Other(String),
+}
+
+impl Google {
+    pub fn new(config_dir: PathBuf) -> Google {
+        Google {
+            file: config_dir.join("google-sync.token"),
+            tokens: Default::default(),
+            signing: Mutex::new(SignIn::Idle),
+        }
+    }
+
+    pub async fn status(&self) -> Status {
+        let connected = {
+            let mut tokens = self.tokens.lock().await;
+            self.refresh_token(&mut tokens).await.is_some()
+        };
+        let (signing_in, error) = match &*self.signing.lock().expect("not poisoned") {
+            SignIn::Idle => (false, None),
+            SignIn::Waiting(_) => (true, None),
+            SignIn::Failed(e) => (false, Some(e.clone())),
+        };
+        Status { available: available(), connected, signing_in, error }
+    }
+
+    /// Start signing in (unless already): `open` opens Google's page in the browser. The page
+    /// follows it through [`Google::status`].
+    pub fn start_sign_in(self: &Arc<Self>, open: impl FnOnce(String) -> Result<(), String> + Send + 'static) {
+        let cancel = Arc::new(Notify::new());
+        {
+            let mut signing = self.signing.lock().expect("not poisoned");
+            if matches!(*signing, SignIn::Waiting(_)) {
+                return;
+            }
+            *signing = SignIn::Waiting(cancel.clone());
+        }
+        let google = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = google.sign_in(open, &cancel).await;
+            *google.signing.lock().expect("not poisoned") = match result {
+                Ok(()) => SignIn::Idle,
+                Err(e) => SignIn::Failed(e),
+            };
+        });
+    }
+
+    /// Stop waiting for a sign-in (the browser tab was closed, say).
+    pub fn cancel_sign_in(&self) {
+        if let SignIn::Waiting(cancel) = &*self.signing.lock().expect("not poisoned") {
+            cancel.notify_one();
+        }
+    }
+
+    async fn sign_in(&self, open: impl FnOnce(String) -> Result<(), String>, cancel: &Notify) -> Result<(), String> {
+        if !available() {
+            return Err("this build of Questodian can't sign in to Google".into());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .map_err(|e| format!("couldn't listen for Google's answer: {e}"))?;
+        let redirect = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
+        let verifier = random_text();
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let state = random_text();
+        let mut url = reqwest::Url::parse(AUTHORIZE).expect("a valid URL");
+        url.query_pairs_mut()
+            .append_pair("client_id", CLIENT_ID)
+            .append_pair("redirect_uri", &redirect)
+            .append_pair("response_type", "code")
+            .append_pair("scope", SCOPE)
+            .append_pair("code_challenge", &challenge)
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("state", &state)
+            .append_pair("access_type", "offline")
+            .append_pair("prompt", "consent"); // a refresh token every time
+        open(url.to_string())?;
+
+        let code = tokio::select! {
+            code = tokio::time::timeout(SIGN_IN_WAIT, wait_for_code(&listener, &state)) => {
+                code.map_err(|_| "no answer from Google in 5 minutes: try again".to_string())??
+            }
+            () = cancel.notified() => return Err("signing in was cancelled".into()),
+        };
+        drop(listener);
+        let response = client()
+            .post(TOKEN)
+            .form(&[
+                ("client_id", CLIENT_ID),
+                ("client_secret", secret()),
+                ("code", &code),
+                ("code_verifier", &verifier),
+                ("grant_type", "authorization_code"),
+                ("redirect_uri", &redirect),
+            ])
+            .send()
+            .await
+            .map_err(|e| format!("couldn't reach Google: {e}"))?;
+        let tokens = read_tokens(response).await.map_err(|p| match p {
+            Problem::SignIn(e) | Problem::Other(e) => e,
+        })?;
+        if !tokens.scope.as_deref().unwrap_or("").split(' ').any(|s| s == SCOPE) {
+            // Google issued a sign-in without the folder (the box was unticked): give it back.
+            revoke(tokens.refresh_token.as_deref().unwrap_or(&tokens.access_token)).await;
+            return Err("Questodian wasn't allowed its Drive folder: tick the box when Google asks".into());
+        }
+        let refresh = tokens.refresh_token.ok_or("Google gave no lasting sign-in: try again")?;
+        let mut held = self.tokens.lock().await;
+        let previous = self.refresh_token(&mut held).await;
+        self.keep(refresh.clone()).await?;
+        if let Some(previous) = previous.filter(|p| *p != refresh) {
+            revoke(&previous).await; // the sign-in this one replaces
+        }
+        held.refresh = Some(Some(refresh));
+        held.access = Some((tokens.access_token, SystemTime::now() + Duration::from_secs(tokens.expires_in)));
+        Ok(())
+    }
+
+    /// An access token, a new one if the last has (nearly) run out, or if `fresh` (Drive refused
+    /// the last one).
+    pub async fn access_token(&self, fresh: bool) -> Result<(String, u64), Problem> {
+        let mut held = self.tokens.lock().await;
+        if !fresh
+            && let Some((token, until)) = &held.access
+            && let Ok(left) = until.duration_since(SystemTime::now())
+            && left > MARGIN
+        {
+            return Ok((token.clone(), left.as_secs()));
+        }
+        held.access = None;
+        let refresh =
+            self.refresh_token(&mut held).await.ok_or_else(|| Problem::SignIn("not signed in to Google".into()))?;
+        let response = client()
+            .post(TOKEN)
+            .form(&[
+                ("client_id", CLIENT_ID),
+                ("client_secret", secret()),
+                ("refresh_token", &refresh),
+                ("grant_type", "refresh_token"),
+            ])
+            .send()
+            .await
+            .map_err(|e| Problem::Other(format!("couldn't reach Google: {e}")))?;
+        let tokens = match read_tokens(response).await {
+            Ok(tokens) => tokens,
+            Err(Problem::SignIn(e)) => {
+                // Withdrawn or expired: it's no use any more.
+                self.forget().await;
+                held.refresh = Some(None);
+                return Err(Problem::SignIn(e));
+            }
+            Err(e) => return Err(e),
+        };
+        held.access = Some((tokens.access_token.clone(), SystemTime::now() + Duration::from_secs(tokens.expires_in)));
+        Ok((tokens.access_token, tokens.expires_in))
+    }
+
+    /// Sign out: Google withdraws the tokens (if it can be reached), and they're forgotten here.
+    pub async fn sign_out(&self) {
+        let mut held = self.tokens.lock().await;
+        if let Some(refresh) = self.refresh_token(&mut held).await {
+            revoke(&refresh).await;
+        }
+        self.forget().await;
+        *held = Tokens { refresh: Some(None), access: None };
+    }
+
+    /// The refresh token, read from where it's kept the first time.
+    async fn refresh_token(&self, held: &mut Tokens) -> Option<String> {
+        if held.refresh.is_none() {
+            let file = self.file.clone();
+            let found = tokio::task::spawn_blocking(move || {
+                let from_keyring = keyring::Entry::new(KEYRING.0, KEYRING.1).and_then(|e| e.get_password()).ok();
+                from_keyring.or_else(|| std::fs::read_to_string(&file).ok())
+            })
+            .await
+            .ok()
+            .flatten();
+            held.refresh = Some(found.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()));
+        }
+        held.refresh.clone().flatten()
+    }
+
+    /// Keep the refresh token: in the credential store, else in a file only this user can read;
+    /// never in both, so an old one can't come back from the other.
+    async fn keep(&self, refresh: String) -> Result<(), String> {
+        let file = self.file.clone();
+        tokio::task::spawn_blocking(move || {
+            let entry = keyring::Entry::new(KEYRING.0, KEYRING.1);
+            if entry.as_ref().is_ok_and(|e| e.set_password(&refresh).is_ok()) {
+                let _ = std::fs::remove_file(&file);
+                return Ok(());
+            }
+            if let Ok(entry) = entry {
+                let _ = entry.delete_credential();
+            }
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| format!("couldn't keep the sign-in: {e}"))?;
+            }
+            write_private(&file, &refresh).map_err(|e| format!("couldn't keep the sign-in: {e}"))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    async fn forget(&self) {
+        let file = self.file.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Ok(entry) = keyring::Entry::new(KEYRING.0, KEYRING.1) {
+                let _ = entry.delete_credential();
+            }
+            let _ = std::fs::remove_file(&file);
+        })
+        .await;
+    }
+}
+
+async fn revoke(token: &str) {
+    let _ = client().post(REVOKE).form(&[("token", token)]).send().await;
+}
+
+/// A Google token answer, or why there isn't one. Google answers `invalid_grant` when the sign-in
+/// has been withdrawn or has expired.
+async fn read_tokens(response: reqwest::Response) -> Result<TokenResponse, Problem> {
+    let ok = response.status().is_success();
+    let text = response.text().await.map_err(|e| Problem::Other(e.to_string()))?;
+    if ok {
+        return serde_json::from_str(&text).map_err(|e| Problem::Other(format!("Google's answer can't be read: {e}")));
+    }
+    Err(match serde_json::from_str::<TokenError>(&text) {
+        Ok(e) if e.error == "invalid_grant" => {
+            Problem::SignIn("Google no longer accepts this sign-in: connect again".into())
+        }
+        Ok(e) => Problem::Other(format!("Google refused: {}", e.error_description.unwrap_or(e.error))),
+        Err(_) => Problem::Other(format!("Google refused: {}", text.chars().take(200).collect::<String>())),
+    })
+}
+
+/// 43 random characters (32 bytes), for the PKCE verifier and the state.
+fn random_text() -> String {
+    let bytes: [u8; 32] = rand::rng().random();
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Wait for the browser's visit with Google's answer: the code, if `state` matches. Every other
+/// visit (a browser asking for an icon, another program, a page probing ports, one that says
+/// nothing) is answered or dropped, and the wait goes on.
+async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String, String> {
+    loop {
+        let (mut stream, _) = listener.accept().await.map_err(|e| e.to_string())?;
+        let Ok(Some(target)) = tokio::time::timeout(VISIT_WAIT, request_target(&mut stream)).await else { continue };
+        let Ok(url) = reqwest::Url::parse(&format!("http://127.0.0.1{target}")) else { continue };
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        if url.path() != "/" || query.get("state").map(String::as_str) != Some(state) {
+            reply(&mut stream, "404 Not Found", "Nothing here.").await;
+            continue;
+        }
+        let result = match (query.get("code"), query.get("error").map(String::as_str)) {
+            (Some(code), _) => Ok(code.clone()),
+            (None, Some("access_denied")) => Err("Google sign-in was cancelled".to_string()),
+            (None, Some(other)) => Err(format!("Google refused: {other}")),
+            (None, None) => Err("Google's answer had no code".to_string()),
+        };
+        let message = match &result {
+            Ok(_) => "Questodian is connected to Google Drive. You can close this tab.",
+            Err(_) => "Questodian couldn't connect to Google Drive. Close this tab and try again from Questodian.",
+        };
+        reply(&mut stream, "200 OK", message).await;
+        return result;
+    }
+}
+
+/// The target of a visit's request line (`GET <target> HTTP/1.1`), read up to its end (a line may
+/// come in pieces), at most 8 KB.
+async fn request_target(stream: &mut TcpStream) -> Option<String> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 1024];
+    while !buffer.windows(2).any(|w| w == b"\r\n") {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 || buffer.len() + n > 8192 {
+            return None;
+        }
+        buffer.extend_from_slice(&chunk[..n]);
+    }
+    let line = String::from_utf8_lossy(&buffer);
+    line.lines().next()?.split_whitespace().nth(1).map(str::to_string)
+}
+
+async fn reply(stream: &mut TcpStream, status: &str, message: &str) {
+    let page = format!(
+        "<!doctype html><meta charset=utf-8><title>Questodian</title><body style=\"font:16px system-ui;padding:3em\"><p>{message}</p>"
+    );
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+        page.len()
+    );
+    let _ = stream.write_all(response.as_bytes()).await;
+}
+
+/// Write a file only this user can read (on Unix; on Windows a user's settings folder already is).
+fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+        file.write_all(text.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pkce_challenge_is_the_verifiers_sha256() {
+        // BASE64URL(SHA256(verifier)) without padding, as worked out separately (Python's hashlib).
+        let verifier = "dBjftJeZ4CVP-mJ92K9W6zaZmBMrSqtL5HKZ2l6jfZw";
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())),
+            "FYH1B09CiNRjHr8xoCSScGN3gOOLJYbVdShBydStWkA"
+        );
+        assert_eq!(random_text().len(), 43);
+        assert_ne!(random_text(), random_text());
+    }
+
+    async fn visit(port: u16, parts: &[&[u8]]) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        for part in parts {
+            s.write_all(part).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out).await;
+        out
+    }
+
+    #[tokio::test]
+    async fn only_the_answer_with_its_state_is_taken_whatever_else_visits() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waiting = tokio::spawn(async move { wait_for_code(&listener, "right").await });
+        // One that connects and says nothing doesn't hold the wait up past VISIT_WAIT.
+        let idle = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(visit(port, &[b"GET /favicon.ico HTTP/1.1\r\n\r\n"]).await.starts_with("HTTP/1.1 404"));
+        // Another page's answer is turned away, and the wait goes on.
+        assert!(visit(port, &[b"GET /?state=wrong&code=evil HTTP/1.1\r\n\r\n"]).await.starts_with("HTTP/1.1 404"));
+        // The real one, arriving in pieces.
+        let page = visit(port, &[b"GET /?state=ri", b"ght&code=4/0Abc-d HTTP/1.1\r\n\r\n"]).await;
+        assert!(page.contains("is connected"), "{page}");
+        assert_eq!(waiting.await.unwrap(), Ok("4/0Abc-d".into()));
+        drop(idle);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_ends_the_wait() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waiting = tokio::spawn(async move { wait_for_code(&listener, "right").await });
+        visit(port, &[b"GET /?state=right&error=access_denied HTTP/1.1\r\n\r\n"]).await;
+        assert_eq!(waiting.await.unwrap(), Err("Google sign-in was cancelled".into()));
+    }
+}

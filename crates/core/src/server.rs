@@ -4,6 +4,7 @@
 //! serve` puts it behind a real HTTP server for browsers and the players' screen.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -23,7 +24,7 @@ use crate::kinds::Kind;
 use crate::schemas::{
     self, Award, Character, Check, ClassesIn, EncounterAction, Expression, Lenient, LogIn, Projection, RestIn,
 };
-use crate::{builder, dice, files, game, rules, srd, transfer};
+use crate::{builder, dice, files, game, rules, srd, sync, transfer};
 
 /// Request bodies above this are refused with 413 (imports with images can be large).
 pub const MAX_BODY: usize = 20 * 1024 * 1024;
@@ -80,6 +81,16 @@ pub fn router(app: Shared) -> Router {
         .route("/export/{kind}/{id}", get(export_one))
         .route("/import", post(import_data))
         .route("/import/markdown", post(import_markdown))
+        .route("/sync", get(sync_status))
+        .route("/sync/wanted", post(sync_wanted))
+        .route("/sync/images-needed", post(sync_images_needed))
+        .route("/sync/images/{name}", axum::routing::put(sync_fetched_image))
+        .route("/sync/apply", post(sync_apply))
+        .route("/sync/outgoing", post(sync_outgoing))
+        .route("/sync/sent", post(sync_sent))
+        .route("/sync/replaced", get(sync_replaced))
+        .route("/sync/replaced/{n}", axum::routing::delete(sync_forget_replaced))
+        .route("/sync/replaced/{n}/restore", post(sync_restore_replaced))
         .route("/{kind}", get(list_records).post(create_record))
         .route("/{kind}/{id}", get(read_record).put(update_record).delete(delete_record))
         .fallback(|| async { not_found("not found") });
@@ -750,6 +761,111 @@ async fn import_markdown(
     }
     repo.commit().await?;
     Ok(Json(json!({"created": created})))
+}
+
+// --------------------------------------------------------------------------- sync
+//
+// The page moves the files between the cloud folder and here (it holds the sign-in); these
+// routes are the engine's steps (sync.rs, which explains the order).
+
+/// The body's `field`, as a list of strings or JSON values.
+fn body_list(body: &Option<Value>, field: &str) -> Result<Vec<Value>> {
+    body.as_ref()
+        .and_then(|b| b.get(field))
+        .and_then(Value::as_array)
+        .cloned()
+        .ok_or_else(|| body_error(format!("{field}: a list is required")))
+}
+
+fn names(list: Vec<Value>) -> Vec<String> {
+    list.into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect()
+}
+
+fn fetched_image(app: &App, name: &str) -> Result<PathBuf> {
+    sync::fetched_image(&app.db.files_dir(), name)
+}
+
+async fn sync_status(State(app): State<Shared>) -> Result<Json<Value>> {
+    let status = sync::status(&mut app.db.read().await?).await?;
+    Ok(Json(json!(status)))
+}
+
+async fn sync_wanted(State(app): State<Shared>, JsonBody(body): JsonBody) -> Result<Json<Value>> {
+    let listing = names(body_list(&body, "listing")?);
+    let wanted = sync::wanted(&mut app.db.read().await?, &listing).await?;
+    Ok(Json(json!({"files": wanted})))
+}
+
+async fn sync_images_needed(State(app): State<Shared>, JsonBody(body): JsonBody) -> Result<Json<Value>> {
+    let files = body_list(&body, "files")?;
+    let needed = sync::images_needed(&mut app.db.read().await?, &files).await?;
+    Ok(Json(json!({"images": needed})))
+}
+
+async fn sync_fetched_image(
+    State(app): State<Shared>,
+    UrlPath((name,)): UrlPath<(String,)>,
+    body: Bytes,
+) -> Result<Json<Value>> {
+    let path = fetched_image(&app, &name)?;
+    files::write(&path, &body)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// Apply change files with the images fetched for them, then drop those images.
+async fn sync_apply(State(app): State<Shared>, JsonBody(body): JsonBody) -> Result<Json<Value>> {
+    let files = body_list(&body, "files")?;
+    let mut repo = app.db.write().await?;
+    let mut images = HashMap::new();
+    let mut fetched = Vec::new();
+    for name in sync::images_needed(&mut repo, &files).await? {
+        let path = fetched_image(&app, &name)?;
+        if let Some(bytes) = files::read(&path) {
+            images.insert(name, bytes);
+        }
+        fetched.push(path);
+    }
+    let applied = sync::apply(&mut repo, &files, &images).await?;
+    repo.commit().await?;
+    for path in fetched {
+        files::remove(&path);
+    }
+    Ok(Json(json!(applied)))
+}
+
+async fn sync_outgoing(State(app): State<Shared>, JsonBody(body): JsonBody) -> Result<Json<Value>> {
+    let listing = names(body_list(&body, "listing")?);
+    let mut repo = app.db.write().await?;
+    let outgoing = sync::outgoing(&mut repo, &listing).await?;
+    repo.commit().await?;
+    Ok(Json(json!(outgoing)))
+}
+
+async fn sync_sent(State(app): State<Shared>, JsonBody(body): JsonBody) -> Result<Json<Value>> {
+    let name = body.as_ref().and_then(|b| b["name"].as_str()).ok_or_else(|| body_error("name: required"))?.to_string();
+    let mut repo = app.db.write().await?;
+    sync::sent(&mut repo, &name).await?;
+    repo.commit().await?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn sync_replaced(State(app): State<Shared>) -> Result<Json<Value>> {
+    let kept = sync::replaced(&mut app.db.read().await?).await?;
+    Ok(Json(json!({"replaced": kept})))
+}
+
+async fn sync_restore_replaced(State(app): State<Shared>, UrlPath((n,)): UrlPath<(i64,)>) -> Result<Json<Value>> {
+    let mut repo = app.db.write().await?;
+    let restored = sync::restore_replaced(&mut repo, n).await?;
+    repo.commit().await?;
+    Ok(Json(restored))
+}
+
+async fn sync_forget_replaced(State(app): State<Shared>, UrlPath((n,)): UrlPath<(i64,)>) -> Result<Json<Value>> {
+    let mut repo = app.db.write().await?;
+    sync::forget_replaced(&mut repo, n).await?;
+    repo.commit().await?;
+    Ok(Json(json!({"ok": true})))
 }
 
 // --------------------------------------------------------------------------- write guard

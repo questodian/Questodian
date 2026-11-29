@@ -22,12 +22,16 @@ updater = ["dep:tauri-plugin-updater"]
 questodian-core.workspace = true
 axum.workspace = true
 chrono.workspace = true
-reqwest = "0.13.5"
+base64.workspace = true
+keyring = "4.2.0"
+rand.workspace = true
+reqwest = { version = "0.13.5", features = ["form", "json"] }
 rust-embed = "8.14.0"
 tauri = { version = "2.12.5", features = [] }
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-updater = { version = "2.14.1", optional = true }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio = { workspace = true, features = ["time"] }
 tower.workspace = true

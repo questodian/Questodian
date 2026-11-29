@@ -19,3 +19,6 @@ __pycache__/
 # Claude Code: per-person settings and worktrees (shared settings, agents and hooks are committed)
 .claude/settings.local.json
 .claude/worktrees/
+
+# The desktop Google client's secret, for building sign-in locally (docs/dev/sync.md). Never commit it.
+.google-desktop-secret

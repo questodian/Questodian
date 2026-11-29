@@ -32,6 +32,9 @@ pub enum Mode {
     Skip,
     /// Give every record a new id (rewriting links between them), so nothing is replaced.
     Copy,
+    /// Make the data exactly what a full backup holds: overwrite, and remove every record (and
+    /// rules-data edit) the backup doesn't have. Restoring a cloud backup.
+    Replace,
 }
 
 impl Mode {
@@ -40,7 +43,8 @@ impl Mode {
             "overwrite" => Ok(Mode::Overwrite),
             "skip" => Ok(Mode::Skip),
             "copy" => Ok(Mode::Copy),
-            _ => Err(invalid("mode must be one of overwrite, skip, copy")),
+            "replace" => Ok(Mode::Replace),
+            _ => Err(invalid("mode must be one of overwrite, skip, copy, replace")),
         }
     }
 
@@ -49,6 +53,7 @@ impl Mode {
             Mode::Overwrite => "overwrite",
             Mode::Skip => "skip",
             Mode::Copy => "copy",
+            Mode::Replace => "replace",
         }
     }
 }
@@ -133,6 +138,40 @@ pub async fn export_bundle(repo: &mut Repo<'_>, campaign_id: Option<&str>) -> Re
         bundle["unreadable"] = serde_json::to_value(unreadable).expect("plain data");
     }
     Ok(bundle)
+}
+
+/// Remove every record that isn't in `docs`, and every rules-data edit the backup doesn't have
+/// (for [`Mode::Replace`]). Records go later kinds first, so a campaign's own records go before
+/// it does. An edit in the backup that this version can't use stays (a newer version's).
+async fn remove_all_but(repo: &mut Repo<'_>, docs: &Checked, payload: &Value) -> Result<()> {
+    for kind in Kind::ALL.iter().rev() {
+        let keep: std::collections::HashSet<&str> =
+            docs.get(kind).into_iter().flatten().map(|(doc, _)| text(doc, "id")).collect();
+        for doc in repo.list(*kind, &[]).await? {
+            let id = text(&doc, "id");
+            if keep.contains(id) || !repo.exists(*kind, id).await? {
+                continue;
+            }
+            if *kind == Kind::Handouts
+                && let Some(path) = handout_file(&repo.files_dir, text(&doc, "filename"))
+            {
+                repo.remove_on_commit(path);
+            }
+            repo.delete(*kind, id).await?;
+        }
+    }
+    let in_backup: Vec<(&str, &str)> = payload["collections"][RULE_EDITS]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| (e["kind"].as_str().unwrap_or(""), e["key"].as_str().unwrap_or("")))
+        .collect();
+    for edit in repo.rule_overrides().await? {
+        if !in_backup.contains(&(edit.kind.as_str(), edit.key.as_str())) {
+            repo.delete_rule_override(&edit.kind, &edit.key).await?;
+        }
+    }
+    Ok(())
 }
 
 /// One record in an envelope that says what it is.
@@ -247,24 +286,49 @@ fn upgrade_v1(collections: &mut HashMap<Kind, Vec<Value>>) {
     }
 }
 
-/// Validated records by kind, each with its embedded image (handouts only).
-type Checked = HashMap<Kind, Vec<(Value, Option<Vec<u8>>)>>;
+/// A handout's image in an import.
+enum Image {
+    /// Its bytes.
+    Bytes(Vec<u8>),
+    /// The file made it couldn't read its image (a cloud backup's `keep_image`): keep the one here.
+    Keep,
+}
+
+/// Validated records by kind, each with its image (handouts only).
+type Checked = HashMap<Kind, Vec<(Value, Option<Image>)>>;
 
 /// Import a bundle or single-record export. Everything is checked before anything is
 /// written, and the caller's unit of work makes it all-or-nothing.
 pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Result<Value> {
+    let asked = mode;
+    // Only a full backup (which has the rules-data edits, even none) can stand for everything.
+    if mode == Mode::Replace && payload.get("collections").and_then(|c| c.get(RULE_EDITS)).is_none() {
+        return Err(invalid("only a full backup can replace everything"));
+    }
+    let mode = if mode == Mode::Replace { Mode::Overwrite } else { mode };
     let collections = collections_from(payload)?;
     let (rule_edits, unusable_edits) = rule_edits_from(payload)?;
     let mut docs: Checked = HashMap::new();
     for kind in Kind::ALL {
         let mut checked = Vec::new();
         for raw in collections.get(&kind).into_iter().flatten() {
-            let image = match raw.get("file_b64") {
-                Some(b64) if kind == Kind::Handouts && truthy(b64) => {
+            let title = || python_repr(raw.get("title").unwrap_or(&json!("")));
+            let image = match (raw.get("file_b64"), raw.get("sync_image").and_then(Value::as_str)) {
+                (Some(b64), _) if kind == Kind::Handouts && truthy(b64) => {
                     let decoded = b64.as_str().and_then(|s| BASE64.decode(s).ok());
-                    let title = python_repr(raw.get("title").unwrap_or(&json!("")));
-                    Some(decoded.ok_or_else(|| invalid(format!("handout {title} has a broken image")))?)
+                    Some(Image::Bytes(
+                        decoded.ok_or_else(|| invalid(format!("handout {} has a broken image", title())))?,
+                    ))
                 }
+                // A cloud backup's: the image was fetched from the folder first (it's gone once saved).
+                (_, Some(name)) if kind == Kind::Handouts => {
+                    let path = crate::sync::fetched_image(&repo.files_dir, name)?;
+                    let bytes = files::read(&path)
+                        .ok_or_else(|| invalid(format!("handout {}'s image wasn't fetched", title())))?;
+                    repo.remove_on_commit(path);
+                    Some(Image::Bytes(bytes))
+                }
+                _ if kind == Kind::Handouts && raw.get("keep_image") == Some(&json!(true)) => Some(Image::Keep),
                 _ => None,
             };
             let doc = kind.normalize(raw.clone()).map_err(|e| invalid(format!("invalid record: {e}")))?;
@@ -280,6 +344,9 @@ pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Re
     let mut skipped = Map::new();
     let mut written_files = Vec::new();
     let result = async {
+        if asked == Mode::Replace {
+            remove_all_but(repo, &docs, payload).await?;
+        }
         for kind in Kind::ALL {
             let (mut done, mut passed) = (0, 0);
             for (mut doc, image) in docs.remove(&kind).unwrap_or_default() {
@@ -299,18 +366,20 @@ pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Re
                     }
                 }
                 if kind == Kind::Handouts {
+                    let old = if mode == Mode::Overwrite { repo.find(kind, &id).await? } else { None };
+                    let old_name = old.as_ref().map(|o| text(o, "filename").to_string()).unwrap_or_default();
                     // Overwriting a handout replaces its image; the old file goes once the import is saved.
-                    if mode == Mode::Overwrite && repo.exists(kind, &id).await? {
-                        let old = repo.get(kind, &id).await?;
-                        if let Some(path) = handout_file(&repo.files_dir, text(&old, "filename")) {
-                            repo.remove_on_commit(path);
-                        }
+                    if !matches!(image, Some(Image::Keep))
+                        && let Some(path) = handout_file(&repo.files_dir, &old_name)
+                    {
+                        repo.remove_on_commit(path);
                     }
                     let name = match image {
-                        Some(bytes) => store_image(&repo.files_dir, &doc, &bytes)?,
+                        Some(Image::Bytes(bytes)) => store_image(&repo.files_dir, &doc, &bytes)?,
+                        Some(Image::Keep) => old_name,
                         None => String::new(),
                     };
-                    if !name.is_empty() {
+                    if !name.is_empty() && !matches!(old.as_ref(), Some(o) if text(o, "filename") == name) {
                         written_files.push(repo.files_dir.join(&name));
                     }
                     doc["filename"] = json!(name);
@@ -359,10 +428,10 @@ pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Re
         Some(Value::Array(list)) => list.iter().filter(|r| r.is_object()).cloned().collect(),
         _ => Vec::new(),
     };
-    Ok(json!({"imported": imported, "skipped": skipped, "mode": mode.name(), "unreadable": unreadable}))
+    Ok(json!({"imported": imported, "skipped": skipped, "mode": asked.name(), "unreadable": unreadable}))
 }
 
-fn store_image(dir: &Path, doc: &Value, bytes: &[u8]) -> Result<String> {
+pub(crate) fn store_image(dir: &Path, doc: &Value, bytes: &[u8]) -> Result<String> {
     // The old file's extension, like Python's `Path.suffix` (".png" alone has none).
     let extension = Path::new(text(doc, "filename"))
         .extension()
