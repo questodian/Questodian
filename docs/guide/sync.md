@@ -3,7 +3,8 @@
 [Documentation](../README.md) › Sync
 
 Sync keeps your devices up to date with each other through your own Google Drive. There's no
-Questodian account and no Questodian server: each device reads and writes a folder in your Drive.
+Questodian account and no Questodian server: each device reads and writes a folder in your Drive. What Questodian
+does with your data is on its [privacy page](https://veloxity343.github.io/Questodian/privacy.html).
 It's in the [web version](web-version.md), the desktop app and
 [`questodian serve`](command-line.md#serve).
 

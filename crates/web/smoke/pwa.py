@@ -216,6 +216,10 @@ def main():
         guest.wait_for_selector("main", timeout=30000)
         search = api(guest, "GET", "srd/search?q=fireball&edition=2024")
         check("a deep link and SRD search work offline", search["status"] == 200)
+        guest.goto(url + "privacy.html")
+        check("the privacy page opens offline as itself, not the app", guest.title() == "Questodian: privacy", guest.title())
+        guest.goto(url)
+        guest.wait_for_selector("main", timeout=30000)
         context.set_offline(False)
 
         # A new version deployed while the app is open (the old hashed files go, as on GitHub Pages).

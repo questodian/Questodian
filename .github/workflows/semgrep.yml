@@ -1,0 +1,45 @@
+# Semgrep, the open-source code scanner, on every pull request, every push to main and once a
+# week. Its findings go to the repository's Security → Code scanning tab (and show on pull
+# requests). It reports rather than fails the build: decide on each finding there.
+#
+# No Semgrep account: named rule sets from Semgrep's registry, with its metrics off (its "auto"
+# rule choice needs them on). Its Rust and TypeScript support is single-function ("community
+# supported"), so this is a first line, not a full review.
+name: Semgrep
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    container:
+      image: semgrep/semgrep:1.185.0
+    steps:
+      - uses: actions/checkout@v7
+      - run: >
+          semgrep scan --metrics=off
+          --config p/default --config p/rust --config p/typescript --config p/react
+          --config p/github-actions --config p/secrets
+          --sarif-output=semgrep.sarif
+      # Pull requests from forks and Dependabot's get a token that can't write findings: they're
+      # scanned (the log shows the findings) but not uploaded.
+      - if: >
+          always() && github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
