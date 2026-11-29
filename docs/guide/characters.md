@@ -65,7 +65,7 @@ The sheet follows the rules edition of the character's campaign.
 - **Click any number to roll it:** a skill, a save, an attack, damage.
 - **Short rest** and **Long rest** restore what each rest restores: hit points, spell slots,
   resources.
-- **⚔️ To encounter** adds the character to the campaign's running encounter (or the one you last
+- **To encounter** adds the character to the campaign's running encounter (or the one you last
   edited).
 - **Duplicate**, **Export .json**, **Export .md** and **Delete** are at the top of the sheet.
 - Like every page, the sheet's panels can be moved, resized, folded and hidden: see

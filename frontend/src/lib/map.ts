@@ -27,7 +27,7 @@ export interface MapData {
   show_legend: boolean;
 }
 
-export const MARKER_ICONS = ["📍", "🚪", "🪜", "💰", "🗝️", "⚠️", "☠️", "🔥", "⛺", "🌲", "⛰️", "🏰", "🏠", "⛪", "⚓", "👤", "👹", "🐉", "❓", "⭐"];
+export const MARKER_ICONS = ["📍", "🚪", "🪜", "💰", "🗝️", "⚠️", "☠️", "🔥", "⛺", "🌲", "⛰️", "🏰", "🏠", "⛪", "⚓", "👤", "👹", "❓", "⭐"];
 export const TOKEN_COLORS = ["#e5574e", "#f0892a", "#e0c341", "#2fb877", "#3aa7d9", "#7a6cf0", "#d05ad0", "#dde2ea"];
 
 export const newId = () => Math.random().toString(16).slice(2, 10);

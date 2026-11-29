@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, 
 import { markdown } from "../lib/markdown";
 import { hpLevel, titleCase } from "../lib/util";
 import { useApp } from "../context/app";
+import { Icon } from "./icons";
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">;
 
@@ -93,17 +94,6 @@ export function Checkbox({ checked, onChange, ...rest }: InputProps & { checked:
   return <input type="checkbox" {...rest} checked={!!checked} onChange={(e) => onChange(e.target.checked)} />;
 }
 
-/** A twenty-sided die, drawn rather than an emoji so it shows on every system (some Linux
- *  systems have no emoji font). It takes the text's size and colour. */
-export function Die() {
-  return (
-    <svg className="die-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-      <path d="M12 2l8.7 5v10L12 22l-8.7-5V7z" />
-      <path d="M12 9l5 7.5H7zM12 2v7M12 9L3.3 7M12 9l8.7-2M7 16.5L3.3 7M7 16.5L3.3 17M7 16.5L12 22M17 16.5L20.7 7M17 16.5l3.7 .5M17 16.5L12 22" />
-    </svg>
-  );
-}
-
 /** A ⋯ button that opens a short list of actions; it closes on a choice, a tap elsewhere or Escape. */
 export function Menu({ label, className = "btn small ghost", children }: { label: string; className?: string; children: ReactNode }) {
   const menu = useRef<HTMLDetailsElement>(null);
@@ -122,7 +112,7 @@ export function Menu({ label, className = "btn small ghost", children }: { label
   }, []);
   return (
     <details ref={menu} className="menu">
-      <summary className={className} aria-label={label} title={label}>⋯</summary>
+      <summary className={className} aria-label={label} title={label}><Icon name="more" /></summary>
       <div className="menu-pop" onClick={(e) => (e.target as HTMLElement).closest("button") && menu.current && (menu.current.open = false)}>{children}</div>
     </details>
   );
@@ -173,7 +163,7 @@ export function Conditions({ value, onChange }: { value: string[]; onChange: (v:
       {value.map((k) => (
         <span className="chip" key={k}>
           {titleCase(k)}
-          <button type="button" className="chip-x" aria-label={`Remove ${k}`} onClick={() => onChange(value.filter((x) => x !== k))}>×</button>
+          <button type="button" className="chip-x" aria-label={`Remove ${k}`} onClick={() => onChange(value.filter((x) => x !== k))}><Icon name="close" /></button>
         </span>
       ))}
       <Select
@@ -215,7 +205,7 @@ export function ListSection<T>({ title, items, onChange, blank, head, row, extra
               <tr key={i}>
                 {row(it, (patch) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x))), i).map((cell, j) => <td key={j}>{cell}</td>)}
                 <td>
-                  <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => onChange(items.filter((_, j) => j !== i))}>✕</button>
+                  <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => onChange(items.filter((_, j) => j !== i))}><Icon name="close" /></button>
                 </td>
               </tr>
             ))}

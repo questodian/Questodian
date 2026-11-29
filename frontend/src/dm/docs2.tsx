@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Die, EmptyState, NumInput, Select, TextInput, type Option } from "../components/ui";
+import { EmptyState, NumInput, Select, TextInput, type Option } from "../components/ui";
 import { useApp } from "../context/app";
 import { useDice } from "../context/dice";
 import { useDialogs, useToast } from "../context/ui";
@@ -16,6 +16,7 @@ import { TrackerWidget } from "./docs";
 import { MapEditor, MapTokensFromPlayers, PlayersMap } from "./map";
 import { DocHeader, Pills, Section, useDeleteRecord, useRecordDraft } from "./parts";
 import { useDM, useParty } from "./store";
+import { Icon } from "../components/icons";
 
 const SESSION_STATUSES: SessionStatus[] = ["planned", "active", "done"];
 const LOG_KINDS = ["note", "combat", "roll", "loot", "npc", "quest", "lore"];
@@ -90,8 +91,8 @@ export function SessionDoc({ initial }: { initial: Session }) {
                   <span className={`tag status-${s.status}`}>{s.status}</span>
                 </button>
                 <span className="reorder">
-                  <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">▲</button>
-                  <button type="button" className="icon-btn" disabled={i === scenes.length - 1} onClick={() => move(i, 1)} aria-label="Move down">▼</button>
+                  <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up"><Icon name="chevron-up" /></button>
+                  <button type="button" className="icon-btn" disabled={i === scenes.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><Icon name="chevron-down" /></button>
                 </span>
               </li>
             ))}
@@ -119,7 +120,7 @@ export function SessionDoc({ initial }: { initial: Session }) {
         <div className="row gap wrap">
           {encounters.map((e) => (
             <button type="button" key={e.id} className="btn small" onClick={() => dm.open({ kind: "encounters", id: e.id })}>
-              ⚔ {e.name}{e.active ? ` · round ${e.round}` : ""}
+              <Icon name="swords" /> {e.name}{e.active ? ` · round ${e.round}` : ""}
             </button>
           ))}
           {!encounters.length && <span className="muted small">None yet.</span>}
@@ -164,7 +165,7 @@ function SessionLog({ s, run }: { s: Session; run: (fn: () => Promise<Session>) 
           <li key={e.id} className={`log-entry kind-${e.kind}`}>
             <time className="muted small">{fmtDate(e.time)}</time><span className="tag">{e.kind}</span><span className="grow">{e.text}</span>
             <button type="button" className="icon-btn" aria-label="Delete entry"
-              onClick={() => run(() => api.update("sessions", s.id, { log: s.log.filter((x) => x.id !== e.id) }))}>✕</button>
+              onClick={() => run(() => api.update("sessions", s.id, { log: s.log.filter((x) => x.id !== e.id) }))}><Icon name="close" /></button>
           </li>
         ))}
       </ul>
@@ -182,7 +183,7 @@ function LootAndXp({ s, edit, run }: { s: Session; edit: (fn: (d: Session) => vo
     <section className="doc-section">
       <div className="eyebrow row gap">Loot & XP
         <button type="button" className="link small" onClick={() => edit((d) => void d.loot.push({ name: "", qty: 1, value: "", assigned_to: "" }))}>+ Item</button>
-        <button type="button" className="link small" onClick={() => roll("d100", "Treasure (d100)")}><Die /> d100</button>
+        <button type="button" className="link small" onClick={() => roll("d100", "Treasure (d100)")}><Icon name="d20" /> d100</button>
       </div>
       {s.loot.length > 0 && (
         <table className="table compact">
@@ -197,7 +198,7 @@ function LootAndXp({ s, edit, run }: { s: Session; edit: (fn: (d: Session) => vo
                     if (cid && (await run(() => api.award(s.id, { loot_index: i, character_id: cid })))) toast("Added to inventory");
                   }} />
                 )}</td>
-                <td><button type="button" className="icon-btn" aria-label="Remove" onClick={() => edit((d) => void d.loot.splice(i, 1))}>✕</button></td>
+                <td><button type="button" className="icon-btn" aria-label="Remove" onClick={() => edit((d) => void d.loot.splice(i, 1))}><Icon name="close" /></button></td>
               </tr>
             ))}
           </tbody>
@@ -278,7 +279,7 @@ export function CampaignDoc() {
                 <td><Select value={p.character_id} aria-label="Character" onChange={(v) => edit((d) => void (d.players[i].character_id = v))}
                   options={[["", "— character —"], ...dm.lists.characters.map((c): Option => [c.id, c.name])]} /></td>
                 <td><TextInput value={p.contact} onChange={(v) => edit((d) => void (d.players[i].contact = v))} placeholder="Contact" aria-label="Contact" /></td>
-                <td><button type="button" className="icon-btn" aria-label="Remove" onClick={() => edit((d) => void d.players.splice(i, 1))}>✕</button></td>
+                <td><button type="button" className="icon-btn" aria-label="Remove" onClick={() => edit((d) => void d.players.splice(i, 1))}><Icon name="close" /></button></td>
               </tr>
             ))}
           </tbody>
@@ -363,7 +364,7 @@ export function HandoutDoc({ initial }: { initial: Handout }) {
           <>
             <button type="button" className={`btn small ${casting ? "primary" : ""}`}
               onClick={() => { setCasting(true); void api.project(view).then(showPlayers); }}>
-              📽 {casting ? "Showing to players" : "Show to players"}
+              <Icon name="present" /> {casting ? "Showing to players" : "Show to players"}
             </button>
             <button type="button" className="btn small ghost" onClick={() => setView((v) => ({ ...v, zoom: 1, x: 0, y: 0 }))}>Reset view</button>
             {drawn ? (

@@ -9,9 +9,9 @@ Everything you make is in one file, `questodian.db`, with handout images next to
 
 On the **Data** page:
 
-- **⬇ Full backup (all data):** everything, as one `.questodian.json` file. It includes your
+- **Full backup (all data):** everything, as one `.questodian.json` file. It includes your
   changes to the character builder's rules data.
-- **⬇ Export campaign:** one campaign with everything linked to it, handout images included.
+- **Export campaign:** one campaign with everything linked to it, handout images included.
 
 Single characters, sessions and handbook entries export as JSON or Markdown from their own pages.
 

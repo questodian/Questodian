@@ -14,6 +14,7 @@ import { HandbookEditor, HandbookList } from "./views/handbook";
 import { Reference } from "./views/reference";
 import { Tools } from "./views/tools";
 import { backupDue, BACKUP_EVERY_DAYS, useLastBackup } from "./web/backup";
+import { Icon } from "./components/icons";
 
 const MODES = [
   { to: "/", label: "DM Screen", end: true },
@@ -65,8 +66,8 @@ function TopBar() {
   return (
     <header className="topbar">
       <button type="button" className="icon-btn menu-btn" aria-label="Show or hide the navigator" disabled={!onDm}
-        title={onDm ? "Show or hide the navigator (scenes, NPCs, notes…)" : "The navigator is on the DM screen"} onClick={() => setNav(!nav)}>☰</button>
-      <NavLink className="brand" to="/campaigns" title="All campaigns"><span aria-hidden="true">✦</span> Questodian</NavLink>
+        title={onDm ? "Show or hide the navigator (scenes, NPCs, notes…)" : "The navigator is on the DM screen"} onClick={() => setNav(!nav)}><Icon name="menu" /></button>
+      <NavLink className="brand" to="/campaigns" title="All campaigns"><Icon name="logo" /> Questodian</NavLink>
       <nav className="modes" aria-label="Main">
         {MODES.map((m) => (
           <NavLink key={m.to} to={m.to} end={m.end} className={({ isActive }) => (isActive ? "on" : "")}
@@ -82,7 +83,7 @@ function TopBar() {
         </button>
       )}
       <CampaignChip />
-      <button type="button" className="icon-btn" onClick={toggleTheme} aria-label="Toggle light/dark theme" title="Toggle theme">◐</button>
+      <button type="button" className="icon-btn" onClick={toggleTheme} aria-label="Toggle light/dark theme" title="Toggle theme"><Icon name="theme" /></button>
       <SettingsLink />
     </header>
   );
@@ -95,7 +96,7 @@ function SettingsLink() {
   return (
     <NavLink to="/settings" className="icon-btn settings-btn" aria-label={waiting ? "Settings: an update is available" : "Settings"}
       title={waiting ? `Settings: Questodian ${state!.available!.version} is out` : "Settings"}>
-      ⚙{waiting && <span className="dot" aria-hidden="true" />}
+      <Icon name="settings" />{waiting && <span className="dot" aria-hidden="true" />}
     </NavLink>
   );
 }

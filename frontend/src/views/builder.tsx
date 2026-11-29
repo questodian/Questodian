@@ -4,7 +4,7 @@
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { Checkbox, Die, Field, NumInput, Select, TextInput, type Option } from "../components/ui";
+import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../components/ui";
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
   METHODS, canStep, extraSpell, spellCounts, standardArrayOK, fightingStyleAllowed, highestSpellLevel, levelUp, needsLineage, ordinal, parts, pickBackground, resetScores,
@@ -13,6 +13,7 @@ import {
 import { ABILITIES, ABILITY_NAMES, signed, d20 } from "../lib/util";
 import type { Ability, Campaign, Character, Resource } from "../types";
 import type { Edit, Roll } from "./sheet-panels";
+import { Icon } from "../components/icons";
 
 export type EditBuild = (fn: (b: Build) => Build) => void;
 
@@ -158,7 +159,7 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
       <button type="button" role="radio" aria-checked={on} disabled={!allowed} className={`radio-pick ${on ? "on" : ""}`}
         title={allowed ? `${on ? "Clear" : "Give"} +${amount} ${ABILITY_NAMES[a]}` : bg ? `${bg.name} raises ${bg.abilities.map((x) => ABILITY_NAMES[x]).join(", ")}` : "Pick a background first"}
         onClick={() => editBuild((x) => pickBackground(x, rules, a, amount))}>
-        {on ? "●" : "○"} +{amount}
+        <Icon name={on ? "prof-full" : "prof-none"} /> +{amount}
       </button>
     );
   };
@@ -172,7 +173,7 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
             // The standard array's − / + only work on the array: deal it out if the scores aren't one.
             return next.method === "standard_array" && !standardArrayOK(next, rules) ? resetScores(next, rules) : next;
           })} />
-          {b.method === "rolled" && <button type="button" className="btn small" onClick={rollScores}><Die /> Roll</button>}
+          {b.method === "rolled" && <button type="button" className="btn small" onClick={rollScores}><Icon name="d20" /> Roll</button>}
           <button type="button" className="btn small" onClick={reset}>Reset scores</button>
         </div>
       </div>
@@ -199,7 +200,7 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
                 <td><button type="button" className="link mod" title={`Roll ${ABILITY_NAMES[a]} check`} onClick={() => roll(d20(s.mods[a]), `${ABILITY_NAMES[a]} check`)}>{signed(s.mods[a])}</button></td>
                 <td>
                   <button type="button" className="link" title={s.saves.includes(a) ? "Proficient (your class)" : "Not proficient"} onClick={() => roll(d20(s.mods[a] + (s.saves.includes(a) ? s.pb : 0)), `${ABILITY_NAMES[a]} save`)}>
-                    {s.saves.includes(a) ? "✓ " : ""}{signed(s.mods[a] + (s.saves.includes(a) ? s.pb : 0))}
+                    {s.saves.includes(a) && <><Icon name="check" label="Proficient" />{" "}</>}{signed(s.mods[a] + (s.saves.includes(a) ? s.pb : 0))}
                   </button>
                 </td>
               </tr>
@@ -219,7 +220,7 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
 
 function Check({ label: name, result }: { label: string; result: string }) {
   const ok = result === "OK";
-  return <span className={`check-result ${ok ? "ok" : "bad"}`}>{ok ? "✓" : "✗"} {name}{ok ? "" : `: ${result}`}</span>;
+  return <span className={`check-result ${ok ? "ok" : "bad"}`}><Icon name={ok ? "check" : "close"} /> {name}{ok ? "" : `: ${result}`}</span>;
 }
 
 // ------------------------------------------------------------------ skills
@@ -238,8 +239,8 @@ export function BuilderSkills({ b, s, rules, editBuild, roll }: { b: Build; s: S
       <div className="panel-head">
         <h2>Skills</h2>
         <div className="stack">
-          <span className={`check-result ${s.skillPicks.ok ? "ok" : "bad"}`}>{s.skillPicks.ok ? "✓" : "✗"} {s.skillPicks.text}</span>
-          {s.expertise.text && <span className={`check-result ${s.expertise.ok ? "ok" : "bad"}`}>{s.expertise.ok ? "✓" : "✗"} {s.expertise.text}</span>}
+          <span className={`check-result ${s.skillPicks.ok ? "ok" : "bad"}`}><Icon name={s.skillPicks.ok ? "check" : "close"} /> {s.skillPicks.text}</span>
+          {s.expertise.text && <span className={`check-result ${s.expertise.ok ? "ok" : "bad"}`}><Icon name={s.expertise.ok ? "check" : "close"} /> {s.expertise.text}</span>}
         </div>
       </div>
       <div className="table-wrap">
@@ -254,7 +255,7 @@ export function BuilderSkills({ b, s, rules, editBuild, roll }: { b: Build; s: S
               return (
                 <tr key={key} className={`prof-${sk.prof}`}>
                   <td>{name} <span className="muted small">({ab.toUpperCase()})</span></td>
-                  <td>{!options || options.has(key) ? "✓" : ""}</td>
+                  <td>{(!options || options.has(key)) && <Icon name="check" label="Allowed" />}</td>
                   <td className="small">{fromBg ? "Background" : ""}</td>
                   <td><Checkbox aria-label={`Pick ${name}`} disabled={fromBg} checked={fromBg || b.skill_picks.includes(key)} onChange={(v) => toggle(key, "skill_picks", v)} /></td>
                   <td>
@@ -320,12 +321,12 @@ export function BuilderWeapons({ b, s, rules, editBuild, roll }: { b: Build; s: 
       <td title={w.damageHow}>
         <div className="row gap-sm nowrap">
           <span>{w.damage}</span>
-          <button type="button" className="btn small" title="Roll damage" onClick={() => rollDamage(w, false)}><Die /></button>
+          <button type="button" className="btn small" title="Roll damage" onClick={() => rollDamage(w, false)}><Icon name="d20" /></button>
           <button type="button" className="btn small" title="Roll critical damage" onClick={() => rollDamage(w, true)}>Crit</button>
         </div>
       </td>
       <td className={`small ${w.proficient ? "" : "bad-text"}`}>{w.notes}</td>
-      <td>{i !== null && <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => editBuild((x) => ({ ...x, weapons: x.weapons.filter((_, j) => j !== i) }))}>✕</button>}</td>
+      <td>{i !== null && <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => editBuild((x) => ({ ...x, weapons: x.weapons.filter((_, j) => j !== i) }))}><Icon name="close" /></button>}</td>
     </tr>
   );
   const training = p.cls ? `Training: ${p.cls.armor_text || "none"}. Weapons: ${p.cls.weapons_text}.` : "";
@@ -405,7 +406,7 @@ export function BuilderResources({ ch, s, edit }: { ch: Character; s: Sheet; edi
 // ------------------------------------------------------------------ warnings and explanations
 
 export function BuilderWarnings({ s }: { s: Sheet }) {
-  if (!s.warnings.length) return <p className="check-result ok panel">✓ Nothing to fix: every choice is made and adds up.</p>;
+  if (!s.warnings.length) return <p className="check-result ok panel"><Icon name="check" /> Nothing to fix: every choice is made and adds up.</p>;
   return (
     <section className="panel warnings">
       <h2>Warnings and notes</h2>
@@ -454,7 +455,7 @@ export function BuilderSpellNotes({ b, s, ch }: { b: Build; s: Sheet; ch: Charac
   const { cantrips, prepared } = spellCounts(spells);
   const highest = highestSpellLevel(s);
   const tooHigh = spells.filter((x) => x.level > highest && x.level > 0 && !extraSpell(x));
-  const status = cantrips <= s.cantrips && prepared <= s.prepared ? (cantrips === s.cantrips && prepared === s.prepared ? "✓" : "room for more") : "too many";
+  const status = cantrips <= s.cantrips && prepared <= s.prepared ? (cantrips === s.cantrips && prepared === s.prepared ? "all chosen" : "room for more") : "too many";
   return (
     <div className="spell-notes">
       {s.spell && (
@@ -505,7 +506,7 @@ export function LevelUpDialog({ b, s, rules, onClose, onDone }: { b: Build; s: S
         <label className="check"><input type="radio" name="hp" checked={choice === "roll"} onChange={() => setChoice("roll")} /> Roll a d{die} (at least 1 HP)</label>
         {choice === "roll" && (
           <div className="row gap">
-            <button type="button" className="btn small" onClick={async () => setRolled((await api.roll(`d${die}`)).total)}><Die /> Roll d{die}</button>
+            <button type="button" className="btn small" onClick={async () => setRolled((await api.roll(`d${die}`)).total)}><Icon name="d20" /> Roll d{die}</button>
             <label className="row gap-sm">or type it <NumInput className="num-input tiny" min={1} max={die} value={rolled ?? 0} onChange={(v) => setRolled(v >= 1 && v <= die ? v : null)} /></label>
             {rolled !== null && <strong>{rolled} {signed(con)} = {Math.max(1, rolled + con)} HP</strong>}
           </div>

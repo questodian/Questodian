@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { SrdPicker, useStatblock } from "../components/srd";
 import {
-  Checkbox, Conditions, Die, Field, ListSection, NumInput, Select, TextArea, TextInput, type Option,
+  Checkbox, Conditions, Field, ListSection, NumInput, Select, TextArea, TextInput, type Option,
 } from "../components/ui";
 import { useApp } from "../context/app";
 import { Modal, useToast } from "../context/ui";
@@ -17,6 +17,7 @@ import { useLoad } from "../lib/hooks";
 import { ABILITIES, ABILITY_NAMES, d20, signed, titleCase } from "../lib/util";
 import type { Ability, Campaign, Character, Edition, Resource, RollResult, SkillProficiency, SrdEntry } from "../types";
 import { BuilderSpellNotes } from "./builder";
+import { Icon, type IconName } from "../components/icons";
 
 /** A change to the character (applied to a draft and saved). */
 export type Edit = (fn: (d: Character) => void) => void;
@@ -25,7 +26,7 @@ export type Roll = (expr: string, label: string) => void;
 
 const ALIGNMENTS = ["", "Lawful Good", "Neutral Good", "Chaotic Good", "Lawful Neutral", "True Neutral", "Chaotic Neutral", "Lawful Evil", "Neutral Evil", "Chaotic Evil", "Unaligned"];
 const PROF_CYCLE: SkillProficiency[] = ["none", "proficient", "expertise", "half"];
-const PROF_ICON: Record<SkillProficiency, string> = { none: "○", half: "◐", proficient: "●", expertise: "◉" };
+const PROF_ICON: Record<SkillProficiency, IconName> = { none: "prof-none", half: "prof-half", proficient: "prof-full", expertise: "prof-expert" };
 const PROF_LABEL: Record<SkillProficiency, string> = { none: "Not proficient", half: "Half proficiency", proficient: "Proficient", expertise: "Expertise" };
 
 const normBonus = (b: string) => {
@@ -181,7 +182,7 @@ export function SheetHeader({ ch, d, edit, campaigns }: { ch: Character; d: Deri
               <TextInput placeholder="Subclass" aria-label="Subclass" value={k.subclass} onChange={(v) => setClass(i, { subclass: v })} />
               <NumInput min={1} max={20} aria-label="Level" value={k.level} onChange={(v) => setClass(i, { level: v })} />
               {ch.classes.length > 1 && (
-                <button type="button" className="icon-btn" aria-label="Remove class" onClick={() => edit((x) => void x.classes.splice(i, 1))}>✕</button>
+                <button type="button" className="icon-btn" aria-label="Remove class" onClick={() => edit((x) => void x.classes.splice(i, 1))}><Icon name="close" /></button>
               )}
             </div>
           ))}
@@ -222,7 +223,7 @@ export function AbilitiesPanel({ ch, d, edit, roll }: { ch: Character; d: Derive
         ))}
       </div>
       <div className="row gap wrap">
-        <button type="button" className="btn small" onClick={async () => setRolled((await api.stats()).results)}><Die /> Roll stats</button>
+        <button type="button" className="btn small" onClick={async () => setRolled((await api.stats()).results)}><Icon name="d20" /> Roll stats</button>
         <button type="button" className="btn small" onClick={() => edit((x) => ABILITIES.forEach((a, i) => (x.abilities[a] = [15, 14, 13, 12, 10, 8][i])))}>Standard array</button>
         <span className="muted small">{pointBuy}</span>
       </div>
@@ -246,7 +247,7 @@ export function SkillsPanel({ ch, d, edit, roll }: { ch: Character; d: Derived; 
   const { meta } = useApp();
   return (
     <section className="panel">
-      <div className="panel-head"><h2>Skills</h2><span className="muted small">○ none ● proficient ◉ expertise ◐ half</span></div>
+      <div className="panel-head"><h2>Skills</h2><span className="muted small prof-legend">{(["none", "proficient", "expertise", "half"] as const).map((p) => <span key={p}><Icon name={PROF_ICON[p]} /> {p}</span>)}</span></div>
       <ul className="skills">
         {Object.entries(meta?.skills || {}).map(([skill, ab]) => {
           const p = ch.skills[skill] || "none";
@@ -262,7 +263,7 @@ export function SkillsPanel({ ch, d, edit, roll }: { ch: Character; d: Derived; 
                   if (next === "none") delete x.skills[skill];
                   else x.skills[skill] = next;
                 })}
-              >{PROF_ICON[p]}</button>
+              ><Icon name={PROF_ICON[p]} /></button>
               <button type="button" className="link skill-name" onClick={() => roll(d20(d.skills[skill]), titleCase(skill))}>
                 {titleCase(skill)}<span className="muted small"> ({ab.toUpperCase()})</span>
               </button>
@@ -379,7 +380,7 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
             ? <div className="field"><span>Hit dice</span><strong className="readout">{ch.hit_dice.total}</strong></div>
             : <label className="field"><span>Hit dice</span><TextInput placeholder="e.g. 5d10" aria-label="Hit dice total" value={ch.hit_dice.total} onChange={(v) => edit((x) => void (x.hit_dice.total = v))} /></label>}
           <label className="field"><span>Remaining</span><NumInput min={0} aria-label="Hit dice remaining" value={ch.hit_dice.remaining} onChange={(v) => edit((x) => void (x.hit_dice.remaining = v))} /></label>
-          <div className="field"><span>Spend</span><button type="button" className="btn small" onClick={spendHitDie}><Die /> Roll hit die</button></div>
+          <div className="field"><span>Spend</span><button type="button" className="btn small" onClick={spendHitDie}><Icon name="d20" /> Roll hit die</button></div>
           <label className="field">
             <span>Exhaustion</span>
             <Select value={String(ch.exhaustion)} options={["0", "1", "2", "3", "4", "5", "6"]} onChange={(v) => edit((x) => void (x.exhaustion = Number(v)))} />
@@ -393,7 +394,7 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
         <div className="death-saves">
           <div><span className="small">Successes </span>{deathBoxes("successes")}</div>
           <div><span className="small">Failures </span>{deathBoxes("failures")}</div>
-          <button type="button" className="btn small" onClick={() => roll("d20", "Death save")}><Die /> Death save</button>
+          <button type="button" className="btn small" onClick={() => roll("d20", "Death save")}><Icon name="d20" /> Death save</button>
         </div>
       </div>
     </section>
@@ -420,11 +421,11 @@ export function AttacksPanel({ ch, edit, roll, title = "Attacks & Actions" }: { 
         <TextInput value={a.name} onChange={(v) => set({ name: v })} placeholder="Longsword" aria-label="Attack name" />,
         <div className="row gap-sm nowrap">
           <TextInput className="num-input" value={a.bonus} onChange={(v) => set({ bonus: v })} placeholder="+5" aria-label="Attack bonus" />
-          <button type="button" className="btn small" title="Roll attack" onClick={() => roll(`d20${normBonus(a.bonus)}`, `${a.name || "Attack"} to hit`)}><Die /></button>
+          <button type="button" className="btn small" title="Roll attack" onClick={() => roll(`d20${normBonus(a.bonus)}`, `${a.name || "Attack"} to hit`)}><Icon name="d20" /></button>
         </div>,
         <div className="row gap-sm nowrap">
           <TextInput value={a.damage} onChange={(v) => set({ damage: v })} placeholder="1d8+3 slashing" aria-label="Damage" />
-          <button type="button" className="btn small" title="Roll damage" onClick={() => rollDamage(a, false)}><Die /></button>
+          <button type="button" className="btn small" title="Roll damage" onClick={() => rollDamage(a, false)}><Icon name="d20" /></button>
           <button type="button" className="btn small" title="Roll critical damage" onClick={() => rollDamage(a, true)}>Crit</button>
         </div>,
         <TextInput value={a.notes} onChange={(v) => set({ notes: v })} placeholder="finesse, 5 ft." aria-label="Notes" />,
@@ -530,7 +531,7 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
           <NumInput className="num-input tiny" min={0} max={9} aria-label="Spell level" value={sp.level} onChange={(v) => set({ level: v })} />,
           <div className="row gap-sm">
             <TextInput value={sp.name} onChange={(v) => set({ name: v })} placeholder="Spell name" aria-label="Spell name" />
-            {sp.srd_id && <button type="button" className="btn small" title="Read spell" onClick={() => showStatblock(sp.srd_id, sp.name)}>📖</button>}
+            {sp.srd_id && <button type="button" className="btn small" title="Read spell" aria-label="Read spell" onClick={() => showStatblock(sp.srd_id, sp.name)}><Icon name="book" /></button>}
           </div>,
           <Checkbox aria-label="Prepared" checked={sp.prepared} onChange={(v) => set({ prepared: v })} {...prepareLimit(sp)} />,
           <TextInput value={sp.notes} onChange={(v) => set({ notes: v })} aria-label="Notes" />,

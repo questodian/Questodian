@@ -70,4 +70,4 @@ small unless something big changed.
 Drive, for your other devices.
 
 A deletion syncs to every device, like any change: to undo one, restore a backup from before it.
-The Data page's **⬇ Full backup** still works as before, for a copy outside Google Drive.
+The Data page's **Full backup** still works as before, for a copy outside Google Drive.

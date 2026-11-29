@@ -16,6 +16,7 @@ import { emptyHistory, redo, remember, undo } from "../lib/history";
 import { usePanZoom } from "../lib/hooks";
 import { download, slug } from "../lib/util";
 import type { Character } from "../types";
+import { Icon, MARKER_ICON, type IconName } from "../components/icons";
 
 export interface MapViewState { zoom: number; x: number; y: number }
 
@@ -33,6 +34,7 @@ const MAP_CSS = [
   ".map-label{font-family:Alegreya,Georgia,serif;font-weight:600;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:rgba(255,252,246,.85);stroke-width:.22em;stroke-linejoin:round}",
   ".map-label.secret,.map-marker.secret{opacity:.6}",
   ".map-marker text,.map-token text{text-anchor:middle;dominant-baseline:central}",
+  ".map-marker-icon{color:#2a241e}.map-marker-back{fill:rgba(255,252,246,.85)}",
   ".map-marker-label{font-family:'Alegreya Sans',sans-serif;fill:#2a241e;paint-order:stroke;stroke:rgba(255,252,246,.85);stroke-width:.22em;stroke-linejoin:round}",
   ".map-token circle{stroke:#fff;stroke-width:2}",
   ".map-token text{fill:#fff;font-weight:700;font-family:'Alegreya Sans',sans-serif;pointer-events:none}",
@@ -99,7 +101,7 @@ export function MapSvg({ map, players = false, svgRef, onPointerDown, onPointerM
         const p = cellCenter(map, m.c, m.r);
         return (
           <g key={m.id} className={`map-marker ${m.secret ? "secret" : ""}`} data-item={`marker:${m.id}`}>
-            <text x={p.x} y={p.y} fontSize={size * 0.6}>{m.icon}</text>
+            <MarkerIcon icon={m.icon} x={p.x} y={p.y} size={size * 0.6} />
             {m.label && <text x={p.x} y={p.y + size * 0.55} className="map-marker-label" fontSize={Math.max(10, size * 0.28)}>{m.label}</text>}
             <title>{[m.label, players ? "" : m.note].filter(Boolean).join(": ")}</title>
           </g>
@@ -203,19 +205,32 @@ function fitView(map: MapData, box: { width: number; height: number }): MapViewS
   return { zoom: Math.max(0.15, Math.min(4, Math.min(box.width / width, box.height / height) * 0.95)), x: 0, y: 0 };
 }
 
+/** A marker's symbol on the map: its icon on a pale disc, so it shows on any colour. Markers are
+ *  saved with an emoji naming the icon (components/icons.tsx); one it doesn't know is drawn as text. */
+function MarkerIcon({ icon, x, y, size }: { icon: string; x: number; y: number; size: number }) {
+  const name = MARKER_ICON[icon];
+  if (!name) return <text x={x} y={y} fontSize={size}>{icon}</text>;
+  return (
+    <>
+      <circle className="map-marker-back" cx={x} cy={y} r={size * 0.62} />
+      <Icon name={name} className="map-marker-icon" x={x - size / 2} y={y - size / 2} width={size} height={size} style={{ width: size, height: size }} />
+    </>
+  );
+}
+
 // ------------------------------------------------------------------ editor
 
 type Tool = "move" | "paint" | "fill" | "erase" | "wall" | "text" | "marker" | "token" | "fog";
-const TOOLS: [Tool, string, string][] = [
-  ["move", "✋", "Move: drag the map, tokens, markers and text; double-click one to edit it"],
-  ["paint", "🖌", "Paint cells with the chosen legend colour"],
-  ["fill", "🪣", "Fill an area of the same colour (stops at walls)"],
-  ["erase", "🧽", "Erase: colours, walls, text, markers or tokens"],
-  ["wall", "▬", "Walls and doors on the lines between cells (square grids)"],
+const TOOLS: [Tool, IconName | "T", string][] = [
+  ["move", "hand", "Move: drag the map, tokens, markers and text; double-click one to edit it"],
+  ["paint", "brush", "Paint cells with the chosen legend colour"],
+  ["fill", "bucket", "Fill an area of the same colour (stops at walls)"],
+  ["erase", "eraser", "Erase: colours, walls, text, markers or tokens"],
+  ["wall", "wall", "Walls and doors on the lines between cells (square grids)"],
   ["text", "T", "Text: click to place a label"],
-  ["marker", "📍", "Markers: click to drop the chosen symbol"],
-  ["token", "●", "Tokens: click to place one for the party or anyone else"],
-  ["fog", "☁", "Fog: reveal or hide cells for the players"],
+  ["marker", "map-pin", "Markers: click to drop the chosen symbol"],
+  ["token", "token", "Tokens: click to place one for the party or anyone else"],
+  ["fog", "fog", "Fog: reveal or hide cells for the players"],
 ];
 
 export function MapEditor({ name, map, onChange, view, onView, characters }: {
@@ -461,15 +476,15 @@ export function MapEditor({ name, map, onChange, view, onView, characters }: {
       <div className="map-toolbar row gap wrap" role="toolbar" aria-label="Map tools">
         {TOOLS.map(([t, symbol, title]) => (
           <button type="button" key={t} className={`tool-btn ${tool === t ? "on" : ""}`} title={title} aria-label={title} aria-pressed={tool === t}
-            onClick={() => setTool(t)}>{symbol}</button>
+            onClick={() => setTool(t)}>{symbol === "T" ? symbol : <Icon name={symbol} />}</button>
         ))}
-        <button type="button" className="tool-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!history.current.past.length} onClick={() => step(true)}>↶</button>
-        <button type="button" className="tool-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!history.current.future.length} onClick={() => step(false)}>↷</button>
+        <button type="button" className="tool-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!history.current.past.length} onClick={() => step(true)}><Icon name="undo" /></button>
+        <button type="button" className="tool-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!history.current.future.length} onClick={() => step(false)}><Icon name="redo" /></button>
         <span className="grow" />
         <button type="button" className="btn small" onClick={fit}>Fit</button>
         <button type="button" className={`btn small ${showGrid ? "primary" : ""}`} onClick={() => setShowGrid(!showGrid)}>Grid…</button>
         <Select className="small-select" aria-label="Export the map" value="" onChange={(v) => v && void exportAs(v)} options={[
-          ["", "⬇ Export…"],
+          ["", "Export…"],
           ["png-players", "PNG: what the players see (fog, no DM notes)"],
           ["png-dm", "PNG: the DM's view"],
           ["svg", "SVG (the DM's view)"],
@@ -510,7 +525,7 @@ export function MapEditor({ name, map, onChange, view, onView, characters }: {
         {tool === "marker" && (
           <div className="row gap-sm wrap">
             {MARKER_ICONS.map((m) => (
-              <button type="button" key={m} className={`icon-pick ${icon === m ? "on" : ""}`} aria-pressed={icon === m} onClick={() => setIcon(m)}>{m}</button>
+              <button type="button" key={m} className={`icon-pick ${icon === m ? "on" : ""}`} aria-pressed={icon === m} aria-label={MARKER_ICON[m]?.replace("-", " ") ?? m} title={MARKER_ICON[m]?.replace("-", " ")} onClick={() => setIcon(m)}>{MARKER_ICON[m] ? <Icon name={MARKER_ICON[m]} /> : m}</button>
             ))}
           </div>
         )}
@@ -618,7 +633,7 @@ function LegendEditor({ map, set }: { map: MapData; set: (fn: (m: MapData) => vo
               onClick={() => set((m) => {
                 m.legend.splice(i, 1);
                 for (const [k, v] of Object.entries(m.cells)) if (v === l.id) delete m.cells[k];
-              })}>✕</button>
+              })}><Icon name="close" /></button>
           </li>
         ))}
       </ul>

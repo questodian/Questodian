@@ -7,6 +7,7 @@ import { useDialogs, useToast } from "../context/ui";
 import { useDraft, usePref } from "../lib/hooks";
 import type { KindMap } from "../types";
 import { KIND_LABEL, useDM, type DocKind, type ListKind } from "./store";
+import { Icon } from "../components/icons";
 
 // ------------------------------------------------------------------ Markdown field with [[link]] suggestions
 
@@ -152,7 +153,7 @@ export function Section({ label, value, editing, onChange, rows = 5, placeholder
       {label && (
         <button type="button" className="eyebrow section-toggle" aria-expanded={open} disabled={editing}
           title={editing ? undefined : open ? "Fold this section" : "Unfold"} onClick={() => setFolded(!folded)}>
-          {editing ? "" : open ? "▾ " : "▸ "}{label}
+          {!editing && <><Icon name={open ? "chevron-down" : "chevron-right"} />{" "}</>}{label}
         </button>
       )}
       {!open ? null : editing ? (

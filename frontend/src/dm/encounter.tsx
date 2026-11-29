@@ -10,6 +10,7 @@ import { fmtDate, hpLevel, signed, titleCase } from "../lib/util";
 import type { Combatant, Encounter, EncounterAction, SrdEntry } from "../types";
 import { useDeleteRecord } from "./parts";
 import { useDM, useParty } from "./store";
+import { Icon } from "../components/icons";
 
 const DIFFICULTY_LABEL: Record<string, string> = {
   trivial: "Under half of Low", low: "Low", moderate: "Moderate", high: "High", deadly: "Above High",
@@ -179,7 +180,7 @@ function CombatantRow({ c, isTurn, started, act }: { c: Combatant; isTurn: boole
         <div className="chips">
           {c.conditions.map((k) => (
             <span className="chip" key={k}>{titleCase(k)}<button type="button" className="chip-x" aria-label={`Remove ${k}`}
-              onClick={() => update({ conditions: c.conditions.filter((x) => x !== k) })}>×</button></span>
+              onClick={() => update({ conditions: c.conditions.filter((x) => x !== k) })}><Icon name="close" /></button></span>
           ))}
           <ConditionAdd c={c} onAdd={(k) => update({ conditions: [...c.conditions, k] })} />
         </div>
@@ -192,8 +193,8 @@ function CombatantRow({ c, isTurn, started, act }: { c: Combatant; isTurn: boole
         {hpOpen && <HpBox c={c} act={act} onClose={() => setHpOpen(false)} />}
       </div>
       <button type="button" className={`icon-btn eye ${c.hidden ? "off" : ""}`} title={c.hidden ? "Hidden from players" : "Visible to players"}
-        onClick={() => update({ hidden: !c.hidden })} aria-label="Toggle hidden">{c.hidden ? "◌" : "◉"}</button>
-      <button type="button" className="icon-btn" onClick={() => act({ action: "remove", id: c.id })} aria-label={`Remove ${c.name}`}>✕</button>
+        onClick={() => update({ hidden: !c.hidden })} aria-label="Toggle hidden"><Icon name={c.hidden ? "eye-off" : "eye"} /></button>
+      <button type="button" className="icon-btn" onClick={() => act({ action: "remove", id: c.id })} aria-label={`Remove ${c.name}`}><Icon name="close" /></button>
     </li>
   );
 }
@@ -250,7 +251,7 @@ function AddCombatant({ enc, party, act, onDone }: {
           <button type="button" key={t} className={`pill ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>{t === "npc" ? "NPC" : titleCase(t)}</button>
         ))}
         <span className="grow" />
-        <button type="button" className="icon-btn" onClick={onDone} aria-label="Close">✕</button>
+        <button type="button" className="icon-btn" onClick={onDone} aria-label="Close"><Icon name="close" /></button>
       </div>
       {tab === "party" && (
         party.length ? (

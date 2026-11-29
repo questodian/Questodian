@@ -449,8 +449,11 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 .settings-btn .dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .page-search { margin-bottom: 16px; }
 
-/* The drawn die (components/ui.tsx Die), the size of the text around it. */
-.die-icon { width: 1.1em; height: 1.1em; vertical-align: -0.2em; flex-shrink: 0; }
+/* An icon (components/icons.tsx), the size of the text around it. */
+.icon { width: 1.15em; height: 1.15em; vertical-align: -0.22em; flex-shrink: 0; }
+.prof-legend { display: inline-flex; gap: 10px; }
+/* Small remove buttons (on chips and tabs): a smaller X. */
+.chip-x .icon, .doc-tab-x .icon { width: 0.9em; height: 0.9em; vertical-align: -0.1em; }
 
 /* ---------------------------------------------------------------- ⋯ menus (components/ui.tsx Menu) */
 .menu { position: relative; }

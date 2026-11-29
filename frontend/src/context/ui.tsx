@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
+import { Icon } from "../components/icons";
 
 // ------------------------------------------------------------------ toasts
 
@@ -79,7 +80,7 @@ export function Modal({ title, children, actions = [], onClose }: {
     >
       <div className="modal-head">
         <h2>{title}</h2>
-        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>✕</button>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
       </div>
       <div className="modal-body">{children}</div>
       {actions.length > 0 && (
@@ -212,7 +213,7 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
         <aside className={`drawer${shown ? " open" : ""}`} role="complementary">
           <div className="drawer-head">
             <h2>{drawer.title}</h2>
-            <button type="button" className="icon-btn" aria-label="Close" onClick={close}>✕</button>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={close}><Icon name="close" /></button>
           </div>
           <div className="drawer-body">{drawer.content}</div>
         </aside>

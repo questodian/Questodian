@@ -7,6 +7,7 @@ import { Modal, useToast } from "../context/ui";
 import { useDebounced, useLoad, usePref } from "../lib/hooks";
 import { targetEncounter } from "../lib/encounters";
 import type { Character, Edition, Encounter, HandbookEntry, SrdCategory, SrdEntry, SrdMeta } from "../types";
+import { Icon } from "../components/icons";
 
 const SCHOOLS = ["", "Abjuration", "Conjuration", "Divination", "Enchantment", "Evocation", "Illusion", "Necromancy", "Transmutation"];
 const CASTERS = ["", "Bard", "Cleric", "Druid", "Paladin", "Ranger", "Sorcerer", "Warlock", "Wizard"];
@@ -154,7 +155,7 @@ function EntryView({ id, category }: { id: string; category: string }) {
       <h2>{e.name}</h2>
       {e.summary && <p className="muted">{e.summary}</p>}
       <div className="row gap wrap">
-        {e.category === "monsters" && <button type="button" className="btn primary small" onClick={() => setDialog("monster")}>⚔️ Add to encounter</button>}
+        {e.category === "monsters" && <button type="button" className="btn primary small" onClick={() => setDialog("monster")}><Icon name="swords" /> Add to encounter</button>}
         {e.category === "spells" && <button type="button" className="btn small" onClick={() => setDialog("spell")}>+ Add to a character</button>}
         {(e.category === "equipment" || e.category === "magic-items") && (
           <button type="button" className="btn small" onClick={() => setDialog("item")}>+ Give to a character</button>

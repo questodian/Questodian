@@ -48,7 +48,7 @@ The desktop app then asks whether it may check GitHub for new versions once a da
 3. Add the party on the **Characters** page: see [Characters](characters.md).
 
 The top bar also has **Library** (the SRD), **Handbook** (your own documents), **Tools** (dice and
-calculators) and **Data** (backups). ⚙ opens **Settings**, and ◐ switches between dark and light.
+calculators) and **Data** (backups). The gear opens **Settings**, and the half-filled circle switches between dark and light.
 
 ## Where your data lives
 

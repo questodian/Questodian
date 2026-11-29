@@ -8,6 +8,7 @@ import { ABILITIES, ABILITY_NAMES, modOf, signed } from "../lib/util";
 import type { Monster, Note, NoteKind, Npc, Scene, SceneStatus, Tracker } from "../types";
 import { DocHeader, MdField, Pills, Section, useDeleteRecord, useRecordDraft } from "./parts";
 import { useDM } from "./store";
+import { Icon } from "../components/icons";
 
 const SCENE_STATUSES: SceneStatus[] = ["planned", "active", "completed", "skipped"];
 
@@ -57,7 +58,7 @@ export function SceneDoc({ initial }: { initial: Scene }) {
         <div className="eyebrow">Encounters</div>
         <div className="row gap wrap">
           {encounters.map((e) => (
-            <button type="button" key={e.id} className="btn small" onClick={() => dm.open({ kind: "encounters", id: e.id })}>⚔ {e.name}</button>
+            <button type="button" key={e.id} className="btn small" onClick={() => dm.open({ kind: "encounters", id: e.id })}><Icon name="swords" /> {e.name}</button>
           ))}
           <button type="button" className="btn small ghost"
             onClick={() => dm.create("encounters", { name: doc.title, scene_id: doc.id, session_id: doc.session_id })}>
@@ -105,7 +106,7 @@ export function NpcDoc({ initial }: { initial: Npc }) {
     <article className="doc">
       <DocHeader
         kind="npcs" status={status} editing={editing} setEditing={setEditing} onDelete={onDelete} linkName={doc.name}
-        extra={<button type="button" className="btn small" onClick={toEncounter}>⚔ To encounter</button>}
+        extra={<button type="button" className="btn small" onClick={toEncounter}><Icon name="swords" /> To encounter</button>}
         title={editing ? <TextInput className="title-input" value={doc.name} onChange={set("name")} aria-label="Name" /> : doc.name}
         subtitle={editing ? (
           <div className="row gap wrap">
@@ -236,7 +237,7 @@ export function MonsterDoc({ initial }: { initial: Monster }) {
     <article className="doc">
       <DocHeader
         kind="monsters" status={status} editing={editing} setEditing={setEditing} onDelete={onDelete} linkName={doc.name}
-        extra={<button type="button" className="btn small" onClick={toEncounter}>⚔ To encounter</button>}
+        extra={<button type="button" className="btn small" onClick={toEncounter}><Icon name="swords" /> To encounter</button>}
         title={editing ? <TextInput className="title-input" value={doc.name} onChange={set("name")} aria-label="Name" /> : doc.name}
         subtitle={editing
           ? <TextInput value={doc.kind} onChange={set("kind")} placeholder="Medium undead, neutral evil" aria-label="Size, type, alignment" />

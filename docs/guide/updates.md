@@ -7,7 +7,7 @@
 The desktop app can check GitHub for a new version once a day.
 
 - **First launch:** it asks whether to check. You can change your answer any time in **Settings**
-  (⚙): **Check for updates once a day**, or **Check now** to check straight away.
+  (the gear): **Check for updates once a day**, or **Check now** to check straight away.
 - **How often:** once a day while it's on, or 3 hours after a check that failed (for example, when
   you were offline).
 - **What's sent:** one request to GitHub's "latest release" address. Nothing about you or your

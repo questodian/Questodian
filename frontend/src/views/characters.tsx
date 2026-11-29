@@ -25,6 +25,7 @@ import {
   AbilitiesPanel, AttacksPanel, CoinsPanel, CombatPanel, FeaturesPanel, InventoryPanel, PersonalityPanel, ResourcesPanel, SheetHeader, SkillsPanel,
   SpellsPanel, type Edit, type Roll,
 } from "./sheet-panels";
+import { Icon } from "../components/icons";
 
 // ------------------------------------------------------------------ list
 
@@ -88,7 +89,7 @@ export function CharacterList() {
                   <span>HP {ch.hp.current}/{ch.hp.max}</span>
                   <span>AC {ch.ac}</span>
                   <span>PP {d.passive.perception}</span>
-                  {ch.player && <span>🎮 {ch.player}</span>}
+                  {ch.player && <span><Icon name="gamepad" label="Player" /> {ch.player}</span>}
                 </div>
               </Link>
             );
@@ -238,7 +239,7 @@ function Sheet({ initial, campaigns }: { initial: Character; campaigns: Campaign
         <div className="row gap wrap">
           <SaveStatus status={status} />
           {building && <button type="button" className="btn" title="Turn off the builder for this sheet" onClick={byHand}>Edit by hand</button>}
-          <button type="button" className="btn" title="Add to the campaign's running (or last edited) encounter" onClick={addToEncounter}>⚔️ To encounter</button>
+          <button type="button" className="btn" title="Add to the campaign's running (or last edited) encounter" onClick={addToEncounter}><Icon name="swords" /> To encounter</button>
           <button type="button" className="btn" onClick={async () => { await flush(); download(`${slug(ch.name, "character")}.md`, await api.exportMarkdown("characters", id), "text/markdown"); }}>Export .md</button>
           <button type="button" className="btn" onClick={async () => { await flush(); downloadJson(`${slug(ch.name, "character")}.character.json`, await api.exportOne("characters", id)); }}>Export .json</button>
           <button type="button" className="btn" onClick={duplicate}>Duplicate</button>
