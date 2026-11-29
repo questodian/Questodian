@@ -79,6 +79,12 @@ jobs:
       - uses: swatinem/rust-cache@v2
       - run: npm ci
       - run: npm ci --prefix frontend
+      # Without the desktop Google client's secret the app can't sign in to sync, so stop here.
+      - name: Check the Google sign-in secret is set
+        env:
+          SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+        shell: bash
+        run: test -n "$SECRET" || { echo "::error::The GOOGLE_DESKTOP_CLIENT_SECRET Actions secret is missing (docs/dev/sync.md#signing-in)"; exit 1; }
       # Built with the updater and signed with the updater key (docs/dev/releasing.md), so installed
       # copies can update in place; tauri-action adds this build to the release's latest.json.
       - uses: tauri-apps/tauri-action@v1
