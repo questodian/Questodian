@@ -115,12 +115,6 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
     let web_dir = args.web_dir.unwrap_or_else(|| PathBuf::from("frontend/dist"));
     let ui = if web_dir.join("index.html").is_file() { Ui::Folder(web_dir) } else { Ui::Missing };
 
-    // Shown as localhost where that reaches it (and signing in to Google for sync answers only
-    // there: google.rs).
-    let local =
-        matches!(args.host.as_str(), "127.0.0.1" | "0.0.0.0" | "" | "::" | "[::]" | "::1" | "[::1]" | "localhost");
-    let shown_host = if local { "localhost" } else { &args.host };
-    let url = format!("http://{shown_host}:{}/", args.port);
     let runtime = tokio::runtime::Runtime::new().expect("start the async runtime");
     let result: anyhow::Result<()> = runtime.block_on(async {
         let database = db::Database::open(&data_dir).await?;
@@ -133,12 +127,32 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
         let host = args.host.trim_start_matches('[').trim_end_matches(']');
         let listener = tokio::net::TcpListener::bind((host, args.port)).await?;
         let address = listener.local_addr()?;
+        // Shown as localhost where that reaches it (and signing in to Google for sync answers only
+        // there: google.rs). A name the server doesn't answer to (only localhost, `.local` names and
+        // addresses: server::allowed_host) is shown as the address it's listening on.
+        let localhost = [std::net::Ipv4Addr::LOCALHOST.into(), std::net::Ipv6Addr::LOCALHOST.into()];
+        let shown = if localhost.contains(&address.ip()) || address.ip().is_unspecified() {
+            "localhost".to_string()
+        } else if server::allowed_host(&args.host) {
+            args.host.clone()
+        } else {
+            println!(
+                "Answering at this computer's address rather than {}: names other than localhost and .local ones \
+                 are refused, as a website can point any name at this computer.",
+                args.host
+            );
+            match address.ip() {
+                std::net::IpAddr::V6(ip) => format!("[{ip}]"),
+                ip => ip.to_string(),
+            }
+        };
+        let url = format!("http://{shown}:{}/", address.port());
         println!("Questodian {} running at {url}", env!("CARGO_PKG_VERSION"));
         if !address.ip().is_loopback() {
             println!(
                 "Open to your network: any device on it can see and change everything, with no password. Only do \
                  this on a network you trust (your home, not public Wi-Fi). Other devices use this computer's \
-                 address, not a name: http://<its IP address>:{}/",
+                 address (or its .local name): http://<its IP address>:{}/",
                 address.port()
             );
         }

@@ -49,9 +49,9 @@ type Batch = HashMap<(String, String), (i64, Option<Value>)>;
 /// In `sync_outbox`, for a record waiting only to be sent again (to a new folder) as it is, under
 /// the stamp it has: not a change made here.
 const RESEND: i64 = 0;
-/// The latest stamp a change can have (milliseconds since 1970: some 30,000 years on, far past
-/// any clock however wrong, and far below where adding to it would overflow). One beyond it isn't
-/// from Questodian, and would win every conflict for ever.
+/// The furthest a change's stamp can be from 1970, either way (milliseconds: some 30,000 years,
+/// past any clock however wrong, or any date a record can carry, and far below where adding to it
+/// would overflow). One beyond it isn't from Questodian, and would win every conflict for ever.
 const MAX_STAMP: i64 = 1_000_000_000_000_000;
 
 // ------------------------------------------------------------------ state
@@ -115,7 +115,7 @@ fn waiting_since(repo: &Repo<'_>, kind: &str, id: &str) -> Result<Option<i64>> {
 /// millisecond). Sending the same change again (after a sync cut off) gives the same time.
 fn stamp_to_send(repo: &Repo<'_>, kind: &str, id: &str, changed: i64) -> Result<i64> {
     Ok(match stamp_of(repo, kind, id)? {
-        Some((held, _)) => changed.max(held + 1),
+        Some((held, _)) => changed.max(held.saturating_add(1)),
         None => changed,
     })
 }
@@ -342,7 +342,7 @@ pub async fn apply(repo: &mut Repo<'_>, files: &[Value], images: &HashMap<String
             let stamp = c["stamp"].as_i64().unwrap_or(0);
             let id = c["id"].as_str().unwrap_or("");
             let id_ok = if c["kind"] == RULES { !id.is_empty() } else { valid_id(id) };
-            if !id_ok || !(0..=MAX_STAMP).contains(&stamp) {
+            if !id_ok || !(-MAX_STAMP..=MAX_STAMP).contains(&stamp) {
                 continue;
             }
             let change = Change {

@@ -316,7 +316,7 @@ pub fn exhaustion_effects(level: i64, edition: Edition) -> Exhaustion {
 pub fn exhausted_speed(speed: i64, level: i64, edition: Edition) -> i64 {
     let level = level.clamp(0, 6);
     match edition {
-        Edition::E2024 => (speed - 5 * level).max(0),
+        Edition::E2024 => speed.saturating_sub(level.saturating_mul(5)).max(0),
         Edition::E2014 if level >= 5 => 0,
         Edition::E2014 if level >= 2 => speed.div_euclid(2),
         Edition::E2014 => speed,
@@ -406,7 +406,7 @@ pub fn derive(ch: &Character, edition: Edition) -> Derived {
     // Trades covers any such check (classes/bard); the 2024 feature only covers skills.
     let jack = if ch.jack_of_all_trades && edition == Edition::E2014 { half } else { 0 };
     let checks = ABILITIES.iter().map(|&a| (a.to_string(), modifier(a) + jack - penalty)).collect();
-    let initiative = modifier("dex") + ch.initiative_misc + jack;
+    let initiative = modifier("dex").saturating_add(ch.initiative_misc).saturating_add(jack);
     let passive_minus = if edition == Edition::E2014 && ch.exhaustion >= 1 { 5 } else { 0 };
 
     let spell = ABILITIES.contains(&ch.spellcasting.ability.as_str()).then(|| {

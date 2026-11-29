@@ -658,19 +658,24 @@ async fn read_handout(state: State<Shared>, UrlPath((id,)): UrlPath<(String,)>) 
 }
 
 /// A handout's `filename` and `mime` are the server's (set by an upload), so an edit can't point
-/// it at another handout's file: they're kept as they are.
+/// it at another handout's file: they're kept as they are, read in the same transaction as the
+/// write (so an upload at the same moment isn't undone).
 async fn update_handout(
-    state: State<Shared>,
+    State(app): State<Shared>,
     UrlPath((id,)): UrlPath<(String,)>,
-    JsonBody(mut body): JsonBody,
+    JsonBody(body): JsonBody,
 ) -> Result<Json<Value>> {
-    let stored = state.db.read().await?.get(Kind::Handouts, &id).await?;
-    if let Some(fields) = body.as_mut().and_then(Value::as_object_mut) {
+    let mut body = object_body(body, true)?.expect("required");
+    let mut repo = app.db.write().await?;
+    let stored = repo.get(Kind::Handouts, &id).await?;
+    if let Some(fields) = body.as_object_mut() {
         for key in ["filename", "mime"] {
             fields.insert(key.to_string(), stored[key].clone());
         }
     }
-    update_record(state, UrlPath(("handouts".to_string(), id)), JsonBody(body)).await
+    let doc = repo.update(Kind::Handouts, &id, body).await?;
+    repo.commit().await?;
+    Ok(Json(doc))
 }
 
 // --------------------------------------------------------------------------- import / export
