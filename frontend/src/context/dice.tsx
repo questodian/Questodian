@@ -9,6 +9,7 @@ import { fmtDate } from "../lib/util";
 import type { RollEntry, RollResult } from "../types";
 import { useApp } from "./app";
 import { useToast } from "./ui";
+import { Die } from "../components/ui";
 
 export interface Macro {
   label: string;
@@ -217,7 +218,7 @@ function Tray({ open, setOpen }: { open: boolean; setOpen: (fn: (o: boolean) => 
         </section>
       )}
       <button type="button" className="tray-fab" aria-label="Dice roller" aria-expanded={open} title="Dice roller (press R)" onClick={() => setOpen((o) => !o)}>
-        <span aria-hidden="true">🎲</span>
+        <Die />
       </button>
     </div>
   );

@@ -449,6 +449,9 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 .settings-btn .dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .page-search { margin-bottom: 16px; }
 
+/* The drawn die (components/ui.tsx Die), the size of the text around it. */
+.die-icon { width: 1.1em; height: 1.1em; vertical-align: -0.2em; flex-shrink: 0; }
+
 /* ---------------------------------------------------------------- ⋯ menus (components/ui.tsx Menu) */
 .menu { position: relative; }
 .menu summary { list-style: none; }

@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { ArrangeButton, Board } from "../components/board";
-import { NumInput, Select } from "../components/ui";
+import { Die, NumInput, Select } from "../components/ui";
 import { useApp } from "../context/app";
 import { DIE_SIDES, HistoryItem, useDice } from "../context/dice";
 import { useDialogs } from "../context/ui";
@@ -96,7 +96,7 @@ function Roller() {
           value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} />
       </div>
       <div className="row gap">
-        <button type="button" className="btn primary big-btn" onClick={go}>🎲 Roll</button>
+        <button type="button" className="btn primary big-btn" onClick={go}><Die /> Roll</button>
         <label className="row gap small">× <NumInput min={1} max={20} aria-label="Number of times" value={times} onChange={setTimes} /></label>
         <button type="button" className="btn" onClick={saveMacro}>Save macro</button>
       </div>
@@ -108,7 +108,7 @@ function Roller() {
           <li><code>3d6!</code> exploding dice · <code>2d6ro2</code> reroll 1–2 once (Great Weapon Fighting) · <code>r1</code> reroll 1s until not 1</li>
           <li><code>d%</code> percentile · <code>4dF</code> Fate dice</li>
           <li>Math: <code>+ − × / // % ^ ( )</code> and <code>floor ceil round abs min max sqrt mod(score) prof(level)</code></li>
-          <li>On every other page, press <kbd>R</kbd> (or click 🎲) for the quick roll.</li>
+          <li>On every other page, press <kbd>R</kbd> (or click <Die />) for the quick roll.</li>
         </ul>
       </details>
     </section>

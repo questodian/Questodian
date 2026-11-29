@@ -4,7 +4,7 @@
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../components/ui";
+import { Checkbox, Die, Field, NumInput, Select, TextInput, type Option } from "../components/ui";
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
   METHODS, canStep, extraSpell, spellCounts, standardArrayOK, fightingStyleAllowed, highestSpellLevel, levelUp, needsLineage, ordinal, parts, pickBackground, resetScores,
@@ -172,7 +172,7 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
             // The standard array's − / + only work on the array: deal it out if the scores aren't one.
             return next.method === "standard_array" && !standardArrayOK(next, rules) ? resetScores(next, rules) : next;
           })} />
-          {b.method === "rolled" && <button type="button" className="btn small" onClick={rollScores}>🎲 Roll</button>}
+          {b.method === "rolled" && <button type="button" className="btn small" onClick={rollScores}><Die /> Roll</button>}
           <button type="button" className="btn small" onClick={reset}>Reset scores</button>
         </div>
       </div>
@@ -320,7 +320,7 @@ export function BuilderWeapons({ b, s, rules, editBuild, roll }: { b: Build; s: 
       <td title={w.damageHow}>
         <div className="row gap-sm nowrap">
           <span>{w.damage}</span>
-          <button type="button" className="btn small" title="Roll damage" onClick={() => rollDamage(w, false)}>🎲</button>
+          <button type="button" className="btn small" title="Roll damage" onClick={() => rollDamage(w, false)}><Die /></button>
           <button type="button" className="btn small" title="Roll critical damage" onClick={() => rollDamage(w, true)}>Crit</button>
         </div>
       </td>
@@ -505,7 +505,7 @@ export function LevelUpDialog({ b, s, rules, onClose, onDone }: { b: Build; s: S
         <label className="check"><input type="radio" name="hp" checked={choice === "roll"} onChange={() => setChoice("roll")} /> Roll a d{die} (at least 1 HP)</label>
         {choice === "roll" && (
           <div className="row gap">
-            <button type="button" className="btn small" onClick={async () => setRolled((await api.roll(`d${die}`)).total)}>🎲 Roll d{die}</button>
+            <button type="button" className="btn small" onClick={async () => setRolled((await api.roll(`d${die}`)).total)}><Die /> Roll d{die}</button>
             <label className="row gap-sm">or type it <NumInput className="num-input tiny" min={1} max={die} value={rolled ?? 0} onChange={(v) => setRolled(v >= 1 && v <= die ? v : null)} /></label>
             {rolled !== null && <strong>{rolled} {signed(con)} = {Math.max(1, rolled + con)} HP</strong>}
           </div>

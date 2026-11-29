@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { SrdPicker, useStatblock } from "../components/srd";
 import {
-  Checkbox, Conditions, Field, ListSection, NumInput, Select, TextArea, TextInput, type Option,
+  Checkbox, Conditions, Die, Field, ListSection, NumInput, Select, TextArea, TextInput, type Option,
 } from "../components/ui";
 import { useApp } from "../context/app";
 import { Modal, useToast } from "../context/ui";
@@ -222,7 +222,7 @@ export function AbilitiesPanel({ ch, d, edit, roll }: { ch: Character; d: Derive
         ))}
       </div>
       <div className="row gap wrap">
-        <button type="button" className="btn small" onClick={async () => setRolled((await api.stats()).results)}>🎲 Roll stats</button>
+        <button type="button" className="btn small" onClick={async () => setRolled((await api.stats()).results)}><Die /> Roll stats</button>
         <button type="button" className="btn small" onClick={() => edit((x) => ABILITIES.forEach((a, i) => (x.abilities[a] = [15, 14, 13, 12, 10, 8][i])))}>Standard array</button>
         <span className="muted small">{pointBuy}</span>
       </div>
@@ -379,7 +379,7 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
             ? <div className="field"><span>Hit dice</span><strong className="readout">{ch.hit_dice.total}</strong></div>
             : <label className="field"><span>Hit dice</span><TextInput placeholder="e.g. 5d10" aria-label="Hit dice total" value={ch.hit_dice.total} onChange={(v) => edit((x) => void (x.hit_dice.total = v))} /></label>}
           <label className="field"><span>Remaining</span><NumInput min={0} aria-label="Hit dice remaining" value={ch.hit_dice.remaining} onChange={(v) => edit((x) => void (x.hit_dice.remaining = v))} /></label>
-          <div className="field"><span>Spend</span><button type="button" className="btn small" onClick={spendHitDie}>🎲 Roll hit die</button></div>
+          <div className="field"><span>Spend</span><button type="button" className="btn small" onClick={spendHitDie}><Die /> Roll hit die</button></div>
           <label className="field">
             <span>Exhaustion</span>
             <Select value={String(ch.exhaustion)} options={["0", "1", "2", "3", "4", "5", "6"]} onChange={(v) => edit((x) => void (x.exhaustion = Number(v)))} />
@@ -393,7 +393,7 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
         <div className="death-saves">
           <div><span className="small">Successes </span>{deathBoxes("successes")}</div>
           <div><span className="small">Failures </span>{deathBoxes("failures")}</div>
-          <button type="button" className="btn small" onClick={() => roll("d20", "Death save")}>🎲 Death save</button>
+          <button type="button" className="btn small" onClick={() => roll("d20", "Death save")}><Die /> Death save</button>
         </div>
       </div>
     </section>
@@ -420,11 +420,11 @@ export function AttacksPanel({ ch, edit, roll, title = "Attacks & Actions" }: { 
         <TextInput value={a.name} onChange={(v) => set({ name: v })} placeholder="Longsword" aria-label="Attack name" />,
         <div className="row gap-sm nowrap">
           <TextInput className="num-input" value={a.bonus} onChange={(v) => set({ bonus: v })} placeholder="+5" aria-label="Attack bonus" />
-          <button type="button" className="btn small" title="Roll attack" onClick={() => roll(`d20${normBonus(a.bonus)}`, `${a.name || "Attack"} to hit`)}>🎲</button>
+          <button type="button" className="btn small" title="Roll attack" onClick={() => roll(`d20${normBonus(a.bonus)}`, `${a.name || "Attack"} to hit`)}><Die /></button>
         </div>,
         <div className="row gap-sm nowrap">
           <TextInput value={a.damage} onChange={(v) => set({ damage: v })} placeholder="1d8+3 slashing" aria-label="Damage" />
-          <button type="button" className="btn small" title="Roll damage" onClick={() => rollDamage(a, false)}>🎲</button>
+          <button type="button" className="btn small" title="Roll damage" onClick={() => rollDamage(a, false)}><Die /></button>
           <button type="button" className="btn small" title="Roll critical damage" onClick={() => rollDamage(a, true)}>Crit</button>
         </div>,
         <TextInput value={a.notes} onChange={(v) => set({ notes: v })} placeholder="finesse, 5 ft." aria-label="Notes" />,

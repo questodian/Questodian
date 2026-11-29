@@ -93,6 +93,17 @@ export function Checkbox({ checked, onChange, ...rest }: InputProps & { checked:
   return <input type="checkbox" {...rest} checked={!!checked} onChange={(e) => onChange(e.target.checked)} />;
 }
 
+/** A twenty-sided die, drawn rather than an emoji so it shows on every system (some Linux
+ *  systems have no emoji font). It takes the text's size and colour. */
+export function Die() {
+  return (
+    <svg className="die-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+      <path d="M12 2l8.7 5v10L12 22l-8.7-5V7z" />
+      <path d="M12 9l5 7.5H7zM12 2v7M12 9L3.3 7M12 9l8.7-2M7 16.5L3.3 7M7 16.5L3.3 17M7 16.5L12 22M17 16.5L20.7 7M17 16.5l3.7 .5M17 16.5L12 22" />
+    </svg>
+  );
+}
+
 /** A ⋯ button that opens a short list of actions; it closes on a choice, a tap elsewhere or Escape. */
 export function Menu({ label, className = "btn small ghost", children }: { label: string; className?: string; children: ReactNode }) {
   const menu = useRef<HTMLDetailsElement>(null);

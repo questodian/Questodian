@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { EmptyState, NumInput, Select, TextInput, type Option } from "../components/ui";
+import { Die, EmptyState, NumInput, Select, TextInput, type Option } from "../components/ui";
 import { useApp } from "../context/app";
 import { useDice } from "../context/dice";
 import { useDialogs, useToast } from "../context/ui";
@@ -182,7 +182,7 @@ function LootAndXp({ s, edit, run }: { s: Session; edit: (fn: (d: Session) => vo
     <section className="doc-section">
       <div className="eyebrow row gap">Loot & XP
         <button type="button" className="link small" onClick={() => edit((d) => void d.loot.push({ name: "", qty: 1, value: "", assigned_to: "" }))}>+ Item</button>
-        <button type="button" className="link small" onClick={() => roll("d100", "Treasure (d100)")}>🎲 d100</button>
+        <button type="button" className="link small" onClick={() => roll("d100", "Treasure (d100)")}><Die /> d100</button>
       </div>
       {s.loot.length > 0 && (
         <table className="table compact">
