@@ -16,7 +16,7 @@ import { emptyHistory, redo, remember, undo } from "../lib/history";
 import { usePanZoom } from "../lib/hooks";
 import { download, slug } from "../lib/util";
 import type { Character } from "../types";
-import { Icon, MARKER_ICON, type IconName } from "../components/icons";
+import { Icon, MARKER_ICON, mapColour, type IconName } from "../components/icons";
 
 export interface MapViewState { zoom: number; x: number; y: number }
 
@@ -34,7 +34,7 @@ const MAP_CSS = [
   ".map-label{font-family:Alegreya,Georgia,serif;font-weight:600;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:rgba(255,252,246,.85);stroke-width:.22em;stroke-linejoin:round}",
   ".map-label.secret,.map-marker.secret{opacity:.6}",
   ".map-marker text,.map-token text{text-anchor:middle;dominant-baseline:central}",
-  ".map-marker-icon{color:#2a241e}.map-marker-back{fill:rgba(255,252,246,.85)}",
+  ".map-marker-back{fill:rgba(255,252,246,.85)}",
   ".map-marker-label{font-family:'Alegreya Sans',sans-serif;fill:#2a241e;paint-order:stroke;stroke:rgba(255,252,246,.85);stroke-width:.22em;stroke-linejoin:round}",
   ".map-token circle{stroke:#fff;stroke-width:2}",
   ".map-token text{fill:#fff;font-weight:700;font-family:'Alegreya Sans',sans-serif;pointer-events:none}",
@@ -213,7 +213,7 @@ function MarkerIcon({ icon, x, y, size }: { icon: string; x: number; y: number; 
   return (
     <>
       <circle className="map-marker-back" cx={x} cy={y} r={size * 0.62} />
-      <Icon name={name} className="map-marker-icon" x={x - size / 2} y={y - size / 2} width={size} height={size} style={{ width: size, height: size }} />
+      <Icon name={name} className="map-marker-icon" x={x - size / 2} y={y - size / 2} width={size} height={size} style={{ width: size, height: size, color: mapColour(name) }} />
     </>
   );
 }
