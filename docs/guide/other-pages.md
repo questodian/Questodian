@@ -37,7 +37,7 @@ and are as tall as the tallest of them. A panel is never narrower than its conte
 nothing is cut off: when there isn't room, it goes on to the next line, and the panels in each line
 stretch to fill it. On a phone, the panels go one under another.
 
-![Arrange mode on the Tools page: each panel has its controls, and the panel being dragged outlines where it will go](../images/arrange.webp)
+![Arrange mode on the Tools page, mid-drag: each panel has its handle and ⋯ menu, a bar shows where the dragged panel will go, and New row strips open between the rows](../images/arrange.webp)
 
 - The arrow at the top right of a panel folds it to its title; click it again to open it.
 - **Arrange** (with the page's buttons, at the top) turns on the controls:
