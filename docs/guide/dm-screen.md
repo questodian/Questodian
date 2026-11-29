@@ -3,7 +3,7 @@
 [Documentation](../README.md) › The DM screen
 
 The DM screen is the home page while a campaign is open. It has three columns. Drag the borders
-between them to resize them (double-click a border to reset it). **☰** in the top bar hides or
+between them (the three short lines) to resize them (double-click a border to reset it). **☰** in the top bar hides or
 shows the left column.
 
 ![The DM screen: scenes grouped by status on the left, a scene open in the middle, the rules reference on the right](../images/dm-scene.webp)

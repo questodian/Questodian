@@ -60,9 +60,9 @@ function Screen({ campaign }: { campaign: Campaign }) {
   return (
     <div className="dm" style={{ gridTemplateColumns: cols }}>
       {navOpen && <Navigator />}
-      {navOpen && <Splitter className="resizer" axis="x" start={() => left} onChange={setLeft} min={220} max={480} onReset={() => setLeft(300)} label="Resize the navigator" />}
+      {navOpen && <Splitter className="resizer grip" axis="x" start={() => left} onChange={setLeft} min={220} max={480} onReset={() => setLeft(300)} label="Resize the navigator" />}
       <Workspace campaign={campaign} />
-      <Splitter className="resizer" axis="x" start={() => right} onChange={setRight} min={300} max={720} invert onReset={() => setRight(420)} label="Resize the reference panel" />
+      <Splitter className="resizer grip" axis="x" start={() => right} onChange={setRight} min={300} max={720} invert onReset={() => setRight(420)} label="Resize the reference panel" />
       <RightPanel />
       <CommandPalette />
     </div>

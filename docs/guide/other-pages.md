@@ -32,15 +32,21 @@ Markdown. Importing a `.md` file on the Data page makes a handbook entry.
 
 ## Arranging a page
 
-Every page is made of panels, and you can lay each page out the way you like:
+Every page is made of panels, in rows that fill the page. The panels in a row share its width,
+and are as tall as the tallest of them. On a narrow screen, a row that doesn't fit wraps, and the
+panels that wrap stretch to fill their line.
 
 ![Arrange mode on the Tools page: each panel has its controls, and the panel being dragged outlines where it will go](../images/arrange.webp)
 
 - **▾** on a panel folds it to its title; **▸** opens it again.
 - **Arrange** (top right of the page) turns on the controls:
-  - drag a panel by **⠿** onto another to move it there (Escape cancels), or use **↑ ↓**;
-  - set its width: ⅓, ½, ⅔ or full;
-  - drag its bottom edge to set its height; double-click the edge to fit the content again;
+  - drag a panel by **⠿** onto another: onto its left or right edge to put it beside it, in its
+    row, or onto its top or bottom half to give it a row of its own above or below. A bar shows
+    where it will go; Escape cancels.
+  - **← →** move a panel along its row (and on into the next row at the ends); **↑ ↓** move it into
+    the row above or below, or into a row of its own at the top or bottom.
+  - drag the gap between two panels (it has three short lines) to share their row's width
+    differently; double-click it to make every panel in the row the same width.
   - **✕** hides it. Hidden panels are listed at the top; click one to bring it back.
 - **Done arranging** finishes, and **Reset layout** goes back to the page's own layout.
 

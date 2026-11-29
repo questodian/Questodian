@@ -47,7 +47,7 @@ page. On Linux, only the AppImage is known to update itself: see [Updates](updat
 - **Touchpad pinch-to-zoom** on maps and handout images hasn't been tested on every system. Two-finger
   scrolling zooms.
 - **The ⠿ drag in Arrange** has been tested in a browser but not yet in every desktop window. The
-  **↑ ↓** buttons move panels too.
+  **← → ↑ ↓** buttons move panels too.
 
 Found something else? Open an issue on
 [GitHub](https://github.com/veloxity343/Questodian/issues).

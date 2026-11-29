@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readPref, writePref, zoomAround } from "./util";
+import { sideOf, type Side } from "./layout";
 
 /** The latest value of each pref, in case localStorage is unavailable. */
 const prefs = new Map<string, unknown>();
@@ -162,15 +163,16 @@ export function useDraft<T>(
  * pointer comes over each item; the pointer only counts across, and near either end the lane
  * scrolls along. Without it (items of mixed sizes, which reflow as they move), `over` names the
  * item under the pointer and `onMove` runs once, on release. Escape cancels; with a lane, the
- * live moves are undone by `onCancel`.
+ * live moves are undone by `onCancel`. Without one, `side` is the side of that item the pointer
+ * is on, for dropping beside it or above or below it (lib/layout.ts).
  */
 export function useDragReorder(
-  onMove: (id: string, target: string) => void,
+  onMove: (id: string, target: string, side: Side) => void,
   { lane, onCancel }: { lane?: { current: HTMLElement | null }; onCancel?: () => void } = {},
 ) {
   const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
-  const press = useRef<{ id: string; x: number; y: number; moved: boolean; over: string; cancelled?: boolean } | null>(null);
+  const [over, setOver] = useState<{ id: string; side: Side } | null>(null);
+  const press = useRef<{ id: string; x: number; y: number; moved: boolean; over: string; side: Side; cancelled?: boolean } | null>(null);
   const moveRef = useRef(onMove);
   moveRef.current = onMove;
   const cancelRef = useRef(onCancel);
@@ -194,11 +196,14 @@ export function useDragReorder(
         x = Math.min(box.right - 2, Math.max(box.left + 2, x));
         y = box.top + box.height / 2;
       }
-      const under = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-reorder]")?.dataset.reorder ?? "";
-      if (under === p.over) return;
+      const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-reorder]");
+      const under = el?.dataset.reorder ?? "";
+      const side = el && !row ? sideOf(el.getBoundingClientRect(), x, y) : "right";
+      if (under === p.over && side === p.side) return;
       p.over = under;
-      if (!row) setOver(under && under !== p.id ? under : null);
-      else if (under && under !== p.id) moveRef.current(p.id, under);
+      p.side = side;
+      if (!row) setOver(under && under !== p.id ? { id: under, side } : null);
+      else if (under && under !== p.id) moveRef.current(p.id, under, side);
     };
     const onUp = (e: PointerEvent) => {
       const p = press.current;
@@ -206,7 +211,7 @@ export function useDragReorder(
       if (!p?.moved) return;
       setDragging(null);
       setOver(null);
-      if (!p.cancelled && !lane?.current && e.type === "pointerup" && p.over && p.over !== p.id) moveRef.current(p.id, p.over);
+      if (!p.cancelled && !lane?.current && e.type === "pointerup" && p.over && p.over !== p.id) moveRef.current(p.id, p.over, p.side);
       // The release would also click what's under it; swallow that one click.
       const swallow = (e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); };
       window.addEventListener("click", swallow, { capture: true, once: true });
@@ -234,7 +239,7 @@ export function useDragReorder(
   }, [lane]);
 
   const start = useCallback((id: string, e: { button: number; clientX: number; clientY: number }) => {
-    if (e.button === 0) press.current = { id, x: e.clientX, y: e.clientY, moved: false, over: id };
+    if (e.button === 0) press.current = { id, x: e.clientX, y: e.clientY, moved: false, over: id, side: "right" };
   }, []);
   return { dragging, over, start };
 }
