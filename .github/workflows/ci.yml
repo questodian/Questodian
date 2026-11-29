@@ -72,12 +72,16 @@ jobs:
       - run: npm ci --prefix frontend
       - run: make pwa QUESTODIAN_BASE=/Questodian/
       - run: pip install playwright && python -m playwright install --with-deps ${{ matrix.browser }}
-      - run: python crates/web/smoke/pwa.py
+      # Unbuffered (-u), so each check shows in the log as it happens; with a time limit, so a
+      # check that hangs fails the job rather than running on for hours.
+      - run: python -u crates/web/smoke/pwa.py
+        timeout-minutes: 10
         env:
           BROWSER: ${{ matrix.browser }}
       # Sync between two browsers, with Google stood in for (Chromium only: see the script).
       - if: matrix.browser == 'chromium'
-        run: python crates/web/smoke/sync.py
+        run: python -u crates/web/smoke/sync.py
+        timeout-minutes: 10
 
   frontend:
     name: Frontend typecheck
