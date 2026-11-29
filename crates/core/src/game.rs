@@ -57,33 +57,37 @@ pub fn advance_turn(encounter: &mut Encounter, step: i64) {
         (encounter.active, encounter.round, encounter.turn) = (true, 1, 0);
         return;
     }
-    let mut turn = encounter.turn + step;
-    let mut round = encounter.round;
-    while turn >= count {
-        turn -= count;
-        round += 1;
-    }
-    while turn < 0 {
+    // A stored turn out of range (an edited or imported encounter) is brought back into it first,
+    // so a step moves at most one round. Round numbers saturate rather than wrap.
+    let step = step.signum();
+    let mut turn = encounter.turn.clamp(0, count - 1) + step;
+    let mut round = encounter.round.max(1);
+    if turn >= count {
+        turn = 0;
+        round = round.saturating_add(1);
+    } else if turn < 0 {
         if round <= 1 {
             turn = 0;
-            break;
+        } else {
+            turn = count - 1;
+            round -= 1;
         }
-        turn += count;
-        round -= 1;
     }
     (encounter.turn, encounter.round) = (turn, round);
 }
 
 /// Damage (negative) is absorbed by temporary HP first; healing (positive) stops at max HP.
 pub fn apply_hp_change(combatant: &mut Combatant, amount: i64) {
+    // Saturating: amounts and HP come from requests and records, and can be anything.
     if amount < 0 {
-        let damage = -amount;
-        let absorbed = combatant.temp_hp.min(damage);
+        let damage = amount.saturating_neg();
+        let absorbed = combatant.temp_hp.min(damage).max(0);
         combatant.temp_hp -= absorbed;
-        combatant.hp = (combatant.hp - (damage - absorbed)).max(0);
+        combatant.hp = combatant.hp.saturating_sub(damage - absorbed).max(0);
     } else {
-        let cap = if combatant.max_hp != 0 { combatant.max_hp } else { combatant.hp + amount };
-        combatant.hp = cap.min(combatant.hp + amount);
+        let healed = combatant.hp.saturating_add(amount);
+        let cap = if combatant.max_hp != 0 { combatant.max_hp } else { healed };
+        combatant.hp = cap.min(healed);
     }
 }
 
@@ -421,7 +425,7 @@ async fn change_hp(repo: &mut Repo<'_>, enc: &mut Encounter, id: &str, amount: i
     if amount < 0 && c.kind == CombatantKind::Pc {
         // Damage left over after reaching 0 HP; at least the hit point maximum kills outright.
         // Damage while already at 0 is a death save failure.
-        let overflow = -amount - temp_before - before;
+        let overflow = amount.saturating_neg().saturating_sub(temp_before).saturating_sub(before);
         if c.hp == 0 && c.max_hp != 0 && overflow >= c.max_hp {
             failures = 3;
             log(&mut enc.log, format!("{} dies from massive damage", c.name), "combat");
@@ -449,7 +453,7 @@ pub async fn award(repo: &mut Repo<'_>, session_id: &str, body: Award) -> Result
         let mut names = Vec::new();
         for id in &body.character_ids {
             let mut ch: Character = repo.get_as(Kind::Characters, id).await?;
-            ch.xp = (ch.xp + xp).max(0);
+            ch.xp = ch.xp.saturating_add(xp).max(0);
             repo.save_as(Kind::Characters, &ch).await?;
             names.push(ch.name);
         }
@@ -540,5 +544,24 @@ mod tests {
         assert_eq!(initiative_roll(2, true, Edition::E2024), "2d20kl1+2");
         assert_eq!(initiative_roll(-1, true, Edition::E2014), "d20-1");
         assert_eq!(initiative_roll(0, false, Edition::E2024), "d20+0");
+    }
+
+    /// A stored turn or round out of range (an edited or imported encounter) can't make a step
+    /// loop for ever or overflow.
+    #[test]
+    fn a_turn_out_of_range_moves_one_step() {
+        let mut encounter: Encounter = serde_json::from_value(serde_json::json!({
+            "active": true, "turn": 9_000_000_000_000_000_000_i64, "round": i64::MAX,
+            "combatants": [{"name": "A"}, {"name": "B"}],
+        }))
+        .unwrap();
+        advance_turn(&mut encounter, 1);
+        assert_eq!((encounter.turn, encounter.round), (0, i64::MAX));
+        encounter.turn = -5;
+        encounter.round = 3;
+        advance_turn(&mut encounter, -1);
+        assert_eq!((encounter.turn, encounter.round), (1, 2));
+        advance_turn(&mut encounter, 1);
+        assert_eq!((encounter.turn, encounter.round), (0, 3));
     }
 }

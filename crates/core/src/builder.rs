@@ -190,6 +190,10 @@ pub fn merged(overrides: &[Override]) -> Value {
             .collect();
         let mut hidden_here = Vec::new();
         for o in overrides.iter().filter(|o| o.kind == kind) {
+            // An entry that isn't an object (a damaged edit) can't be one: it's passed over.
+            if o.data.as_ref().is_some_and(|d| !d.is_object()) {
+                continue;
+            }
             let at = entries.iter().position(|e| name_of(e) == o.key);
             match (&o.data, at) {
                 (None, Some(i)) => {

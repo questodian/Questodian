@@ -31,7 +31,7 @@ API still works.
 | Option | What it does |
 |---|---|
 | `--port <port>` | Listen on another port (default 8765) |
-| `--host 0.0.0.0` | Let other devices on your network connect, such as a TV showing handouts. There's no password: only do this on a network you trust |
+| `--host 0.0.0.0` | Let other devices on your network connect, such as a TV showing handouts. There's no password and anyone on the network can see and change everything, so only do this on a network you trust (your home, not public Wi-Fi): it's for playing around a table, not online. Other devices reach it by this computer's IP address (or its `.local` name) |
 | `--no-browser` | Don't open a browser window |
 | `--web-dir <folder>` | Serve the built UI from this folder (default `frontend/dist`) |
 

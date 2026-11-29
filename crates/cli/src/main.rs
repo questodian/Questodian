@@ -129,9 +129,19 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
         }
         let database_path = database.path.clone();
         let app = App::new(database, ui);
-        let address: SocketAddr = format!("{}:{}", args.host, args.port).parse()?;
-        let listener = tokio::net::TcpListener::bind(address).await?;
+        // `localhost`, `::` and the like as well as plain addresses ([::]:8765 needs brackets).
+        let host = args.host.trim_start_matches('[').trim_end_matches(']');
+        let listener = tokio::net::TcpListener::bind((host, args.port)).await?;
+        let address = listener.local_addr()?;
         println!("Questodian {} running at {url}", env!("CARGO_PKG_VERSION"));
+        if !address.ip().is_loopback() {
+            println!(
+                "Open to your network: any device on it can see and change everything, with no password. Only do \
+                 this on a network you trust (your home, not public Wi-Fi). Other devices use this computer's \
+                 address, not a name: http://<its IP address>:{}/",
+                address.port()
+            );
+        }
         println!("Database: {}", database_path.display());
         println!("Press Ctrl+C to stop.");
         if !args.no_browser && open_browser(&url).is_err() {

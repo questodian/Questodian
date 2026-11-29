@@ -205,7 +205,7 @@ const EXHAUSTION_2014: [&str; 6] = [
 // --------------------------------------------------------------------------- small calculations
 
 pub fn ability_modifier(score: i64) -> i64 {
-    (score - 10).div_euclid(2)
+    score.saturating_sub(10).div_euclid(2)
 }
 
 pub fn proficiency_bonus(level: i64) -> i64 {
@@ -430,7 +430,7 @@ pub fn derive(ch: &Character, edition: Edition) -> Derived {
         speed: exhausted_speed(ch.speed, ch.exhaustion, edition),
         exhaustion: exhaustion_effects(ch.exhaustion, edition).effects,
         // Every SRD race and species is Small or Medium, which carry the same (Str x 15).
-        carrying_capacity: score("str") * 15,
+        carrying_capacity: score("str").saturating_mul(15),
         next_level_xp: xp_for_next_level(level),
     }
 }
@@ -448,7 +448,7 @@ pub struct Budget {
 pub fn encounter_budget(party_size: i64, party_level: i64) -> Budget {
     let (low, moderate, high) = XP_BUDGET[(party_level.clamp(1, 20) - 1) as usize];
     let size = party_size.max(1);
-    Budget { low: low * size, moderate: moderate * size, high: high * size }
+    Budget { low: low.saturating_mul(size), moderate: moderate.saturating_mul(size), high: high.saturating_mul(size) }
 }
 
 /// "low", "moderate" or "high": the smallest budget the XP fits. Around those, the app's

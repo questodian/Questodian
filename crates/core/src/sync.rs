@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{Result, invalid};
 use crate::kinds::{Kind, LINKS};
-use crate::repo::{Repo, new_id, now};
+use crate::repo::{Repo, new_id, now, valid_id};
 use crate::transfer::{handout_file, store_image};
 
 /// What a change file says it is, and the newest format this app reads.
@@ -49,6 +49,10 @@ type Batch = HashMap<(String, String), (i64, Option<Value>)>;
 /// In `sync_outbox`, for a record waiting only to be sent again (to a new folder) as it is, under
 /// the stamp it has: not a change made here.
 const RESEND: i64 = 0;
+/// The latest stamp a change can have (milliseconds since 1970: some 30,000 years on, far past
+/// any clock however wrong, and far below where adding to it would overflow). One beyond it isn't
+/// from Questodian, and would win every conflict for ever.
+const MAX_STAMP: i64 = 1_000_000_000_000_000;
 
 // ------------------------------------------------------------------ state
 
@@ -204,16 +208,20 @@ fn local_image(repo: &Repo<'_>, handout: &Value) -> Option<String> {
 /// Where an image fetched from the folder waits to be used (by [`apply`], or a restore's import).
 /// Only names sync gives are accepted.
 pub fn fetched_image(files_dir: &Path, name: &str) -> Result<std::path::PathBuf> {
-    let valid = name.strip_prefix("image-").and_then(|rest| rest.split_once('.')).is_some_and(|(hash, extension)| {
+    if !is_image_name(name) {
+        return Err(invalid(format!("not a sync image name: {name}")));
+    }
+    Ok(files_dir.join("sync-fetched").join(name))
+}
+
+/// Whether a name is an image's name in the folder: `image-<sha256>.<extension>`.
+fn is_image_name(name: &str) -> bool {
+    name.strip_prefix("image-").and_then(|rest| rest.split_once('.')).is_some_and(|(hash, extension)| {
         hash.len() == 64
             && hash.bytes().all(|b| b.is_ascii_hexdigit())
             && !extension.is_empty()
             && extension.bytes().all(|b| b.is_ascii_alphanumeric())
-    });
-    if !valid {
-        return Err(invalid(format!("not a sync image name: {name}")));
-    }
-    Ok(files_dir.join("sync-fetched").join(name))
+    })
 }
 
 /// A change file's name: `changes-<device>-<seq>.json`.
@@ -252,7 +260,7 @@ fn applied_already(repo: &Repo<'_>, name: &str) -> Result<bool> {
 pub async fn images_needed(repo: &mut Repo<'_>, files: &[Value]) -> Result<Vec<String>> {
     let mut needed = Vec::new();
     for change in files.iter().flat_map(|f| f["changes"].as_array().into_iter().flatten()) {
-        let Some(image) = change.get("image").and_then(Value::as_str) else { continue };
+        let Some(image) = change.get("image").and_then(Value::as_str).filter(|i| is_image_name(i)) else { continue };
         if needed.iter().any(|n| n == image) {
             continue;
         }
@@ -329,16 +337,22 @@ pub async fn apply(repo: &mut Repo<'_>, files: &[Value], images: &HashMap<String
         let name = change_file(&device, seq);
         names.push(name.clone());
         for c in file["changes"].as_array().into_iter().flatten() {
+            // A change that can't be one of ours (an id that isn't a plain id, a stamp outside
+            // the times this could have been made) is passed over, as every device passes it.
+            let stamp = c["stamp"].as_i64().unwrap_or(0);
+            let id = c["id"].as_str().unwrap_or("");
+            let id_ok = if c["kind"] == RULES { !id.is_empty() } else { valid_id(id) };
+            if !id_ok || !(0..=MAX_STAMP).contains(&stamp) {
+                continue;
+            }
             let change = Change {
                 kind: c["kind"].as_str().unwrap_or("").to_string(),
                 id: c["id"].as_str().unwrap_or("").to_string(),
                 // Sent on by another device (to a new folder), it keeps the device that made it.
-                stamp: (
-                    c["stamp"].as_i64().unwrap_or(0),
-                    c["device"].as_str().map_or_else(|| device.clone(), str::to_string),
-                ),
+                stamp: (stamp, c["device"].as_str().map_or_else(|| device.clone(), str::to_string)),
                 doc: Some(c["doc"].clone()).filter(|d| !d.is_null()),
-                image: c.get("image").and_then(Value::as_str).map(str::to_string),
+                // An image name that isn't one (not from Questodian) goes; the record comes without it.
+                image: c.get("image").and_then(Value::as_str).filter(|i| is_image_name(i)).map(str::to_string),
                 keep_image: c["keep_image"] == true,
                 file: name.clone(),
             };
@@ -471,6 +485,8 @@ async fn write(
         let (rule_kind, key) = rule_key(&change.id)?;
         match &change.doc {
             Some(doc) => {
+                // Kept as it came, even one this version can't use (a newer version's): the rules
+                // are put together leaving out any entry that isn't one (builder::merged).
                 let data = Some(&doc["data"]).filter(|d| !d.is_null());
                 repo.save_rule_override(&rule_kind, &key, data, doc["updated"].as_str()).await?;
             }
