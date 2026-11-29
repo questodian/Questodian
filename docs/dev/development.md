@@ -154,6 +154,14 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on 
 "Backend tests", "Frontend typecheck" and "Build and smoke-test package"). Keep those job names:
 the branch rules refer to them.
 
+**Semgrep** (`.github/workflows/semgrep.yml`) scans the code on pull requests, pushes to `main` and
+weekly, with named rule sets from its registry (Rust, TypeScript, React, GitHub Actions, secrets
+and its defaults; no account, metrics off). Findings go to **Security → Code scanning**; it
+doesn't fail the build. Run the same scan locally with
+`uvx semgrep==1.185.0 scan --metrics=off --config p/default --config p/rust --config p/typescript --config p/react --config p/github-actions --config p/secrets`.
+Dependabot (`.github/dependabot.yml`) proposes dependency updates weekly; security problems are
+reported as described in [SECURITY.md](../../SECURITY.md).
+
 ## Conventions
 
 - The app is Questodian, and plain, specific wording is preferred in anything users read.

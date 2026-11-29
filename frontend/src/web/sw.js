@@ -50,11 +50,13 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-/** The app's own files from the cache; any page of the app is index.html (the router shows it). */
+/** The app's own files from the cache; any page of the app is index.html (the router shows it),
+ *  except a page of its own that's part of the build (privacy.html). */
 async function fromCache(request) {
   const cache = await caches.open(CACHE);
   if (request.mode === "navigate") {
-    return (await cache.match(SCOPE)) || (await cache.match(new URL("index.html", SCOPE).href)) || fetch(request);
+    const page = new URL(request.url).pathname.endsWith(".html") && !request.url.endsWith("/index.html") && (await cache.match(request, { ignoreSearch: true }));
+    return page || (await cache.match(SCOPE)) || (await cache.match(new URL("index.html", SCOPE).href)) || fetch(request);
   }
   return (await cache.match(request, { ignoreSearch: true })) || fetch(request);
 }

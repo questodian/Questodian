@@ -233,7 +233,8 @@ function find<T extends { name: string }>(list: T[], name: string, loose = false
 }
 /** "Arcane Focus (orb)" → "Arcane Focus": the item a variant is of. */
 const baseName = (name: string) => (name.includes(" (") ? name.slice(0, name.indexOf(" (")) : name);
-const hasProperty = (w: WeaponRules, prop: string) => new RegExp(`\\b${prop}\\b`, "i").test(w.properties);
+/** Whether a weapon has a property ("Light", "Finesse"…: one word), as a whole word. */
+const hasProperty = (w: WeaponRules, prop: string) => w.properties.toLowerCase().split(/[^a-z]+/).includes(prop.toLowerCase());
 
 export interface Parts {
   cls?: ClassRules;
