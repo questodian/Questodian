@@ -45,8 +45,6 @@ if (import.meta.env.MODE === "web") {
     });
 } else {
   render();
-  // The desktop app syncs too, if it's been connected (Data page).
-  void import("./lib/desktop").then(({ isDesktop }) => {
-    if (isDesktop()) void import("./sync/runner").then(({ startSync }) => startSync());
-  });
+  // The desktop app and `questodian serve` sync too, if they've been connected (Data page).
+  void import("./sync/runner").then(({ startSync }) => startSync());
 }

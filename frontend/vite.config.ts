@@ -27,7 +27,11 @@ export default defineConfig(({ mode }) => {
     server: {
       // Keep the browser's Host header (the string shorthand would rewrite it), so the
       // API's same-origin check for writes sees matching Origin and Host.
-      proxy: { "/api": { target: "http://127.0.0.1:8765", changeOrigin: false } },
+      // `/desktop` too: signing in to Google for sync (crates/cli/src/google.rs).
+      proxy: {
+        "/api": { target: "http://127.0.0.1:8765", changeOrigin: false },
+        "/desktop": { target: "http://127.0.0.1:8765", changeOrigin: false },
+      },
     },
     build: {
       outDir: web ? "dist-web" : "dist",

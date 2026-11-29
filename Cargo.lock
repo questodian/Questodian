@@ -3448,16 +3448,13 @@ name = "questodian-app"
 version = "0.2.1"
 dependencies = [
  "axum",
- "base64 0.23.1",
  "chrono",
- "keyring",
  "questodian-core",
- "rand",
+ "questodian-google",
  "reqwest",
  "rust-embed",
  "serde",
  "serde_json",
- "sha2 0.11.2",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
@@ -3474,7 +3471,9 @@ dependencies = [
  "axum",
  "clap",
  "questodian-core",
+ "questodian-google",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -3498,6 +3497,21 @@ dependencies = [
  "tokio",
  "tower",
  "uuid",
+]
+
+[[package]]
+name = "questodian-google"
+version = "0.2.1"
+dependencies = [
+ "base64 0.23.1",
+ "keyring",
+ "rand",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

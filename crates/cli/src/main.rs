@@ -7,6 +7,8 @@
 //! questodian srd fireball         look something up in the SRD
 //! ```
 
+mod google;
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -113,7 +115,11 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
     let web_dir = args.web_dir.unwrap_or_else(|| PathBuf::from("frontend/dist"));
     let ui = if web_dir.join("index.html").is_file() { Ui::Folder(web_dir) } else { Ui::Missing };
 
-    let shown_host = if matches!(args.host.as_str(), "127.0.0.1" | "0.0.0.0" | "") { "localhost" } else { &args.host };
+    // Shown as localhost where that reaches it (and signing in to Google for sync answers only
+    // there: google.rs).
+    let local =
+        matches!(args.host.as_str(), "127.0.0.1" | "0.0.0.0" | "" | "::" | "[::]" | "::1" | "[::1]" | "localhost");
+    let shown_host = if local { "localhost" } else { &args.host };
     let url = format!("http://{shown_host}:{}/", args.port);
     let runtime = tokio::runtime::Runtime::new().expect("start the async runtime");
     let result: anyhow::Result<()> = runtime.block_on(async {
@@ -128,10 +134,13 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
         println!("Questodian {} running at {url}", env!("CARGO_PKG_VERSION"));
         println!("Database: {}", database_path.display());
         println!("Press Ctrl+C to stop.");
-        if !args.no_browser {
-            open_browser(&url);
+        if !args.no_browser && open_browser(&url).is_err() {
+            println!("Open {url} in your browser.");
         }
-        axum::serve(listener, server::router(app))
+        // The API and UI, and signing in to Google for sync (google.rs), which needs to know who's asking.
+        let router =
+            server::router(app).merge(google::routes(questodian_google::Google::new(questodian_google::config_dir())));
+        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
             .with_graceful_shutdown(async {
                 let _ = tokio::signal::ctrl_c().await;
             })
@@ -255,7 +264,8 @@ async fn import(database: db::Database, files: Vec<PathBuf>, mode: String) -> an
     Ok(status)
 }
 
-fn open_browser(url: &str) {
+/// Open a page in the system's browser.
+fn open_browser(url: &str) -> std::io::Result<()> {
     let opener = if cfg!(windows) {
         std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn()
     } else if cfg!(target_os = "macos") {
@@ -263,9 +273,7 @@ fn open_browser(url: &str) {
     } else {
         std::process::Command::new("xdg-open").arg(url).spawn()
     };
-    if opener.is_err() {
-        println!("Open {url} in your browser.");
-    }
+    opener.map(|_| ())
 }
 
 fn roll(expressions: &[String], times: u32, verbose: bool) -> ExitCode {

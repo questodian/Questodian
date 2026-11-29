@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/cli", "crates/web", "src-tauri"]
+members = ["crates/core", "crates/cli", "crates/google", "crates/web", "src-tauri"]
 
 [workspace.package]
 version = "0.2.1"
@@ -10,6 +10,7 @@ rust-version = "1.94"
 
 [workspace.dependencies]
 questodian-core = { path = "crates/core" }
+questodian-google = { path = "crates/google" }
 anyhow = "1.0.104"
 # Features each crate needs: the core runs in a browser too, where axum has no server.
 axum = { version = "0.8.9", default-features = false, features = ["json"] }

@@ -9,9 +9,8 @@ import { useSyncExternalStore } from "react";
 import { backUp, backUpIfDue, backupsIn, noteChanged, restore, type CloudBackup } from "./backups";
 import { DriveError, googleDrive } from "./drive";
 import type { Folder } from "./folder";
-import { isDesktop } from "../lib/desktop";
 import {
-  currentGoogleToken, desktopGoogle, desktopSignIn, desktopSignOut, desktopToken, forgetGoogleToken, signInToGoogle, signOutOfGoogle,
+  currentGoogleToken, localGoogle, signsInHere, localSignIn, localSignOut, localToken, forgetGoogleToken, signInToGoogle, signOutOfGoogle,
 } from "./google";
 import { sha256Hex } from "./sha256";
 
@@ -127,13 +126,13 @@ interface Outgoing {
 function folder(): Folder | null {
   if (settings()?.provider !== "google") return null;
   // The desktop app keeps its own lasting sign-in (src-tauri/src/google.rs).
-  if (isDesktop()) return googleDrive((fresh) => desktopToken(fresh));
+  if (signsInHere()) return googleDrive((fresh) => localToken(fresh));
   if (!currentGoogleToken()) return null;
   return googleDrive(() => currentGoogleToken() || "");
 }
 
 /** Whether sync could go on now without a tap to sign in again. */
-const signedIn = () => isDesktop() || !!currentGoogleToken();
+const signedIn = () => signsInHere() || !!currentGoogleToken();
 
 
 /** Fetch and apply other devices' change files, in batches. Returns what came in. */
@@ -237,7 +236,7 @@ export function syncNow(): Promise<void> {
   running = (navigator.locks ? navigator.locks.request("questodian-sync", () => syncOnce(cloud)) : syncOnce(cloud))
     .catch((e: Error) => {
       const refused = e instanceof DriveError && e.status === 401; // Google refused the sign-in
-      if (refused && !isDesktop()) forgetGoogleToken();
+      if (refused && !signsInHere()) forgetGoogleToken();
       if (!settings()) update({ phase: "off", error: undefined }); // disconnected meanwhile
       else update({ phase: refused || !signedIn() ? "paused" : "error", error: e.message });
     })
@@ -335,10 +334,27 @@ export async function forgetKept(kept: Kept) {
   await afterKeptChanged();
 }
 
-/** Connect Google Drive: call straight from a tap. */
+/** A sign-in this page started, in case it finishes after the page is reloaded (kept for the
+ *  page's tab only; see `adoptLocalSignIn`). */
+const CONNECTING_KEY = "questodian-sync-connecting";
+const connecting = (on: boolean) => {
+  try {
+    if (on) sessionStorage.setItem(CONNECTING_KEY, "1");
+    else sessionStorage.removeItem(CONNECTING_KEY);
+  } catch {
+    // no storage: a reload while signing in means tapping Connect again
+  }
+};
+
+/** Connect Google Drive: call straight from a tap. On this computer (`signsInHere`), the app
+ *  may be signed in already (the desktop app and `questodian serve` share it): then that's used. */
 export async function connectGoogleDrive() {
-  if (isDesktop()) await desktopSignIn();
-  else await signInToGoogle(true);
+  if (signsInHere()) {
+    if (!(await localGoogle()).connected) {
+      connecting(true);
+      await localSignIn().finally(() => connecting(false));
+    }
+  } else await signInToGoogle(true);
   saveSettings({ provider: "google" });
   update({ phase: "idle", error: undefined });
   await syncNow();
@@ -346,7 +362,7 @@ export async function connectGoogleDrive() {
 
 /** After "paused": sign in again (from a tap) and carry on. */
 export async function resumeSync() {
-  if (isDesktop()) await desktopSignIn();
+  if (signsInHere()) await localSignIn();
   else await signInToGoogle(false);
   await syncNow();
 }
@@ -355,17 +371,25 @@ export async function resumeSync() {
 export async function disconnect() {
   saveSettings(null);
   update({ phase: "off", error: undefined, skipped: undefined });
-  if (isDesktop()) await desktopSignOut().catch(() => {});
+  if (signsInHere()) await localSignOut().catch(() => {});
   else await signOutOfGoogle();
 }
 
-/** The desktop app: match the page to the app's sign-in (one finished after the page was reloaded,
- *  or one Google withdrew). */
-export async function adoptDesktopSignIn() {
-  if (!isDesktop()) return;
-  const google = await desktopGoogle().catch(() => null);
+/** On this computer: match the page to the app's sign-in: one this page started that finished
+ *  after it was reloaded, or one Google withdrew. Not a sign-in made elsewhere (another browser,
+ *  or the other of the desktop app and `questodian serve`): that page connects with a tap. */
+export async function adoptLocalSignIn() {
+  if (!signsInHere()) return;
+  const google = await localGoogle().catch(() => null);
   if (!google) return;
-  if (google.connected && !settings()) {
+  let ours = false;
+  try {
+    ours = sessionStorage.getItem(CONNECTING_KEY) === "1";
+  } catch {
+    // no storage
+  }
+  if (google.connected && !settings() && ours && !google.signing_in) {
+    connecting(false);
     saveSettings({ provider: "google" });
     update({ phase: "idle" });
   } else if (!google.connected && settings() && status.phase !== "paused") {
@@ -408,7 +432,7 @@ export function startSync() {
     else soon(1000);
   });
   setInterval(() => void syncNow(), EVERY_MS);
-  void adoptDesktopSignIn();
+  void adoptLocalSignIn();
   if (settings()) counts();
   soon(2000);
 }

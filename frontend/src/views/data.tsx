@@ -7,10 +7,10 @@ import { useDialogs, useToast } from "../context/ui";
 import { useLoad } from "../lib/hooks";
 import { pickFiles, slug, today } from "../lib/util";
 import { daysSince, saveFile, useLastBackup } from "../web/backup";
-import { isDesktop } from "../lib/desktop";
-import { desktopCancelSignIn, desktopGoogle, loadGoogle } from "../sync/google";
+import { DriveError } from "../sync/drive";
+import { localCancelSignIn, localGoogle, loadGoogle, signsInHere } from "../sync/google";
 import {
-  adoptDesktopSignIn, backUpNow, connectGoogleDrive, disconnect, forgetKept, keptVersions, refreshBackups, restoreBackup, restoreKept, resumeSync, syncNow, useSyncStatus,
+  adoptLocalSignIn, backUpNow, connectGoogleDrive, disconnect, forgetKept, keptVersions, refreshBackups, restoreBackup, restoreKept, resumeSync, syncNow, useSyncStatus,
   type Kept,
 } from "../sync/runner";
 import { checkThisBrowser, reportText, type Check } from "../web/selftest";
@@ -178,11 +178,8 @@ export function DataPage() {
           )}
         </section>
         ) },
-        ...(import.meta.env.MODE === "web"
-          ? [{ id: "sync", title: "Sync", node: <SyncPanel /> }, { id: "browser", title: "This browser", node: <BrowserCheck /> }]
-          : isDesktop()
-            ? [{ id: "sync", title: "Sync", node: <SyncPanel /> }]
-            : []),
+        { id: "sync", title: "Sync", node: <SyncPanel /> },
+        ...(import.meta.env.MODE === "web" ? [{ id: "browser", title: "This browser", node: <BrowserCheck /> }] : []),
         { id: "about", title: "About the rules content", width: "full", node: (
         <section className="panel">
           <h2>About the rules content</h2>
@@ -208,15 +205,18 @@ function SyncPanel() {
   const status = useSyncStatus();
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
-  /** The desktop app: whether this build can sign in to Google (it's built with the client's secret). */
-  const [canSignIn, setCanSignIn] = useState(!isDesktop());
-  const desktop = isDesktop();
+  /** The app on this computer signs in (the desktop app, `questodian serve`), not the page. */
+  const desktop = signsInHere();
+  /** Whether this copy can sign in: it was built with the client's secret ("yes" or "unbuilt"), or
+   *  it's a players' device on `questodian serve`, which can't ("elsewhere"). */
+  const [canSignIn, setCanSignIn] = useState<"yes" | "unbuilt" | "elsewhere">("yes");
   useEffect(() => {
     // Google's script loads before the tap that signs in, so its window opens straight away.
     if (!desktop && navigator.onLine) loadGoogle().catch(() => {});
     if (desktop) {
-      desktopGoogle().then((g) => setCanSignIn(g.available), () => setCanSignIn(false));
-      void adoptDesktopSignIn();
+      localGoogle().then((g) => setCanSignIn(g.available ? "yes" : "unbuilt"),
+        (e: unknown) => setCanSignIn(e instanceof DriveError && e.status === 403 ? "elsewhere" : "unbuilt"));
+      void adoptLocalSignIn();
     }
     void refreshBackups();
     const timer = setInterval(() => tick((n) => n + 1), 30000); // keep "… minutes ago" current
@@ -245,18 +245,22 @@ function SyncPanel() {
             Keep this device and your others up to date through your own Google Drive. Questodian uses a hidden folder there that only it
             can see, and can't see anything else in your Drive. Without internet, everything works as before and changes wait.
           </p>
-          {canSignIn ? (
+          {canSignIn === "yes" ? (
             <>
               <button type="button" className="btn primary" disabled={busy || !navigator.onLine} onClick={() => act(connectGoogleDrive)}>
                 {busy && desktop ? "Finish signing in in your browser…" : "Connect Google Drive"}
               </button>
               {desktop && busy && (
-                <button type="button" className="btn ghost" onClick={() => void desktopCancelSignIn()}>Cancel</button>
+                <button type="button" className="btn ghost" onClick={() => void localCancelSignIn()}>Cancel</button>
               )}
               {desktop && <p className="muted small">Your browser opens to sign in to Google; come back here once it says you're connected.</p>}
             </>
           ) : (
-            <p className="muted small">This copy of Questodian was built without Google sign-in, so it can't sync.</p>
+            <p className="muted small">
+              {canSignIn === "elsewhere"
+                ? "Sync is set up on the computer Questodian runs on; this device sees the changes it brings in."
+                : "This copy of Questodian was built without Google sign-in, so it can't sync."}
+            </p>
           )}
         </>
       ) : (
@@ -282,12 +286,16 @@ function SyncPanel() {
                 <button type="button" className="btn primary" disabled={busy} onClick={() => act(resumeSync)}>
                   {busy && desktop ? "Finish signing in in your browser…" : "Carry on syncing"}
                 </button>
-                {desktop && busy && <button type="button" className="btn ghost" onClick={() => void desktopCancelSignIn()}>Cancel</button>}
+                {desktop && busy && <button type="button" className="btn ghost" onClick={() => void localCancelSignIn()}>Cancel</button>}
               </>
             ) : (
               <button type="button" className="btn" disabled={busy || status.phase === "syncing"} onClick={() => act(syncNow)}>Sync now</button>
             )}
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => act(disconnect)}>Disconnect</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={async () => {
+              // The desktop app and `questodian serve` share the sign-in, so this signs out both.
+              const sure = !desktop || await confirm("Disconnect from Google Drive? Questodian signs out of Google on this computer, so the desktop app and questodian serve both stop syncing. What's here stays.", { label: "Disconnect" });
+              if (sure) await act(disconnect);
+            }}>Disconnect</button>
           </div>
           {!!status.replaced && <KeptVersions count={status.replaced} />}
           <h3 className="sync-section">Backups in Google Drive</h3>
