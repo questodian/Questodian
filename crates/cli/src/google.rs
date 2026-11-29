@@ -76,7 +76,7 @@ fn from_this_computer(peer: SocketAddr, headers: &HeaderMap) -> bool {
     };
     let local_name = matches!(name, "localhost" | "127.0.0.1" | "[::1]");
     let own_page = text(header::ORIGIN).is_none_or(|origin| origin == format!("http://{host}"));
-    // An IPv4 browser reaching a server listening on IPv6 (`--host ::`) shows as ::ffff:127.0.0.1.
+    // An IPv4-mapped loopback address (::ffff:127.0.0.1) counts as this computer too.
     peer.ip().to_canonical().is_loopback() && local_name && own_page
 }
 
