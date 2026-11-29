@@ -217,6 +217,19 @@ function Tile({ item, collapsed, arranging, empty, bottom, height, dragging, dro
 }) {
   const tile = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const least = useRef(0);
+  // At the start of a height drag: its content's own height (measured by letting it be its
+  // natural size for a moment). Dragged to that or less, it fits its content again.
+  const startHeight = () => {
+    const me = tile.current!;
+    const { flex, minHeight } = me.style;
+    me.style.flex = "none";
+    me.style.minHeight = "0";
+    least.current = me.offsetHeight;
+    me.style.flex = flex;
+    me.style.minHeight = minHeight;
+    return me.offsetHeight;
+  };
   const onEmptyRef = useRef(onEmpty);
   onEmptyRef.current = onEmpty;
 
@@ -249,7 +262,7 @@ function Tile({ item, collapsed, arranging, empty, bottom, height, dragging, dro
           title={collapsed ? "Expand" : "Collapse"} onClick={onCollapse}>{collapsed ? "▸" : "▾"}</button>
       </div>
       {arranging && !collapsed && (
-        <Splitter className="height-divider grip" axis="y" start={() => tile.current?.offsetHeight ?? 0} onChange={onHeight} onReset={() => onHeight(null)}
+        <Splitter className="height-divider grip" axis="y" start={startHeight} onChange={(px) => onHeight(px > least.current ? px : null)} onReset={() => onHeight(null)}
           title="Drag to set the height (never less than its content); double-click to fit the content" label={`${item.title} height`} />
       )}
     </div>
