@@ -26,9 +26,11 @@ jobs:
       contents: read
       security-events: write
     container:
-      image: semgrep/semgrep:1.185.0
+      image: semgrep/semgrep:1.185.0@sha256:67518c174185a2043fdbed16c70631b79209499b3671178e7194379b48295a0d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - run: >
           semgrep scan --metrics=off
           --config p/default --config p/rust --config p/typescript --config p/react
