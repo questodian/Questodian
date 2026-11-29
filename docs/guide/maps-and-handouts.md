@@ -25,20 +25,20 @@ The toolbar along the top:
 
 | Tool | What it does |
 |---|---|
-| ✋ Move | Drag tokens, markers and text; drag empty space to pan; double-click a token, marker or text to edit it |
-| 🖌 Paint | Paint cells with the chosen legend colour, or **Clear** to blank them. Hold the button and drag to paint a line |
-| 🪣 Fill | **Same-colour area** fills the connected cells painted like the one you click. **Up to the walls** fills everything the walls and doors enclose, whatever its colour (the whole grid if there are none) |
-| 🧽 Erase | Remove colours, walls, text, markers or tokens |
-| ▬ Walls | Click or drag along the lines between cells for a **Wall**, **Door** or **Secret door**; click one again to remove it. Square grids only |
+| Move (hand) | Drag tokens, markers and text; drag empty space to pan; double-click a token, marker or text to edit it |
+| Paint (brush) | Paint cells with the chosen legend colour, or **Clear** to blank them. Hold the button and drag to paint a line |
+| Fill (bucket) | **Same-colour area** fills the connected cells painted like the one you click. **Up to the walls** fills everything the walls and doors enclose, whatever its colour (the whole grid if there are none) |
+| Erase (eraser) | Remove colours, walls, text, markers or tokens |
+| Walls (bricks) | Click or drag along the lines between cells for a **Wall**, **Door** or **Secret door**; click one again to remove it. Square grids only |
 | T Text | Click to place a label |
-| 📍 Markers | Click to drop the chosen symbol |
-| ● Tokens | Click to place a token for a party member, or for anyone else (you name it) |
-| ☁ Fog | Turn on **Fog on the players' screen**, then **Reveal** or **Hide** cells; **Hide all** and **Reveal all** do the whole map |
+| Markers (pin) | Click to drop the chosen symbol |
+| Tokens (dot) | Click to place a token for a party member, or for anyone else (you name it) |
+| Fog (cloud) | Turn on **Fog on the players' screen**, then **Reveal** or **Hide** cells; **Hide all** and **Reveal all** do the whole map |
 
 Text and markers can be **DM only**: players never see them.
 
 Also on the toolbar:
-- **↶ ↷:** undo and redo (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; ⌘ on a Mac).
+- **Undo and redo** (the curved arrows): Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y (⌘ on a Mac).
 - **Fit:** fits the whole map in view.
 - **Grid…:** the map's settings:
   - square or hex grid, columns and rows (up to 120 each) and cell size;
@@ -46,13 +46,13 @@ Also on the toolbar:
   - the legend: name each colour; **+ Colour** adds one, and removing a colour blanks its cells;
   - whether the legend shows on the map;
   - whether players can move their tokens.
-- **⬇ Export…:** see below.
+- **Export…:** see below.
 
 Wherever you are, the mouse wheel zooms and the middle or right mouse button pans.
 
 ## Showing it to players
 
-**📽 Show to players** opens the players' view:
+**Show to players** opens the players' view:
 
 - A second window opens (a pop-up window in a browser). Drag it onto the projector or TV; its
   **Full screen** button (top right, faint until you point at it) fills the screen.
@@ -70,7 +70,7 @@ the map).
 
 ## Exporting a map
 
-**⬇ Export…** saves the map as:
+**Export…** saves the map as:
 
 - **PNG: what the players see:** with fog, no DM-only notes;
 - **PNG: the DM's view;**

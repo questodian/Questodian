@@ -8,6 +8,7 @@ import { useDragReorder, usePref } from "../lib/hooks";
 import { current, EMPTY, evenOut, moveTo, nextTo, ownRow, resize, type Layout, type Side, type Spot, type Width } from "../lib/layout";
 import { Corner, Splitter } from "./splitter";
 import { Menu } from "./ui";
+import { Icon } from "./icons";
 
 export type { Width };
 
@@ -96,7 +97,7 @@ export function Board({ id, items }: { id: string; items: BoardItem[] }) {
         <div className="board-bar row gap-sm wrap">
           <span className="muted small">Hidden:</span>
           {layout.hidden.map((x) => (
-            <button type="button" key={x} className="chip-btn" title="Show it again" onClick={() => toggle("hidden", x)}>{byId.get(x)?.title} ↺</button>
+            <button type="button" key={x} className="chip-btn" title="Show it again" onClick={() => toggle("hidden", x)}>{byId.get(x)?.title} <Icon name="restore" /></button>
           ))}
         </div>
       )}
@@ -135,7 +136,7 @@ export function Board({ id, items }: { id: string; items: BoardItem[] }) {
         ])}
         {strip("")}
       </div>
-      {on && <p className="muted small board-help">Drag ⠿ onto the side of a panel to put it beside it, onto its top or bottom half to stack it there, or onto a strip between rows for a row of its own. Drag a panel's right edge, bottom edge or corner to size it, like a window: never smaller than its content.</p>}
+      {on && <p className="muted small board-help">Drag a panel by its handle onto the side of a panel to put it beside it, onto its top or bottom half to stack it there, or onto a strip between rows for a row of its own. Drag a panel's right edge, bottom edge or corner to size it, like a window: never smaller than its content.</p>}
     </div>
   );
 }
@@ -250,7 +251,7 @@ function Tile({ item, collapsed, arranging, empty, bottom, height, dragging, dro
       <div className="tile-tools">
         {arranging && (
           <>
-            <span className="drag-handle" title="Drag beside another panel, onto it to stack, or between rows" aria-label={`Move ${item.title}`} onPointerDown={onGrab}>⠿</span>
+            <span className="drag-handle" title="Drag beside another panel, onto it to stack, or between rows" aria-label={`Move ${item.title}`} onPointerDown={onGrab}><Icon name="grip" /></span>
             <Menu label={`More for ${item.title}`} className="icon-btn">
               <button type="button" onClick={onHide}>Hide</button>
               <button type="button" onClick={onEven}>Same width as the others in its row</button>
@@ -259,7 +260,7 @@ function Tile({ item, collapsed, arranging, empty, bottom, height, dragging, dro
           </>
         )}
         <button type="button" className="icon-btn collapse-btn" aria-expanded={!collapsed} aria-label={`${collapsed ? "Expand" : "Collapse"} ${item.title}`}
-          title={collapsed ? "Expand" : "Collapse"} onClick={onCollapse}>{collapsed ? "▸" : "▾"}</button>
+          title={collapsed ? "Expand" : "Collapse"} onClick={onCollapse}><Icon name={collapsed ? "chevron-right" : "chevron-down"} /></button>
       </div>
       {arranging && !collapsed && (
         <Splitter className="height-divider grip" axis="y" start={startHeight} onChange={(px) => onHeight(px > least.current ? px : null)} onReset={() => onHeight(null)}

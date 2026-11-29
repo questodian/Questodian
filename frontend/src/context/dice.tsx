@@ -9,6 +9,7 @@ import { fmtDate } from "../lib/util";
 import type { RollEntry, RollResult } from "../types";
 import { useApp } from "./app";
 import { useToast } from "./ui";
+import { Icon } from "../components/icons";
 
 export interface Macro {
   label: string;
@@ -130,8 +131,8 @@ export function HistoryItem({ r }: { r: RollEntry }) {
         <strong className="roll-total-sm">{r.total}</strong>
         <span className="muted">{r.label ? `${r.label} · ${r.expression}` : r.expression}</span>
         <span className="roll-actions">
-          <button type="button" className="link" title="Roll again" onClick={() => roll(r.expression, r.label)}>↻</button>
-          <button type="button" className="link" title="Add to session log" onClick={() => logRoll(r)}>✎</button>
+          <button type="button" className="link" title="Roll again" aria-label="Roll again" onClick={() => roll(r.expression, r.label)}><Icon name="again" /></button>
+          <button type="button" className="link" title="Add to session log" aria-label="Add to session log" onClick={() => logRoll(r)}><Icon name="pencil" /></button>
         </span>
       </div>
       <div className="roll-detail"><Breakdown result={r} /></div>
@@ -209,7 +210,7 @@ function Tray({ open, setOpen }: { open: boolean; setOpen: (fn: (o: boolean) => 
             ) : <span className="muted small">Click any dice in the text, or roll here.</span>}
           </div>
           <div className="row gap history-head">
-            <button type="button" className="link small muted" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? "▾" : "▸"} History</button>
+            <button type="button" className="link small muted" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}><Icon name={showHistory ? "chevron-down" : "chevron-right"} /> History</button>
             <span className="grow" />
             {history.length > 0 && <button type="button" className="link small muted" onClick={clearHistory}>clear</button>}
           </div>
@@ -217,7 +218,7 @@ function Tray({ open, setOpen }: { open: boolean; setOpen: (fn: (o: boolean) => 
         </section>
       )}
       <button type="button" className="tray-fab" aria-label="Dice roller" aria-expanded={open} title="Dice roller (press R)" onClick={() => setOpen((o) => !o)}>
-        <span aria-hidden="true">🎲</span>
+        <Icon name="d20" />
       </button>
     </div>
   );

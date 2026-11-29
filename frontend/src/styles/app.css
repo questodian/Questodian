@@ -16,6 +16,8 @@
   --bad: #e5574e;
   --focus: #f0892a;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+  --blue: #3aa7d9;
+  --brown: #c08a5a;
   --radius: 8px;
   /* The space between panels, everywhere. */
   --gap: 16px;
@@ -39,6 +41,8 @@
   --ok: #2c7a47;
   --warn: #a8701a;
   --bad: #b3261e;
+  --blue: #23709a;
+  --brown: #8a5a30;
   --focus: #b9550f;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.05);
   color-scheme: light;
@@ -448,6 +452,22 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 .modes .nav-dot { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .settings-btn .dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .page-search { margin-bottom: 16px; }
+
+/* An icon (components/icons.tsx), the size of the text around it. */
+.icon { width: 1.15em; height: 1.15em; vertical-align: -0.22em; flex-shrink: 0; }
+.prof-legend { display: inline-flex; gap: 10px; }
+.tint-accent { color: var(--accent); }
+.tint-red { color: var(--bad); }
+.tint-green { color: var(--ok); }
+.tint-gold { color: var(--warn); }
+.tint-blue { color: var(--blue); }
+.tint-brown { color: var(--brown); }
+.tint-grey { color: var(--muted); }
+/* On a coloured button, or where the colour means something (a check that passed or failed), an
+   icon takes the text's colour. */
+.btn.primary .icon, .tray-fab .icon, .check-result .icon, .import-report .icon, .tool-btn.on .icon { color: inherit; }
+/* Small remove buttons (on chips and tabs): a smaller X. */
+.chip-x .icon, .doc-tab-x .icon { width: 0.9em; height: 0.9em; vertical-align: -0.1em; }
 
 /* ---------------------------------------------------------------- ⋯ menus (components/ui.tsx Menu) */
 .menu { position: relative; }

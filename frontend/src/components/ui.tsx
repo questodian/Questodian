@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, 
 import { markdown } from "../lib/markdown";
 import { hpLevel, titleCase } from "../lib/util";
 import { useApp } from "../context/app";
+import { Icon } from "./icons";
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">;
 
@@ -111,7 +112,7 @@ export function Menu({ label, className = "btn small ghost", children }: { label
   }, []);
   return (
     <details ref={menu} className="menu">
-      <summary className={className} aria-label={label} title={label}>⋯</summary>
+      <summary className={className} aria-label={label} title={label}><Icon name="more" /></summary>
       <div className="menu-pop" onClick={(e) => (e.target as HTMLElement).closest("button") && menu.current && (menu.current.open = false)}>{children}</div>
     </details>
   );
@@ -162,7 +163,7 @@ export function Conditions({ value, onChange }: { value: string[]; onChange: (v:
       {value.map((k) => (
         <span className="chip" key={k}>
           {titleCase(k)}
-          <button type="button" className="chip-x" aria-label={`Remove ${k}`} onClick={() => onChange(value.filter((x) => x !== k))}>×</button>
+          <button type="button" className="chip-x" aria-label={`Remove ${k}`} onClick={() => onChange(value.filter((x) => x !== k))}><Icon name="close" /></button>
         </span>
       ))}
       <Select
@@ -204,7 +205,7 @@ export function ListSection<T>({ title, items, onChange, blank, head, row, extra
               <tr key={i}>
                 {row(it, (patch) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x))), i).map((cell, j) => <td key={j}>{cell}</td>)}
                 <td>
-                  <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => onChange(items.filter((_, j) => j !== i))}>✕</button>
+                  <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => onChange(items.filter((_, j) => j !== i))}><Icon name="close" /></button>
                 </td>
               </tr>
             ))}
