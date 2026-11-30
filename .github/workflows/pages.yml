@@ -38,7 +38,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci --prefix frontend
+      - run: npm ci --ignore-scripts --prefix frontend
       - run: make pwa QUESTODIAN_BASE=/Questodian/
       # The check builds the site again (to try an update), so this build is set aside first.
       - run: cp -r frontend/dist-web site

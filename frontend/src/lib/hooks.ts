@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readPref, writePref, zoomAround } from "./util";
 import { sideOf, type Side } from "./layout";
+import { leaving } from "../api";
 
 /** The latest value of each pref, in case localStorage is unavailable. */
 const prefs = new Map<string, unknown>();
@@ -69,12 +70,45 @@ export function useDebounced<A extends unknown[]>(fn: (...args: A) => void, ms: 
 
 export type SaveStatus = "" | "Saving…" | "Saved" | "Save failed";
 
+/** The top-level fields of `draft` that differ from `saved`, with its `id` (a save merges them
+ *  into the stored record: crates/core/src/repo.rs `update`). Everything, if nothing was saved. */
+export function changesFrom<T>(saved: T | null, draft: T): T {
+  if (!saved || typeof draft !== "object" || draft === null) return draft;
+  const before = saved as Record<string, unknown>;
+  const after = draft as Record<string, unknown>;
+  const changed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(after)) {
+    if (key === "updated" || key === "created") continue;
+    if (key === "id" || JSON.stringify(value) !== JSON.stringify(before[key])) changed[key] = value;
+  }
+  return changed as T;
+}
+
+/** Every open draft's save, to run when the page is hidden or closed (see below). */
+const openDrafts = new Set<() => Promise<void>>();
+/** How long to wait before trying a failed save again: longer each time, up to a minute. */
+const RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
+
+// Edits waiting out the pause before saving are saved at once when the page is hidden or closed
+// (switching app, closing the tab), with requests the browser finishes after the page has gone.
+if (typeof window !== "undefined") {
+  const saveAll = () => {
+    leaving.now = true;
+    void Promise.allSettled([...openDrafts].map((save) => save())).finally(() => {
+      leaving.now = false;
+    });
+  };
+  window.addEventListener("pagehide", saveAll);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && saveAll());
+}
+
 /**
  * An editable copy of a server record that saves itself.
  *
  * `edit(fn)` applies a mutation to a deep copy and schedules a debounced save;
- * `flush()` saves immediately (call it before server actions or navigation);
- * pending edits are also flushed on unmount.
+ * `flush()` saves now and waits for any save on its way (call it before server actions or
+ * navigation); pending edits are also saved on unmount and when the page is hidden or closed.
+ * Saves run one at a time; a save that fails stays pending and is tried again, later each time.
  */
 export function useDraft<T>(
   initial: T | null,
@@ -84,34 +118,66 @@ export function useDraft<T>(
   const [doc, setDocState] = useState<T | null>(initial);
   const [status, setStatus] = useState<SaveStatus>("");
   const docRef = useRef(doc);
+  /** The record as the server last had it (loaded or saved): a save sends only the fields that
+   *  differ from it, so a field changed meanwhile by something else (a rest from the DM screen,
+   *  another device's change by sync) isn't put back. Fields both changed: this edit wins. */
+  const savedRef = useRef<T | null>(initial);
+  /** Edits not saved yet (including ones whose save failed). */
   const pending = useRef(false);
   /** A save is on its way: a copy read before it would undo it. */
   const saving = useRef(false);
+  /** The save on its way, to wait for before the next. */
+  const inFlight = useRef<Promise<void> | null>(null);
+  const failures = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const saveRef = useRef(save);
   saveRef.current = save;
   const errRef = useRef(onError);
   errRef.current = onError;
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
+    // One at a time: wait for the save on its way, then save what's changed since.
+    while (inFlight.current) await inFlight.current;
     if (!pending.current || !docRef.current) return;
     pending.current = false;
     saving.current = true;
+    const sending = docRef.current as T;
+    const run = (async () => {
+      try {
+        await saveRef.current(changesFrom(savedRef.current, sending));
+        savedRef.current = sending;
+        failures.current = 0;
+        if (!pending.current) setStatus("Saved");
+      } catch (e) {
+        // Not saved: the edits stay pending (so a fresh copy can't replace them) and go again later.
+        pending.current = true;
+        setStatus("Save failed");
+        errRef.current?.(e as Error);
+        const wait = RETRY_MS[Math.min(failures.current, RETRY_MS.length - 1)];
+        failures.current += 1;
+        timer.current = setTimeout(() => void flush(), wait);
+      } finally {
+        saving.current = false;
+      }
+    })();
+    inFlight.current = run;
     try {
-      await saveRef.current(docRef.current);
-      setStatus("Saved");
-    } catch (e) {
-      setStatus("Save failed");
-      errRef.current?.(e as Error);
+      await run;
     } finally {
-      saving.current = false;
+      inFlight.current = null;
     }
   }, []);
+
+  useEffect(() => {
+    openDrafts.add(flush);
+    return () => void openDrafts.delete(flush);
+  }, [flush]);
 
   /** Replace the draft without saving (e.g. with a fresh copy from the server). */
   const setDoc = useCallback((next: T | null) => {
     docRef.current = next;
+    savedRef.current = next;
     setDocState(next);
   }, []);
 
@@ -137,7 +203,7 @@ export function useDraft<T>(
       pending.current = true;
       setStatus("Saving…");
       clearTimeout(timer.current);
-      timer.current = setTimeout(flush, delay);
+      timer.current = setTimeout(() => void flush(), delay);
     },
     [delay, flush],
   );

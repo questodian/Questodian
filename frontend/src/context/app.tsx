@@ -36,7 +36,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [sessionId, setSessionId] = usePref("session", "");
 
   const refreshCampaigns = useCallback(async () => {
-    const list = await api.list("campaigns").catch(() => [] as Campaign[]);
+    // A failed read (the server or storage busy for a moment) keeps the list and the chosen
+    // campaign as they are, rather than looking like there are none.
+    let list: Campaign[];
+    try {
+      list = await api.list("campaigns");
+    } catch {
+      return;
+    }
     setCampaigns(list);
     setCampaignId((current) => {
       if (current && list.some((c) => c.id === current)) return current;

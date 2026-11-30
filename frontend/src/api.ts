@@ -21,12 +21,18 @@ function errorMessage(data: unknown, res: Response): string {
   return `${res.status} ${res.statusText}`;
 }
 
+/** The page is being hidden or closed: requests then ask the browser to finish them even if the
+ *  page goes (`keepalive`, which allows up to 64 KB). Set by lib/hooks.ts while it saves. */
+export const leaving = { now: false };
+const KEEPALIVE_LIMIT = 60_000;
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const opts: RequestInit = { method, headers: {} };
   if (body !== undefined) {
     opts.headers = { "Content-Type": "application/json" };
     opts.body = JSON.stringify(body);
   }
+  if (leaving.now && (typeof opts.body !== "string" || opts.body.length < KEEPALIVE_LIMIT)) opts.keepalive = true;
   const res = await fetch(`${API}${path}`, opts);
   const text = await res.text();
   let data: unknown;
