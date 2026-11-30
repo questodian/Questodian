@@ -3,8 +3,15 @@
 [Documentation](../README.md) › The web version
 
 Questodian also runs entirely inside a web browser, with nothing to install and no server: open
-https://veloxity343.github.io/Questodian/. After the first visit it works offline. It's the same
+https://questodian.github.io/Questodian/. After the first visit it works offline. It's the same
 app as the desktop version, made for an iPad, but it runs in any recent browser.
+
+**It used to be at veloxity343.github.io/Questodian.** A browser's data belongs to the address it
+was made at, so campaigns made at the old address don't appear at the new one by themselves. The
+old copy still opens from the browser's cache (from its Home Screen icon on an iPad) and says
+where Questodian went. To bring your campaigns across, either turn on [sync](sync.md) there and
+then at the new address, or save a full backup there (Data page) and restore it at the new address.
+Then add the new address to the Home Screen and remove the old icon.
 
 ## Adding it to the Home Screen
 

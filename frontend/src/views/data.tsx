@@ -196,7 +196,7 @@ export function DataPage() {
           <p className="small">{meta?.srd?.attribution}</p>
           <p className="muted small">{meta?.srd?.source}</p>
           <p className="muted small">
-            Questodian {meta?.version} · <a href="https://veloxity343.github.io/Questodian/privacy.html" target="_blank" rel="noreferrer">Privacy</a>
+            Questodian {meta?.version} · <a href="https://questodian.github.io/Questodian/privacy.html" target="_blank" rel="noreferrer">Privacy</a>
           </p>
         </section>
         ) },

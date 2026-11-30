@@ -12,7 +12,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-pub const REPOSITORY: &str = "veloxity343/Questodian";
+pub const REPOSITORY: &str = "questodian/Questodian";
+/// Where the repository was before it moved to its own organisation (2026-11-30). Checked when
+/// the new address doesn't answer yet (a version released before the move goes on finding
+/// updates, and this one works from before the move too).
+pub const PREVIOUS_REPOSITORY: &str = "veloxity343/Questodian";
 /// How often to check while checking is on, and how soon to try again after a failed check.
 pub const INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 pub const RETRY: Duration = Duration::from_secs(3 * 60 * 60);
@@ -46,10 +50,12 @@ impl std::fmt::Display for Version {
 }
 
 /// The version a `/releases/latest` redirect points to. Only exactly a release page of this
-/// repository with a plain version tag counts; anything else is ignored.
+/// repository (at its address now, or before it moved) with a plain version tag counts; anything
+/// else is ignored.
 pub fn version_from_redirect(location: &str) -> Option<Version> {
-    let prefix = format!("https://github.com/{REPOSITORY}/releases/tag/v");
-    let tag = location.strip_prefix(&prefix)?;
+    let tag = [REPOSITORY, PREVIOUS_REPOSITORY]
+        .iter()
+        .find_map(|repository| location.strip_prefix(&format!("https://github.com/{repository}/releases/tag/v")))?;
     tag.chars().all(|c| c.is_ascii_digit() || c == '.').then(|| Version::parse(tag)).flatten()
 }
 
@@ -246,15 +252,24 @@ impl Updates {
     }
 }
 
-/// The version of the latest release: one HEAD request, whose redirect names it.
+/// The version of the latest release: asked of the repository's address, else of where it was
+/// before it moved (see [`PREVIOUS_REPOSITORY`]).
 async fn latest_release() -> Result<Version, String> {
+    match latest_release_of(REPOSITORY).await {
+        Ok(version) => Ok(version),
+        Err(_) => latest_release_of(PREVIOUS_REPOSITORY).await,
+    }
+}
+
+/// One HEAD request to a repository's latest release, whose redirect names it.
+async fn latest_release_of(repository: &str) -> Result<Version, String> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15))
         .user_agent(format!("Questodian/{}", Version::current()))
         .build()
         .map_err(|e| e.to_string())?;
-    let address = format!("https://github.com/{REPOSITORY}/releases/latest");
+    let address = format!("https://github.com/{repository}/releases/latest");
     let reply = client.head(&address).send().await.map_err(|e| e.to_string())?;
     let location = reply
         .headers()
@@ -287,13 +302,16 @@ mod tests {
             assert_eq!(Version::parse(bad), None, "{bad}");
         }
         assert!(Version(0, 10, 0) > Version(0, 9, 9));
-        assert_eq!(Version(0, 2, 0).release_page(), "https://github.com/veloxity343/Questodian/releases/tag/v0.2.0");
+        assert_eq!(Version(0, 2, 0).release_page(), "https://github.com/questodian/Questodian/releases/tag/v0.2.0");
     }
 
     #[test]
     fn only_this_repositorys_release_pages_count() {
-        let page = "https://github.com/veloxity343/Questodian/releases/tag/v0.2.0";
+        let page = "https://github.com/questodian/Questodian/releases/tag/v0.2.0";
         assert_eq!(version_from_redirect(page), Some(Version(0, 2, 0)));
+        // Where it was before it moved, too.
+        let before = "https://github.com/veloxity343/Questodian/releases/tag/v0.3.0";
+        assert_eq!(version_from_redirect(before), Some(Version(0, 3, 0)));
         for other in [
             "https://github.com/someone/Questodian/releases/tag/v9.0.0",
             "https://github.com/veloxity343/Questodian/releases/tag/v0.2.0-rc1",

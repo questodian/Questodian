@@ -11,7 +11,7 @@ with no account; if you want, it keeps your devices in step through your own Goo
 - **Desktop app:** Windows, macOS and Linux, built with [Tauri 2](https://v2.tauri.app/), and it
   updates itself; it can also run as a local web server for a browser on the same computer
 - **Web version:** the same app in the browser, for an iPad or any tablet, installable and
-  offline: [veloxity343.github.io/Questodian](https://veloxity343.github.io/Questodian/)
+  offline: [questodian.github.io/Questodian](https://questodian.github.io/Questodian/)
 - **Sync:** optional, through a hidden folder in your own Google Drive, with daily backups there
 - **Backend:** Rust: [axum](https://github.com/tokio-rs/axum) for the API, [rusqlite](https://github.com/rusqlite/rusqlite) on SQLite
 - **Frontend:** [React](https://react.dev/) + TypeScript, built with [Vite](https://vite.dev/)
@@ -19,7 +19,7 @@ with no account; if you want, it keeps your devices in step through your own Goo
 ## Install
 
 Download the installer for your computer from the
-[latest release](https://github.com/veloxity343/Questodian/releases/latest). You need one file:
+[latest release](https://github.com/questodian/Questodian/releases/latest). You need one file:
 
 | Your computer | Download |
 |---|---|
@@ -34,7 +34,7 @@ code-signed yet, so the first launch needs one extra step: see
 
 ### Or use it in a browser
 
-Open **https://veloxity343.github.io/Questodian/**: nothing to install. On an iPad, tap
+Open **https://questodian.github.io/Questodian/**: nothing to install. On an iPad, tap
 **Share → Add to Home Screen** to use it like an app, offline. Your data stays on that device
 (back it up from the Data page, or turn on sync). See [The web version](docs/guide/web-version.md).
 

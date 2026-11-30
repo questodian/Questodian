@@ -71,7 +71,7 @@ The core does no networking: the page holds the cloud's sign-in and moves the fi
 ## Signing in
 
 - **Web version** (`frontend/src/sync/google.ts`): Google Identity Services' token flow, with the
-  web client (origin `https://veloxity343.github.io`). An access token lasts an hour and there's
+  web client (origin `https://questodian.github.io`). An access token lasts an hour and there's
   no refresh token, so sync pauses until a tap (the popup then closes by itself).
 - **Desktop app and `questodian serve`** (`crates/google`, routes under `/desktop/google` that both
   answer the same way: `questodian_google::answer`): the system browser,
