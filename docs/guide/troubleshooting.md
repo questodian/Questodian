@@ -24,6 +24,22 @@ importing into first.
 `questodian serve` didn't find the built UI. Run `make run` from the source folder, or see
 [Command line](command-line.md#serve).
 
+## The web version says it "couldn't download all of its files"
+
+On its first visit the web version downloads all of its files, about 4 MB, so it can work
+offline; each file is tried three times. The message ends with the file that failed and why:
+
+- **"the site answered …"** or **"couldn't be downloaded"**: the connection, or something
+  blocking the site. Reload once the connection is back.
+- **"arrived changed"**: something between you and the site altered the file, such as a school or
+  work network filter, antivirus that inspects web traffic, or a browser extension. Try another
+  network, or turn the extension off for the site.
+- **"the browser wouldn't store …"**: no room. Free some disk space, or use a normal window
+  rather than a private one.
+
+If none of these fit, open an [issue](https://github.com/questodian/Questodian/issues) with the
+whole message and your browser.
+
 ## Two copies of Questodian at once
 
 Two copies can use the same data folder; they share it safely. If one needs to upgrade the
