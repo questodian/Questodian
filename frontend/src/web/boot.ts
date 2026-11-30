@@ -144,7 +144,13 @@ async function handOverIfOthersWait() {
 
 /** A request from the service worker: answer it if this window is the host. */
 async function onServiceWorkerMessage(event: MessageEvent) {
-  const data = event.data as { type: string; method?: string; url?: string; headers?: [string, string][]; body?: ArrayBuffer };
+  const data = event.data as {
+    type: string; method?: string; url?: string; headers?: [string, string][]; body?: ArrayBuffer; reason?: string;
+  };
+  if (data.type === "install-failed") {
+    installFailure = data.reason ?? "";
+    return;
+  }
   if (data.type === "who-hosts") {
     if (worker) tellServiceWorker({ type: "host" });
     return;
@@ -177,13 +183,21 @@ async function controlled(registration: ServiceWorkerRegistration) {
   await changed;
 }
 
-/** The first install downloads every file of the app; if that fails, say so instead of waiting. */
+/** Why the service worker's install failed, as it says (sw.js). */
+let installFailure = "";
+
+/** The first install downloads every file of the app; if that fails, say so (and why) instead of
+ *  waiting. */
 function installed(registration: ServiceWorkerRegistration): Promise<unknown> {
   const failed = new Promise((_, reject) => {
     const installing = registration.installing;
     installing?.addEventListener("statechange", () => {
       if (installing.state === "redundant" && !navigator.serviceWorker.controller) {
-        reject(new Error("it couldn't download all of its files. Check the connection and reload"));
+        // The worker's message saying why may come just after.
+        setTimeout(() => {
+          const why = installFailure ? ` (${installFailure})` : "";
+          reject(new Error(`it couldn't download all of its files${why}. Check the connection and reload`));
+        }, 500);
       }
     });
   });

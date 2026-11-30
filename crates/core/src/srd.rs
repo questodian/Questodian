@@ -239,6 +239,22 @@ mod tests {
         assert_eq!(meta(Edition::E2024)["edition_label"], "5.5e (2024)");
     }
 
+    /// Text joined a letter at a time ("P, i, s, t, o, l") by the build scripts: four or more
+    /// single letters in a row, between commas.
+    #[test]
+    fn no_text_is_spelled_out_letter_by_letter() {
+        for edition in [Edition::E2014, Edition::E2024] {
+            for entry in &srd(edition).entries {
+                let body = entry.body.as_deref().unwrap_or("");
+                let parts: Vec<&str> = body.split(", ").collect();
+                for (i, window) in parts.windows(4).enumerate() {
+                    let letters = window.iter().all(|p| p.chars().count() == 1 && p.chars().all(char::is_alphabetic));
+                    assert!(!letters, "{}: …{}…", entry.id, parts[i.saturating_sub(1)..i + 4].join(", "));
+                }
+            }
+        }
+    }
+
     #[test]
     fn exact_name_ranks_first() {
         let found = search(Edition::E2014, "Fireball", "", &[], 5, 0);

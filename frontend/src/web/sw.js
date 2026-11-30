@@ -23,28 +23,54 @@ const READ_WAIT = 30000;
 const ATTEMPTS = 3;
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(keepFiles());
+  // If it fails, the windows waiting for it say why (boot.ts), so whoever sees it can tell us.
+  event.waitUntil(keepFiles().catch(async (e) => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const w of windows) w.postMessage({ type: "install-failed", reason: e.message });
+    throw e;
+  }));
 });
+
+/** Tries per file: a dropped connection shouldn't fail the whole install. */
+const FILE_ATTEMPTS = 3;
 
 /** Keep every file of this build, each checked against its SHA-256 from the build first. Something
  *  else in its place (a Wi-Fi sign-in page answering every request, say) fails the install, so the
  *  version already here goes on working and this one is tried again later. */
 async function keepFiles() {
   const cache = await caches.open(CACHE);
-  await Promise.all(
-    PRECACHE.files.map(async (file) => {
-      // Fresh from the network: the HTTP cache may still hold the previous build's index.html.
-      const request = new Request(new URL(file, SCOPE), { cache: "reload" });
+  await Promise.all(PRECACHE.files.map((file) => keepFile(cache, file)));
+}
+
+async function keepFile(cache, file) {
+  const name = file || "index.html";
+  // Fresh from the network: the HTTP cache may still hold the previous build's index.html.
+  const request = new Request(new URL(file, SCOPE), { cache: "reload" });
+  let copy;
+  for (let attempt = 1; ; attempt++) {
+    let problem;
+    try {
       const response = await fetch(request);
-      const copy = response.clone();
+      copy = response.clone();
       const bytes = await response.arrayBuffer();
       const expected = PRECACHE.hashes?.[file];
-      if (!response.ok || (expected && (await sha256(bytes)) !== expected)) {
-        throw new Error(`${file || "index.html"} isn't the file this version was built with`);
+      if (!response.ok) problem = `${name}: the site answered ${response.status}`;
+      else if (expected && (await sha256(bytes)) !== expected) {
+        problem = `${name} arrived changed, perhaps by a network filter, antivirus or browser extension`;
       }
-      await cache.put(request, copy);
-    }),
-  );
+    } catch (e) {
+      problem = `${name} couldn't be downloaded (${e.message})`;
+    }
+    if (!problem) break;
+    if (attempt === FILE_ATTEMPTS) throw new Error(problem);
+    await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+  }
+  try {
+    await cache.put(request, copy);
+  } catch (e) {
+    // Most often: no room (low disk space, or a private window's small allowance).
+    throw new Error(`the browser wouldn't store ${name} (${e.name === "QuotaExceededError" ? "no room" : e.message})`);
+  }
 }
 
 async function sha256(bytes) {
