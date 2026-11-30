@@ -9,7 +9,7 @@
 //   is sent again: each save carries an id, and the core makes a save with a known id only
 //   once (crates/web), so sending one twice is safe.
 
-const PRECACHE = /* PRECACHE */ { version: "dev", build: "dev", files: [] };
+const PRECACHE = /* PRECACHE */ { version: "dev", build: "dev", files: [], hashes: null };
 const CACHE = `questodian-${PRECACHE.version}`;
 const SCOPE = self.registration.scope; // e.g. https://example.github.io/Questodian/
 const API = new URL("api/", SCOPE).href;
@@ -23,11 +23,34 @@ const READ_WAIT = 30000;
 const ATTEMPTS = 3;
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    // Fresh from the network: the HTTP cache may still hold the previous build's index.html.
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.files.map((f) => new Request(new URL(f, SCOPE), { cache: "reload" })))),
-  );
+  event.waitUntil(keepFiles());
 });
+
+/** Keep every file of this build, each checked against its SHA-256 from the build first. Something
+ *  else in its place (a Wi-Fi sign-in page answering every request, say) fails the install, so the
+ *  version already here goes on working and this one is tried again later. */
+async function keepFiles() {
+  const cache = await caches.open(CACHE);
+  await Promise.all(
+    PRECACHE.files.map(async (file) => {
+      // Fresh from the network: the HTTP cache may still hold the previous build's index.html.
+      const request = new Request(new URL(file, SCOPE), { cache: "reload" });
+      const response = await fetch(request);
+      const copy = response.clone();
+      const bytes = await response.arrayBuffer();
+      const expected = PRECACHE.hashes?.[file];
+      if (!response.ok || (expected && (await sha256(bytes)) !== expected)) {
+        throw new Error(`${file || "index.html"} isn't the file this version was built with`);
+      }
+      await cache.put(request, copy);
+    }),
+  );
+}
+
+async function sha256(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(

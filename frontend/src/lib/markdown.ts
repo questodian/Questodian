@@ -41,6 +41,9 @@ function refLink(target: string, label?: string) {
   return `<button type="button" class="ref-link" data-ref="${name}" data-kind="${kind}">${(label || name).trim()}</button>`;
 }
 
+/** Longer lines get no emphasis (see `inline`). */
+const MAX_EMPHASIS_LINE = 2000;
+
 function inline(text: string, { dice = true }: MarkdownOptions = {}) {
   let s = esc(text);
   const codes: string[] = [];
@@ -48,24 +51,37 @@ function inline(text: string, { dice = true }: MarkdownOptions = {}) {
     codes.push(c);
     return `\u0000${codes.length - 1}\u0000`;
   });
-  // Links are stashed like code spans so the dice pass can't rewrite names such as "Room 4".
+  // Links are stashed like code spans so the dice pass can't rewrite names such as "Room 4", or
+  // addresses with dice-like parts in them ("…/1d6-table").
   s = s.replace(LINK_RE, (_, target, label) => {
-    codes.push(refLink(target, label));
+    codes.push(refLink(target, label && restoreCode(label, codes)));
+    return `\u0002${codes.length - 1}\u0002`;
+  });
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, href) => {
+    // The label keeps its code spans and emphasis (not dice: no buttons inside a link).
+    codes.push(`<a href="${href}" target="_blank" rel="noopener noreferrer">${emphasis(restoreCode(label, codes))}</a>`);
     return `\u0002${codes.length - 1}\u0002`;
   });
   if (dice) s = diceify(s);
-  s = s
+  s = emphasis(s).replace(/ {2}$/g, "<br>");
+  return restoreCode(s, codes).replace(/\u0002(\d+)\u0002/g, (_, i) => codes[Number(i)]);
+}
+
+/** Bold, italics and strikethrough. A very long line is left plain, as these patterns can take a
+ *  long time over thousands of unmatched * or _. */
+function emphasis(s: string) {
+  if (s.length > MAX_EMPHASIS_LINE) return s;
+  return s
     .replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*\w])\*(?!\s)(.+?)\*(?!\w)/g, "$1<em>$2</em>")
     .replace(/(^|\W)_(?!\s)(.+?)_(?!\w)/g, "$1<em>$2</em>")
-    .replace(/~~(.+?)~~/g, "<del>$1</del>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-    .replace(/ {2}$/g, "<br>");
-  return s
-    .replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`)
-    .replace(/\u0002(\d+)\u0002/g, (_, i) => codes[Number(i)]);
+    .replace(/~~(.+?)~~/g, "<del>$1</del>");
 }
+
+/** Put the stashed code spans back. */
+const restoreCode = (s: string, codes: string[]) =>
+  s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);
 
 const LIST_RE = /^\s*([-*+]|\d+\.)\s+/;
 

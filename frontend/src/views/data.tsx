@@ -41,6 +41,7 @@ function UnreadableList({ records: list }: { records: Unreadable[] }) {
 export function DataPage() {
   const { meta, campaigns, campaignId, refreshCampaigns } = useApp();
   const toast = useToast();
+  const { confirm } = useDialogs();
   const [exportId, setExportId] = useState(campaignId);
   const [mode, setMode] = useState("overwrite");
   const [report, setReport] = useState<Report[]>([]);
@@ -63,6 +64,15 @@ export function DataPage() {
   const doImport = async () => {
     const files = await pickFiles({ accept: ".json,.md,.markdown,.txt,application/json", multiple: true });
     if (!files.length) return;
+    // Overwrite replaces what's here: say so first (Markdown files only ever add an entry).
+    const json = files.some((f) => !/\.(md|markdown|txt)$/i.test(f.name));
+    if (json && mode === "overwrite") {
+      const sure = await confirm(
+        "Overwrite replaces any record here that has the same id as one in the file (restoring a backup does this). Records the file doesn't have stay. Import?",
+        { label: "Import" },
+      );
+      if (!sure) return;
+    }
     const lines: Report[] = [];
     for (const f of files) {
       try {

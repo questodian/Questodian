@@ -62,11 +62,16 @@ function webApp(build: string): Plugin {
       const files = walk(outDir).map((f) => relative(outDir, f).split("\\").join("/"));
       const hash = createHash("sha256");
       for (const f of files.sort()) hash.update(f).update(readFileSync(join(outDir, f)));
-      const precache = { version: hash.digest("hex").slice(0, 12), build, files: ["", ...files] };
+      // Each file's SHA-256, for the service worker to check what it keeps against ("" is the
+      // site's address, which serves index.html).
+      const sha = (f: string) => createHash("sha256").update(readFileSync(join(outDir, f))).digest("hex");
+      const hashes = Object.fromEntries(["", ...files].map((f) => [f, sha(f || "index.html")]));
+      const precache = { version: hash.digest("hex").slice(0, 12), build, files: ["", ...files], hashes };
       const template = readFileSync(resolve(__dirname, "src/web/sw.js"), "utf8");
       const marker = /\/\* PRECACHE \*\/ \{[^}]*\}/;
       if (!marker.test(template)) throw new Error("src/web/sw.js: PRECACHE marker not found");
-      writeFileSync(join(outDir, "sw.js"), template.replace(marker, JSON.stringify(precache)));
+      // A function, so nothing in the text (a `$&`) is taken as a replacement pattern.
+      writeFileSync(join(outDir, "sw.js"), template.replace(marker, () => JSON.stringify(precache)));
       copyFileSync(join(outDir, "index.html"), join(outDir, "404.html"));
     },
   };

@@ -159,6 +159,8 @@ weekly, with named rule sets from its registry (Rust, TypeScript, React, GitHub 
 and its defaults; no account, metrics off). Findings go to **Security → Code scanning**; it
 doesn't fail the build. Run the same scan locally with
 `uvx semgrep==1.185.0 scan --metrics=off --config p/default --config p/rust --config p/typescript --config p/react --config p/github-actions --config p/secrets`.
+Workflows install npm packages without running their install scripts (`npm ci --ignore-scripts`),
+pin every action to a commit, and keep the token read-only unless a job needs more.
 Dependabot (`.github/dependabot.yml`) proposes dependency updates weekly; security problems are
 reported as described in [SECURITY.md](../../SECURITY.md).
 
