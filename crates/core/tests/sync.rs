@@ -41,7 +41,7 @@ async fn sync(device: &Device, folder: &mut Folder) -> Applied {
         repo.commit().await.unwrap();
         for image in &out.images {
             if !folder.contains_key(&image.name) {
-                let bytes = image_of(device, &image.handout).await.expect("the handout's image");
+                let bytes = image_file(device, &image.handout).await.expect("the handout's image");
                 folder.insert(image.name.clone(), bytes);
             }
         }
@@ -54,9 +54,24 @@ async fn sync(device: &Device, folder: &mut Folder) -> Applied {
     applied
 }
 
-async fn image_of(device: &Device, handout: &str) -> Option<Vec<u8>> {
+/// The start of every PNG file: test images are a PNG signature and then some telling bytes, so
+/// they're images (Questodian only stores images) and still easy to compare.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+fn png(bytes: &[u8]) -> Vec<u8> {
+    [PNG, bytes].concat()
+}
+
+/// A handout's image file, as it is.
+async fn image_file(device: &Device, handout: &str) -> Option<Vec<u8>> {
     let doc = device.db.read().await.unwrap().get(Kind::Handouts, handout).await.ok()?;
     files::read(&transfer::handout_file(&device.db.files_dir(), doc["filename"].as_str()?)?)
+}
+
+/// A handout's image, without the PNG signature [`set_image`] puts in front.
+async fn image_of(device: &Device, handout: &str) -> Option<Vec<u8>> {
+    let bytes = image_file(device, handout).await?;
+    Some(bytes.strip_prefix(PNG).map_or(bytes.clone(), <[u8]>::to_vec))
 }
 
 async fn create(device: &Device, kind: Kind, data: Value) -> Value {
@@ -81,7 +96,7 @@ async fn delete(device: &Device, kind: Kind, id: &str) {
 /// Give a handout an image, as an upload does.
 async fn set_image(device: &Device, id: &str, bytes: &[u8]) {
     let name = format!("{id}-{}.png", bytes.len());
-    files::write(&device.db.files_dir().join(&name), bytes).unwrap();
+    files::write(&device.db.files_dir().join(&name), &png(bytes)).unwrap();
     update(device, Kind::Handouts, id, json!({"filename": name, "mime": "image/png"})).await;
 }
 
@@ -443,7 +458,7 @@ async fn a_handout_that_cant_be_saved_keeps_its_image() {
     let file = json!({"format": "questodian-sync", "version": sync::VERSION, "device": "elsewhere", "seq": 1,
         "changes": [{"kind": "handouts", "id": id, "stamp": 9_999_999_999_999i64, "doc": {"title": "x", "map": 5}, "image": image}]});
     let mut repo = b.db.write().await.unwrap();
-    let applied = sync::apply(&mut repo, &[file], &HashMap::from([(image, b"new image".to_vec())])).await.unwrap();
+    let applied = sync::apply(&mut repo, &[file], &HashMap::from([(image, png(b"new image"))])).await.unwrap();
     repo.commit().await.unwrap();
     assert_eq!(applied.skipped.len(), 1, "{applied:?}");
     assert_eq!(image_of(&b, &id).await.unwrap(), b"old image");
@@ -753,7 +768,7 @@ async fn a_handouts_old_image_comes_back_from_the_folder() {
 #[tokio::test]
 async fn a_change_file_that_isnt_questodians_can_do_no_harm() {
     let b = device().await;
-    let png = vec![137u8, 80, 78, 71, 1, 2, 3];
+    let png = vec![137u8, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3];
     let mut folder = Folder::new();
     let file = json!({
         "format": sync::FORMAT, "version": sync::VERSION, "device": "intruder", "seq": 1,

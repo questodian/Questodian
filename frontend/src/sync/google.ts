@@ -152,6 +152,8 @@ export interface LocalGoogle {
   signing_in: boolean;
   /** Why the last sign-in didn't work. */
   error: string | null;
+  /** Where the sign-in is kept: the system's keychain, or (where there's none) a file only you can read. */
+  kept_in: "keychain" | "file" | null;
 }
 
 async function desktop<T>(method: string, path: string): Promise<T> {

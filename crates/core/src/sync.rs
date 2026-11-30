@@ -535,8 +535,8 @@ async fn write(
             (Some(current), _) => current["filename"].clone(),
             (None, Some(image)) => {
                 let bytes = images.get(image).ok_or_else(|| NotYet(format!("its image {image} wasn't fetched")))?;
-                doc["filename"] = json!(image); // for its extension
                 let name = store_image(&repo.files_dir, &doc, bytes)?;
+                doc["mime"] = json!(crate::transfer::image_kind(bytes).map(|(m, _)| m));
                 new_file = Some(repo.files_dir.join(&name));
                 json!(name)
             }
@@ -695,8 +695,9 @@ pub async fn restore_replaced(repo: &mut Repo<'_>, n: i64) -> Result<Value> {
                 };
                 doc["filename"] = match fetched {
                     Some((path, bytes, name)) => {
-                        doc["filename"] = json!(name); // for its extension
+                        let _ = name;
                         let stored = store_image(&repo.files_dir, &doc, &bytes)?;
+                        doc["mime"] = json!(crate::transfer::image_kind(&bytes).map(|(m, _)| m));
                         repo.remove_on_commit(path);
                         json!(stored)
                     }

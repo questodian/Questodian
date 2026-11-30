@@ -140,7 +140,7 @@ async fn reimporting_a_backup_doesnt_leave_old_images_behind() {
         .method(Method::PUT)
         .uri(format!("/api/handouts/{id}/file"))
         .header("content-type", "image/png")
-        .body(Body::from(vec![137u8, 80, 78, 71, 1, 2, 3]))
+        .body(Body::from(vec![137u8, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]))
         .unwrap();
     assert_eq!(router.clone().oneshot(request).await.unwrap().status(), StatusCode::OK);
     let images = || std::fs::read_dir(dir.path().join("handouts")).unwrap().count();
@@ -164,7 +164,7 @@ async fn removing_a_handouts_image_deletes_the_file() {
         .method(Method::PUT)
         .uri(format!("/api/handouts/{id}/file"))
         .header("content-type", "image/png")
-        .body(Body::from(vec![137u8, 80, 78, 71, 1, 2, 3]))
+        .body(Body::from(vec![137u8, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]))
         .unwrap();
     assert_eq!(router.clone().oneshot(request).await.unwrap().status(), StatusCode::OK);
     let images = || std::fs::read_dir(dir.path().join("handouts")).unwrap().count();
@@ -486,7 +486,7 @@ async fn sync_through_the_api_moves_records_and_images() {
     let mut folder = std::collections::BTreeMap::new();
     let (_, handout) = call(&a, Method::POST, "/api/handouts", Some(json!({"title": "Map"}))).await;
     let id = handout["id"].as_str().unwrap().to_string();
-    let png = vec![137u8, 80, 78, 71, 9, 9, 9];
+    let png = vec![137u8, 80, 78, 71, 13, 10, 26, 10, 9, 9, 9];
     raw(&a, Method::PUT, &format!("/api/handouts/{id}/file"), png.clone(), "image/png").await;
 
     sync_through_api(&a, &mut folder).await;
@@ -529,7 +529,7 @@ async fn replacing_with_a_full_backup_makes_the_data_exactly_that() {
         &router,
         Method::PUT,
         &format!("/api/handouts/{}/file", handout["id"].as_str().unwrap()),
-        vec![137, 80, 78, 71, 1],
+        vec![137, 80, 78, 71, 13, 10, 26, 10, 1],
         "image/png",
     )
     .await;
@@ -558,9 +558,9 @@ async fn a_cloud_backups_images_come_by_name_so_large_ones_restore() {
     let router = app(dir.path()).await;
     let (_, big) = call(&router, Method::POST, "/api/handouts", Some(json!({"title": "Big map"}))).await;
     let (_, gone) = call(&router, Method::POST, "/api/handouts", Some(json!({"title": "Its file went"}))).await;
-    let mut png = vec![137u8, 80, 78, 71];
+    let mut png = vec![137u8, 80, 78, 71, 13, 10, 26, 10];
     png.resize(15 * 1024 * 1024 - 10, 7); // just under the image limit; with base64, over the request limit
-    for (handout, bytes) in [(&big, png.clone()), (&gone, vec![137, 80, 78, 71, 2])] {
+    for (handout, bytes) in [(&big, png.clone()), (&gone, vec![137, 80, 78, 71, 13, 10, 26, 10, 2])] {
         let (status, _) = raw(
             &router,
             Method::PUT,
@@ -597,7 +597,7 @@ async fn a_cloud_backups_images_come_by_name_so_large_ones_restore() {
     assert_eq!(restored.len(), png.len());
     let (_, kept) =
         raw(&router, Method::GET, &format!("/api/handouts/{}/file", gone["id"].as_str().unwrap()), vec![], "").await;
-    assert_eq!(kept, vec![137, 80, 78, 71, 2], "an image the backup couldn't hold is kept");
+    assert_eq!(kept, vec![137, 80, 78, 71, 13, 10, 26, 10, 2], "an image the backup couldn't hold is kept");
     assert!(!dir.path().join("handouts").join("sync-fetched").join(&name).exists(), "the fetched image is used up");
     assert_eq!(
         std::fs::read_dir(dir.path().join("handouts"))
@@ -782,4 +782,51 @@ async fn extreme_numbers_dont_crash_the_server() {
     let (status, body) =
         call(&router, Method::POST, &format!("/api/characters/{id}/rest"), Some(json!({"type": "long"}))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// An image fetched for a sync that was cut short doesn't stay for ever: the next sync clears it.
+#[tokio::test]
+async fn images_fetched_for_an_unfinished_sync_are_cleared_by_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let name = format!("image-{}.png", "a".repeat(64));
+    let (status, _) = raw(&router, Method::PUT, &format!("/api/sync/images/{name}"), vec![1, 2, 3], "image/png").await;
+    assert_eq!(status, StatusCode::OK);
+    let fetched = dir.path().join("handouts").join("sync-fetched").join(&name);
+    assert!(fetched.exists());
+    let (status, body) = call(&router, Method::POST, "/api/sync/apply", Some(json!({"files": []}))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!fetched.exists(), "the leftover image is gone");
+}
+
+/// A handout image's type comes from what the file is, not what it's called or claims to be.
+#[tokio::test]
+async fn an_images_type_is_what_the_file_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let (_, handout) = call(&router, Method::POST, "/api/handouts", Some(json!({"title": "Map"}))).await;
+    let id = handout["id"].as_str().unwrap().to_string();
+    let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+    // Claimed to be a PNG, it's a JPEG: kept and served as one.
+    let (status, saved) = raw(&router, Method::PUT, &format!("/api/handouts/{id}/file"), jpeg, "image/png").await;
+    assert_eq!(status, StatusCode::OK);
+    let saved: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(saved["mime"], "image/jpeg");
+    assert!(saved["filename"].as_str().unwrap().ends_with(".jpg"));
+    // Something that isn't an image at all is refused, whatever it says it is.
+    let html = b"<html><script>alert(1)</script></html>".to_vec();
+    let (status, _) = raw(&router, Method::PUT, &format!("/api/handouts/{id}/file"), html, "image/png").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // An import whose image isn't one keeps the handout, without the image.
+    let bundle = json!({"format": "questodian", "version": 1, "collections": {"handouts": [
+        {"id": "h9", "title": "Odd", "filename": "h9-a.png", "file_b64": "PGh0bWw+"}]}});
+    let (status, body) = call(&router, Method::POST, "/api/import", Some(bundle)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, odd) = call(&router, Method::GET, "/api/handouts/h9", None).await;
+    assert_eq!(odd["filename"], "");
+    // An SVG is found as one by its text.
+    let svg = br#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>"#.to_vec();
+    let (status, saved) = raw(&router, Method::PUT, &format!("/api/handouts/{id}/file"), svg, "text/plain").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<Value>(&saved).unwrap()["mime"], "image/svg+xml");
 }

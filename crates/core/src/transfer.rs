@@ -180,10 +180,17 @@ pub async fn export_one(repo: &mut Repo<'_>, kind: Kind, id: &str) -> Result<Val
     Ok(json!({"format": FORMAT, "version": VERSION, "exported": now(), "kind": kind.singular(), "data": data}))
 }
 
-/// A stored handout file name is only ever a plain name inside the handouts folder.
+/// A stored handout file name is only ever a plain name inside the handouts folder: one ordinary
+/// path part, with no separator or drive (`C:x` on Windows). The one check for it, used everywhere.
 pub fn handout_file(dir: &Path, filename: &str) -> Option<std::path::PathBuf> {
-    let plain = !filename.is_empty() && !filename.contains(['/', '\\']) && filename != "." && filename != "..";
-    plain.then(|| dir.join(filename))
+    plain_file_name(filename).then(|| dir.join(filename))
+}
+
+/// Whether a file name is one ordinary name (see [`handout_file`]).
+pub fn plain_file_name(filename: &str) -> bool {
+    let mut parts = Path::new(filename).components();
+    matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None))
+        && !filename.contains(['/', '\\', ':'])
 }
 
 // --------------------------------------------------------------------------- import
@@ -388,7 +395,12 @@ pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Re
                         repo.remove_on_commit(path);
                     }
                     let name = match image {
-                        Some(Image::Bytes(bytes)) => store_image(&repo.files_dir, &doc, &bytes)?,
+                        // Bytes that aren't an image (a damaged backup) leave the handout without one.
+                        Some(Image::Bytes(bytes)) if image_kind(&bytes).is_none() => String::new(),
+                        Some(Image::Bytes(bytes)) => {
+                            doc["mime"] = json!(image_kind(&bytes).map(|(m, _)| m));
+                            store_image(&repo.files_dir, &doc, &bytes)?
+                        }
                         Some(Image::Keep) => old_name,
                         None => String::new(),
                     };
@@ -444,17 +456,47 @@ pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Re
     Ok(json!({"imported": imported, "skipped": skipped, "mode": asked.name(), "unreadable": unreadable}))
 }
 
+/// Image types a handout may hold, and the file extension each is stored with.
+pub const IMAGE_TYPES: [(&str, &str); 5] = [
+    ("image/png", ".png"),
+    ("image/jpeg", ".jpg"),
+    ("image/gif", ".gif"),
+    ("image/webp", ".webp"),
+    ("image/svg+xml", ".svg"),
+];
+
+/// What kind of image these bytes are, by how they start (whatever they're called), as its type
+/// and extension; `None` if they aren't one of [`IMAGE_TYPES`].
+pub fn image_kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    let at = |i: usize| IMAGE_TYPES[i];
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some(at(0));
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some(at(1));
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some(at(2));
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some(at(3));
+    }
+    // SVG is text: an <svg> element near the start, after any XML declaration, comments or doctype.
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]).to_ascii_lowercase();
+    let head = head.trim_start_matches('\u{feff}').trim_start();
+    (head.starts_with('<') && head.contains("<svg")).then(|| at(4))
+}
+
+/// Store a handout's image under a new name, with the extension of what it is. Refused if it
+/// isn't an image (see [`image_kind`]).
 pub(crate) fn store_image(dir: &Path, doc: &Value, bytes: &[u8]) -> Result<String> {
     // The id names the file: only ever a plain id, so it's in the folder.
     if !valid_id(text(doc, "id")) {
         return Err(invalid("a handout's id must be 1-64 letters, digits, _ or -"));
     }
-    // The old file's extension, like Python's `Path.suffix` (".png" alone has none).
-    let extension = Path::new(text(doc, "filename"))
-        .extension()
-        .map(|e| e.to_string_lossy().into_owned())
-        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
-        .map_or_else(|| ".png".to_string(), |e| format!(".{e}"));
+    let (_, extension) = image_kind(bytes).ok_or_else(|| {
+        invalid(format!("the image of handout {} isn't a PNG, JPEG, GIF, WebP or SVG", python_repr(&doc["title"])))
+    })?;
     let name = format!("{}-{}{extension}", text(doc, "id"), &new_id()[..6]);
     files::write(&dir.join(&name), bytes)?;
     Ok(name)
