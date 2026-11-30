@@ -41,7 +41,8 @@ export function SessionDoc({ initial }: { initial: Session }) {
   const set = <K extends keyof Session>(k: K) => (v: Session[K]) => edit((d) => void (d[k] = v));
   const run = async (fn: () => Promise<Session>) => {
     try {
-      await flush();
+      // Not saved (it said why): the session as the server returns it would replace the edit.
+      if (!(await flush())) return false;
       const fresh = await fn();
       setDoc(fresh);
       dm.upsert("sessions", fresh);
@@ -298,7 +299,7 @@ export function HandoutDoc({ initial }: { initial: Handout }) {
   const dm = useDM();
   const toast = useToast();
   const { confirm } = useDialogs();
-  const { doc, edit, setDoc, discard, status } = useRecordDraft("handouts", initial);
+  const { doc, edit, setDoc, flush, discard, status } = useRecordDraft("handouts", initial);
   const [editing, setEditing] = useState(false);
   const [view, setView] = useState<ViewState>({ id: initial.id, zoom: 1, x: 0, y: 0 });
   const [casting, setCasting] = useState(false);
@@ -328,6 +329,7 @@ export function HandoutDoc({ initial }: { initial: Handout }) {
   const upload = async (file: File | undefined) => {
     if (!file) return;
     try {
+      if (!(await flush())) return;
       const saved = await api.uploadHandout(doc.id, file);
       setDoc(saved);
       dm.upsert("handouts", saved);

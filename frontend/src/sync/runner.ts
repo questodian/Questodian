@@ -16,6 +16,8 @@ import { sha256Hex } from "./sha256";
 
 const API = `${import.meta.env.BASE_URL}api/`;
 const SETTINGS_KEY = "questodian-sync";
+/** What every change file says it is (`FORMAT` in crates/core/src/sync.rs). */
+const SYNC_FORMAT = "questodian-sync";
 /** After a change, wait this long for more before syncing. */
 const AFTER_CHANGE_MS = 15_000;
 /** And sync this often anyway, to get other devices' changes. */
@@ -150,14 +152,28 @@ async function receive(cloud: Folder, listing: string[]): Promise<{ received: nu
       const batch: unknown[] = [];
       let size = 0;
       while (start < wanted.length && (batch.length === 0 || size < BATCH_BYTES)) {
-        const bytes = await cloud.get(wanted[start++]);
+        const name = wanted[start++];
+        const bytes = await cloud.get(name);
         size += bytes.byteLength;
-        batch.push(JSON.parse(decoder.decode(bytes)));
+        // One that can't be read (damaged, or not Questodian's) is reported, and the rest carry on.
+        let file: unknown;
+        try {
+          file = JSON.parse(decoder.decode(bytes));
+        } catch {
+          /* reported below */
+        }
+        // Not a change file at all would stop the server taking the whole batch (crates/core/src/sync.rs).
+        if ((file as { format?: unknown } | null)?.format === SYNC_FORMAT) batch.push(file);
+        else skipped.push(`${name}: can't be read`);
       }
+      if (!batch.length) continue;
       const { images } = await call<{ images: string[] }>("POST", "sync/images-needed", { files: batch });
       for (const name of images) {
         if (!listing.includes(name)) continue; // not in the folder: that record waits
-        const res = await fetch(`${API}sync/images/${encodeURIComponent(name)}`, { method: "PUT", body: await cloud.get(name) });
+        const bytes = await cloud.get(name);
+        // An image is named by its contents' SHA-256: one that doesn't match isn't taken (its record waits).
+        if (!(await matchesName(name, bytes))) continue;
+        const res = await fetch(`${API}sync/images/${encodeURIComponent(name)}`, { method: "PUT", body: bytes });
         if (!res.ok) throw new Error(`keeping ${name}: ${res.status}`);
       }
       const applied = await call<Applied>("POST", "sync/apply", { files: batch });
@@ -173,6 +189,12 @@ async function receive(cloud: Folder, listing: string[]): Promise<{ received: nu
     channel?.postMessage("synced");
   }
   return { received, skipped };
+}
+
+/** Whether an image's contents are what its name says (`image-<sha256>.<ext>`). */
+async function matchesName(name: string, bytes: ArrayBuffer | Uint8Array): Promise<boolean> {
+  const hash = /^image-([0-9a-f]{64})\./.exec(name)?.[1];
+  return !!hash && (await sha256Hex(bytes)) === hash;
 }
 
 /** Send this device's changes, each file after the images it uses. */
@@ -281,6 +303,8 @@ export const restoreBackup = (name: string) =>
     const listing = await cloud.list();
     await receive(cloud, listing);
     await restore(cloud, name, listing);
+    // Everything here changed, so the day's cloud backup isn't skipped.
+    noteChanged();
     window.dispatchEvent(new Event("questodian:synced"));
     channel?.postMessage("synced");
   });

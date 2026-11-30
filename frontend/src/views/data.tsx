@@ -8,7 +8,7 @@ import { useLoad } from "../lib/hooks";
 import { pickFiles, slug, today } from "../lib/util";
 import { daysSince, saveFile, useLastBackup } from "../web/backup";
 import { DriveError } from "../sync/drive";
-import { localCancelSignIn, localGoogle, loadGoogle, signsInHere } from "../sync/google";
+import { localCancelSignIn, localGoogle, loadGoogle, signsInHere, type LocalGoogle } from "../sync/google";
 import {
   adoptLocalSignIn, backUpNow, connectGoogleDrive, disconnect, forgetKept, keptVersions, refreshBackups, restoreBackup, restoreKept, resumeSync, syncNow, useSyncStatus,
   type Kept,
@@ -41,6 +41,7 @@ function UnreadableList({ records: list }: { records: Unreadable[] }) {
 export function DataPage() {
   const { meta, campaigns, campaignId, refreshCampaigns } = useApp();
   const toast = useToast();
+  const { confirm } = useDialogs();
   const [exportId, setExportId] = useState(campaignId);
   const [mode, setMode] = useState("overwrite");
   const [report, setReport] = useState<Report[]>([]);
@@ -63,6 +64,15 @@ export function DataPage() {
   const doImport = async () => {
     const files = await pickFiles({ accept: ".json,.md,.markdown,.txt,application/json", multiple: true });
     if (!files.length) return;
+    // Overwrite replaces what's here: say so first (Markdown files only ever add an entry).
+    const json = files.some((f) => !/\.(md|markdown|txt)$/i.test(f.name));
+    if (json && mode === "overwrite") {
+      const sure = await confirm(
+        "Overwrite replaces any record here that has the same id as one in the file (restoring a backup does this). Records the file doesn't have stay. Import?",
+        { label: "Import" },
+      );
+      if (!sure) return;
+    }
     const lines: Report[] = [];
     for (const f of files) {
       try {
@@ -212,11 +222,16 @@ function SyncPanel() {
   /** Whether this copy can sign in: it was built with the client's secret ("yes" or "unbuilt"), or
    *  the app refused this page (only its own pages on this computer get the sign-in: "elsewhere"). */
   const [canSignIn, setCanSignIn] = useState<"yes" | "unbuilt" | "elsewhere">("yes");
+  /** Where the app keeps the sign-in (shown if it's a file: the system has no keychain). */
+  const [keptIn, setKeptIn] = useState<LocalGoogle["kept_in"]>(null);
   useEffect(() => {
     // Google's script loads before the tap that signs in, so its window opens straight away.
     if (!desktop && navigator.onLine) loadGoogle().catch(() => {});
     if (desktop) {
-      localGoogle().then((g) => setCanSignIn(g.available ? "yes" : "unbuilt"),
+      localGoogle().then((g) => {
+        setCanSignIn(g.available ? "yes" : "unbuilt");
+        setKeptIn(g.kept_in);
+      },
         (e: unknown) => setCanSignIn(e instanceof DriveError && e.status === 403 ? "elsewhere" : "unbuilt"));
       void adoptLocalSignIn();
     }
@@ -299,6 +314,11 @@ function SyncPanel() {
               if (sure) await act(disconnect);
             }}>Disconnect</button>
           </div>
+          {desktop && keptIn === "file" && (
+            <p className="muted small">
+              This computer has no keychain, so the Google sign-in is kept in a file only your user account can read.
+            </p>
+          )}
           {!!status.replaced && <KeptVersions count={status.replaced} />}
           <h3 className="sync-section">Backups in Google Drive</h3>
           <p className="muted small">

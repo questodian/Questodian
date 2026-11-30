@@ -86,7 +86,7 @@ struct ServeArgs {
     /// Don't open a browser window.
     #[arg(long)]
     no_browser: bool,
-    /// The built UI to serve (default: frontend/dist, if built).
+    /// The built UI to serve (default: frontend/dist in the source folder it was built in, if built).
     #[arg(long)]
     web_dir: Option<PathBuf>,
 }
@@ -108,7 +108,14 @@ fn main() -> ExitCode {
 
 fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
     let data_dir = data_dir.unwrap_or_else(db::default_data_dir);
-    let web_dir = args.web_dir.unwrap_or_else(|| PathBuf::from("frontend/dist"));
+    // By default the UI built beside this program (`cargo` puts it in target/<profile>/, two levels
+    // below the source folder), not a `frontend/dist` wherever it's started: a folder planted there
+    // would be served as the app.
+    let web_dir = args.web_dir.unwrap_or_else(|| {
+        let exe = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok());
+        let source = exe.as_deref().and_then(|p| p.parent()?.parent()?.parent());
+        source.map_or_else(PathBuf::new, |s| s.join("frontend").join("dist"))
+    });
     let ui = if web_dir.join("index.html").is_file() { Ui::Folder(web_dir) } else { Ui::Missing };
 
     let runtime = tokio::runtime::Runtime::new().expect("start the async runtime");
