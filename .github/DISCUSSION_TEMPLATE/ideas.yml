@@ -1,0 +1,38 @@
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Anything goes: a missing feature, something clunky at the
+        table, or something you liked and want more of. Found a bug? Open an issue instead.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: What it is, and what you'd use it for.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What do you do now?
+      description: How you handle it today (another tool, paper, a workaround), if you do.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you use Questodian?
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Browser on a computer
+        - iPad or tablet
+  - type: dropdown
+    id: rules
+    attributes:
+      label: Which rules do you play?
+      multiple: true
+      options:
+        - 2014 (SRD 5.1)
+        - 2024 (SRD 5.2.1)
