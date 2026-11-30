@@ -41,7 +41,7 @@ async fn sync(device: &Device, folder: &mut Folder) -> Applied {
         repo.commit().await.unwrap();
         for image in &out.images {
             if !folder.contains_key(&image.name) {
-                let bytes = image_of(device, &image.handout).await.expect("the handout's image");
+                let bytes = image_file(device, &image.handout).await.expect("the handout's image");
                 folder.insert(image.name.clone(), bytes);
             }
         }
@@ -54,9 +54,24 @@ async fn sync(device: &Device, folder: &mut Folder) -> Applied {
     applied
 }
 
-async fn image_of(device: &Device, handout: &str) -> Option<Vec<u8>> {
+/// The start of every PNG file: test images are a PNG signature and then some telling bytes, so
+/// they're images (Questodian only stores images) and still easy to compare.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+fn png(bytes: &[u8]) -> Vec<u8> {
+    [PNG, bytes].concat()
+}
+
+/// A handout's image file, as it is.
+async fn image_file(device: &Device, handout: &str) -> Option<Vec<u8>> {
     let doc = device.db.read().await.unwrap().get(Kind::Handouts, handout).await.ok()?;
     files::read(&transfer::handout_file(&device.db.files_dir(), doc["filename"].as_str()?)?)
+}
+
+/// A handout's image, without the PNG signature [`set_image`] puts in front.
+async fn image_of(device: &Device, handout: &str) -> Option<Vec<u8>> {
+    let bytes = image_file(device, handout).await?;
+    Some(bytes.strip_prefix(PNG).map_or(bytes.clone(), <[u8]>::to_vec))
 }
 
 async fn create(device: &Device, kind: Kind, data: Value) -> Value {
@@ -81,7 +96,7 @@ async fn delete(device: &Device, kind: Kind, id: &str) {
 /// Give a handout an image, as an upload does.
 async fn set_image(device: &Device, id: &str, bytes: &[u8]) {
     let name = format!("{id}-{}.png", bytes.len());
-    files::write(&device.db.files_dir().join(&name), bytes).unwrap();
+    files::write(&device.db.files_dir().join(&name), &png(bytes)).unwrap();
     update(device, Kind::Handouts, id, json!({"filename": name, "mime": "image/png"})).await;
 }
 
@@ -443,11 +458,51 @@ async fn a_handout_that_cant_be_saved_keeps_its_image() {
     let file = json!({"format": "questodian-sync", "version": sync::VERSION, "device": "elsewhere", "seq": 1,
         "changes": [{"kind": "handouts", "id": id, "stamp": 9_999_999_999_999i64, "doc": {"title": "x", "map": 5}, "image": image}]});
     let mut repo = b.db.write().await.unwrap();
-    let applied = sync::apply(&mut repo, &[file], &HashMap::from([(image, b"new image".to_vec())])).await.unwrap();
+    let applied = sync::apply(&mut repo, &[file], &HashMap::from([(image, png(b"new image"))])).await.unwrap();
     repo.commit().await.unwrap();
     assert_eq!(applied.skipped.len(), 1, "{applied:?}");
     assert_eq!(image_of(&b, &id).await.unwrap(), b"old image");
     assert_eq!(std::fs::read_dir(b.db.files_dir()).unwrap().count(), 1, "no file left from the failed save");
+}
+
+#[tokio::test]
+async fn a_handout_whose_image_isnt_one_arrives_without_it() {
+    // An older version took any file the browser called an image; this one doesn't keep those.
+    let b = device().await;
+    let image = "image-1111111111111111111111111111111111111111111111111111111111111111.png".to_string();
+    let file = json!({"format": "questodian-sync", "version": sync::VERSION, "device": "elsewhere", "seq": 1,
+        "changes": [{"kind": "handouts", "id": "h1", "stamp": 1_700_000_000_000i64, "doc": {"title": "Map"}, "image": image}]});
+    let mut repo = b.db.write().await.unwrap();
+    let applied = sync::apply(&mut repo, &[file], &HashMap::from([(image, b"not an image".to_vec())])).await.unwrap();
+    repo.commit().await.unwrap();
+    assert_eq!((applied.changed, applied.skipped.len()), (1, 0), "{applied:?}");
+    let handout = get(&b, Kind::Handouts, "h1").await.expect("the handout arrived");
+    assert_eq!(handout["filename"], "");
+    assert!(std::fs::read_dir(b.db.files_dir()).map_or(true, |d| d.count() == 0), "no file kept");
+}
+
+#[tokio::test]
+async fn a_deletion_that_cant_be_saved_keeps_the_handouts_image() {
+    let (a, b) = (device().await, device().await);
+    let mut folder = Folder::new();
+    let handout = create(&a, Kind::Handouts, json!({"title": "Map"})).await;
+    let id = handout["id"].as_str().unwrap().to_string();
+    set_image(&a, &id, b"map").await;
+    sync(&a, &mut folder).await;
+    sync(&b, &mut folder).await;
+
+    // Keeping the deleted version to restore fails (as with a full disk), after the delete.
+    let db = rusqlite::Connection::open(b.db.files_dir().parent().unwrap().join("questodian.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER full BEFORE INSERT ON sync_replaced BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        .unwrap();
+    let file = json!({"format": "questodian-sync", "version": sync::VERSION, "device": "elsewhere", "seq": 1,
+        "changes": [{"kind": "handouts", "id": id, "stamp": 9_999_999_999_999i64}]});
+    let mut repo = b.db.write().await.unwrap();
+    let applied = sync::apply(&mut repo, &[file], &HashMap::new()).await.unwrap();
+    repo.commit().await.unwrap();
+    assert_eq!(applied.skipped.len(), 1, "{applied:?}");
+    assert!(get(&b, Kind::Handouts, &id).await.is_some(), "the handout is still here");
+    assert_eq!(image_of(&b, &id).await.unwrap(), b"map", "and so is its image");
 }
 
 #[tokio::test]
@@ -753,7 +808,7 @@ async fn a_handouts_old_image_comes_back_from_the_folder() {
 #[tokio::test]
 async fn a_change_file_that_isnt_questodians_can_do_no_harm() {
     let b = device().await;
-    let png = vec![137u8, 80, 78, 71, 1, 2, 3];
+    let png = vec![137u8, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3];
     let mut folder = Folder::new();
     let file = json!({
         "format": sync::FORMAT, "version": sync::VERSION, "device": "intruder", "seq": 1,
@@ -785,4 +840,48 @@ async fn a_change_file_that_isnt_questodians_can_do_no_harm() {
     let rules = questodian_core::builder::merged(&edits);
     let fighter = rules["classes"].as_array().unwrap().iter().find(|e| e["name"] == "Fighter").unwrap();
     assert_eq!(fighter["source"], "bundled");
+}
+
+/// An edit made while a change is being sent, with the clock behind the record's stamp, still gets
+/// a later stamp than the one sent, so other devices take it (they ignored it before).
+#[tokio::test]
+async fn an_edit_made_while_sending_behind_the_stamp_gets_through() {
+    let (a, b) = (device().await, device().await);
+    let mut folder = Folder::new();
+    let note = create(&a, Kind::Notes, json!({"title": "v1"})).await;
+    let id = note["id"].as_str().unwrap().to_string();
+    sync(&a, &mut folder).await;
+    sync(&b, &mut folder).await;
+    // The record's stamp is an hour ahead of this clock (another device's fast clock, say).
+    sql(&a, "UPDATE sync_stamps SET stamp = stamp + 3600000");
+
+    update(&a, Kind::Notes, &id, json!({"title": "v2"})).await;
+    let listing: Vec<String> = folder.keys().cloned().collect();
+    let mut repo = a.db.write().await.unwrap();
+    let out = sync::outgoing(&mut repo, &listing).await.unwrap().unwrap();
+    repo.commit().await.unwrap();
+    later().await;
+    update(&a, Kind::Notes, &id, json!({"title": "v3"})).await; // while v2 is being sent
+    folder.insert(out.name.clone(), serde_json::to_vec(&out.file).unwrap());
+    let mut repo = a.db.write().await.unwrap();
+    sync::sent(&mut repo, &out.name).await.unwrap();
+    repo.commit().await.unwrap();
+
+    sync(&a, &mut folder).await;
+    sync(&b, &mut folder).await;
+    assert_eq!(get(&b, Kind::Notes, &id).await.unwrap()["title"], "v3");
+}
+
+#[test]
+fn images_are_known_by_their_contents() {
+    assert_eq!(transfer::image_kind(&png(b"x")), Some(("image/png", ".png")));
+    let comment = "x".repeat(10_000);
+    let svg = format!("<?xml version=\"1.0\"?>\n<!-- {comment} -->\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    assert_eq!(
+        transfer::image_kind(svg.as_bytes()).map(|(m, _)| m),
+        Some("image/svg+xml"),
+        "after an editor's long comment"
+    );
+    assert_eq!(transfer::image_kind(b"<html><script>alert(1)</script>"), None);
+    assert_eq!(transfer::image_kind(b"not an image"), None);
 }

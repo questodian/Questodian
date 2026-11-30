@@ -26,8 +26,8 @@ answers this computer only; for players, show maps and handouts on a second scre
 [Maps and handouts](maps-and-handouts.md#showing-it-to-players)).
 
 The command doesn't contain the UI itself: it serves the built UI from `frontend/dist` in the
-folder you run it from. Run it from the source folder after building the UI (`make run` does
-both), or point `--web-dir` at a built `frontend/dist`. Without the UI, the page says so, and the
+source folder it was built in (not the folder you start it from). Build the UI first (`make run`
+does both), or point `--web-dir` at a built `frontend/dist`. Without the UI, the page says so, and the
 API still works.
 
 | Option | What it does |

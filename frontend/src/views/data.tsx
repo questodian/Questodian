@@ -8,7 +8,7 @@ import { useLoad } from "../lib/hooks";
 import { pickFiles, slug, today } from "../lib/util";
 import { daysSince, saveFile, useLastBackup } from "../web/backup";
 import { DriveError } from "../sync/drive";
-import { localCancelSignIn, localGoogle, loadGoogle, signsInHere } from "../sync/google";
+import { localCancelSignIn, localGoogle, loadGoogle, signsInHere, type LocalGoogle } from "../sync/google";
 import {
   adoptLocalSignIn, backUpNow, connectGoogleDrive, disconnect, forgetKept, keptVersions, refreshBackups, restoreBackup, restoreKept, resumeSync, syncNow, useSyncStatus,
   type Kept,
@@ -222,11 +222,16 @@ function SyncPanel() {
   /** Whether this copy can sign in: it was built with the client's secret ("yes" or "unbuilt"), or
    *  the app refused this page (only its own pages on this computer get the sign-in: "elsewhere"). */
   const [canSignIn, setCanSignIn] = useState<"yes" | "unbuilt" | "elsewhere">("yes");
+  /** Where the app keeps the sign-in (shown if it's a file: the system has no keychain). */
+  const [keptIn, setKeptIn] = useState<LocalGoogle["kept_in"]>(null);
   useEffect(() => {
     // Google's script loads before the tap that signs in, so its window opens straight away.
     if (!desktop && navigator.onLine) loadGoogle().catch(() => {});
     if (desktop) {
-      localGoogle().then((g) => setCanSignIn(g.available ? "yes" : "unbuilt"),
+      localGoogle().then((g) => {
+        setCanSignIn(g.available ? "yes" : "unbuilt");
+        setKeptIn(g.kept_in);
+      },
         (e: unknown) => setCanSignIn(e instanceof DriveError && e.status === 403 ? "elsewhere" : "unbuilt"));
       void adoptLocalSignIn();
     }
@@ -309,6 +314,11 @@ function SyncPanel() {
               if (sure) await act(disconnect);
             }}>Disconnect</button>
           </div>
+          {desktop && keptIn === "file" && (
+            <p className="muted small">
+              This computer has no keychain, so the Google sign-in is kept in a file only your user account can read.
+            </p>
+          )}
           {!!status.replaced && <KeptVersions count={status.replaced} />}
           <h3 className="sync-section">Backups in Google Drive</h3>
           <p className="muted small">

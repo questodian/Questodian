@@ -697,10 +697,11 @@ impl Check for Note {}
 impl Check for Handout {
     /// Its file is a plain name in the handouts folder (it's never somewhere else).
     fn check(&self) -> Result<(), String> {
-        let plain =
-            std::path::Path::new(&self.filename).components().all(|c| matches!(c, std::path::Component::Normal(_)))
-                && !self.filename.contains(['/', '\\', ':']);
-        if self.filename.is_empty() || plain { Ok(()) } else { Err("filename must be a plain file name".into()) }
+        if self.filename.is_empty() || crate::transfer::plain_file_name(&self.filename) {
+            Ok(())
+        } else {
+            Err("filename must be a plain file name".into())
+        }
     }
 }
 

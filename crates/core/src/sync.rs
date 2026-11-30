@@ -377,11 +377,14 @@ pub async fn apply(repo: &mut Repo<'_>, files: &[Value], images: &HashMap<String
     set_state(repo, "applying", "1")?; // the triggers don't note these writes as local changes
     for change in &changes {
         repo.conn().execute_batch("SAVEPOINT change")?;
+        let removals = repo.removals();
         match apply_one(repo, &me, change, images, &batch).await {
             Ok(true) => applied.changed += 1,
             Ok(false) => applied.older += 1,
             Err(NotYet(why)) => {
                 repo.conn().execute_batch("ROLLBACK TO change")?;
+                // Records deleted by this change are back, and so are their files.
+                repo.rolled_back_to(removals);
                 applied.skipped.push(format!("{} {}: {why}", change.kind, change.id));
                 again.insert(change.file.clone());
             }
@@ -535,10 +538,17 @@ async fn write(
             (Some(current), _) => current["filename"].clone(),
             (None, Some(image)) => {
                 let bytes = images.get(image).ok_or_else(|| NotYet(format!("its image {image} wasn't fetched")))?;
-                doc["filename"] = json!(image); // for its extension
-                let name = store_image(&repo.files_dir, &doc, bytes)?;
-                new_file = Some(repo.files_dir.join(&name));
-                json!(name)
+                match crate::transfer::image_kind(bytes) {
+                    // Not an image this version takes (an older one took less care): the handout
+                    // comes without it, as an import does, rather than never arriving.
+                    None => json!(""),
+                    Some((mime, _)) => {
+                        let name = store_image(&repo.files_dir, &doc, bytes)?;
+                        doc["mime"] = json!(mime);
+                        new_file = Some(repo.files_dir.join(&name));
+                        json!(name)
+                    }
+                }
             }
             (None, None) => json!(""),
         };
@@ -695,8 +705,9 @@ pub async fn restore_replaced(repo: &mut Repo<'_>, n: i64) -> Result<Value> {
                 };
                 doc["filename"] = match fetched {
                     Some((path, bytes, name)) => {
-                        doc["filename"] = json!(name); // for its extension
+                        let _ = name;
                         let stored = store_image(&repo.files_dir, &doc, &bytes)?;
+                        doc["mime"] = json!(crate::transfer::image_kind(&bytes).map(|(m, _)| m));
                         repo.remove_on_commit(path);
                         json!(stored)
                     }
@@ -826,9 +837,12 @@ pub async fn sent(repo: &mut Repo<'_>, name: &str) -> Result<()> {
         let done = repo
             .conn()
             .execute("DELETE FROM sync_outbox WHERE kind = ? AND id = ? AND changed = ?", params![kind, id, changed])?;
-        // Unless it changed again meanwhile, or another device's later version was applied.
-        if done > 0 {
-            set_stamp(repo, kind, id, &(stamp, made_by))?;
+        // Its stamp is the one sent, unless another device's later version was applied meanwhile.
+        // That goes for one that changed again meanwhile too (it waits to go next): the next send
+        // is then later than this one, even with the clock behind it, so other devices take it.
+        let sent = (stamp, made_by);
+        if done > 0 || stamp_of(repo, kind, id)?.is_none_or(|held| held < sent) {
+            set_stamp(repo, kind, id, &sent)?;
         }
     }
     clear_state(repo, "sending")

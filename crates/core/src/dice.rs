@@ -756,6 +756,10 @@ fn build_dice(
             ("r" | "ro", Sides::Number(faces)) if n >= faces => {
                 return fail(format!("reroll threshold {n} would reroll every face of a d{faces}"));
             }
+            // A Fate die's faces are -1, 0 and +1: rerolling 1 or below rerolls every one.
+            ("r" | "ro", Sides::Fate) if n >= 1 => {
+                return fail(format!("reroll threshold {n} would reroll every face of a Fate die"));
+            }
             ("r", _) => term.reroll = Some(n as i64),
             ("ro", _) => term.reroll_once = Some(n as i64),
             ("!", Sides::Number(1) | Sides::Fate) => return fail("that die can't explode"),
@@ -1155,6 +1159,8 @@ mod tests {
         assert_eq!(message("1 2"), "unexpected '2' at position 3");
         assert_eq!(message("5d6kh9"), "can't keep 9 of 5 dice");
         assert_eq!(message("3d6r6"), "reroll threshold 6 would reroll every face of a d6");
+        assert_eq!(message("4dFr1"), "reroll threshold 1 would reroll every face of a Fate die");
+        assert_eq!(message("4dFr"), "reroll threshold 1 would reroll every face of a Fate die");
         assert_eq!(message("round(1, 2, 3)"), "round() takes 1-2 argument(s)");
         assert_eq!(message("prof(0)"), "prof() takes a level from 1 to 30");
     }

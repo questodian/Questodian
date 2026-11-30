@@ -311,11 +311,11 @@ async fn srd_entry(params: Params) -> Result<Json<Value>> {
 }
 
 async fn get_projection(State(app): State<Shared>) -> Json<Projection> {
-    Json(app.projection.lock().expect("projection lock").clone())
+    Json(app.projection.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
 }
 
 async fn set_projection(State(app): State<Shared>, Valid(mut body): Valid<Projection>) -> Json<Projection> {
-    let mut current = app.projection.lock().expect("projection lock");
+    let mut current = app.projection.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     body.seq = current.seq + 1;
     *current = body.clone();
     Json(body)
@@ -459,14 +459,9 @@ async fn delete_record(
 ) -> Result<Json<Value>> {
     let kind = kind_from_path(&kind)?;
     let mut repo = app.db.write().await?;
-    // A handout's image goes with it.
-    let file =
-        if kind == Kind::Handouts { repo.get(kind, &id).await?["filename"].as_str().map(str::to_string) } else { None };
+    // A handout's image goes with it (and a campaign's handouts' images with it): Repo::delete.
     repo.delete(kind, &id).await?;
     repo.commit().await?;
-    if let Some(path) = file.and_then(|f| handout_path(&app.db.files_dir(), &f)) {
-        files::remove(&path);
-    }
     Ok(Json(json!({"deleted": id})))
 }
 
@@ -518,41 +513,22 @@ async fn rest(
 
 // --------------------------------------------------------------------------- handouts
 
-/// Image types a handout may hold, and the file extension each is stored with.
-const IMAGE_TYPES: [(&str, &str); 5] = [
-    ("image/png", ".png"),
-    ("image/jpeg", ".jpg"),
-    ("image/gif", ".gif"),
-    ("image/webp", ".webp"),
-    ("image/svg+xml", ".svg"),
-];
+use transfer::IMAGE_TYPES;
 const MAX_IMAGE: usize = 15 * 1024 * 1024;
 
 /// A stored handout file name is only ever a plain name inside the handouts folder.
 fn handout_path(dir: &std::path::Path, filename: &str) -> Option<PathBuf> {
-    let plain = !filename.is_empty()
-        && Path::new(filename).components().all(|c| matches!(c, Component::Normal(_)))
-        && !filename.contains(['/', '\\']);
-    plain.then(|| dir.join(filename))
+    transfer::handout_file(dir, filename)
 }
 
 /// Store the request body (an image) as this handout's picture.
 async fn upload_handout(
     State(app): State<Shared>,
     UrlPath((id,)): UrlPath<(String,)>,
-    headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>> {
-    let mime = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_lowercase();
-    let Some((_, extension)) = IMAGE_TYPES.iter().find(|(m, _)| *m == mime) else {
+    // The type is what the file is (by its first bytes), not what the request says it is.
+    let Some((mime, extension)) = transfer::image_kind(&body) else {
         let types: Vec<&str> = IMAGE_TYPES.iter().map(|(m, _)| *m).collect();
         return Err(invalid(format!("handouts must be images ({})", types.join(", "))));
     };
@@ -565,7 +541,7 @@ async fn upload_handout(
     let old = doc["filename"].as_str().unwrap_or("").to_string();
     let name = format!("{id}-{}{extension}", &crate::repo::new_id()[..6]);
     files::write(&dir.join(&name), &body)?;
-    let saved = match save_upload(repo, &id, &name, &mime).await {
+    let saved = match save_upload(repo, &id, &name, mime).await {
         Ok(saved) => saved,
         Err(e) => {
             files::remove(&dir.join(&name)); // nothing points to it
@@ -592,11 +568,11 @@ async fn handout_file(State(app): State<Shared>, UrlPath((id,)): UrlPath<(String
     let path = handout_path(&app.db.files_dir(), filename).ok_or_else(|| not_found("this handout has no image yet"))?;
     let bytes = files::read(&path).ok_or_else(|| not_found("this handout has no image yet"))?;
     // Only ever served as one of the image types, whatever the record says (it may come from an
-    // import or another device): the one recorded if it's one of them, else by the file's
-    // extension. An SVG, which can hold script, can't run any even opened on its own.
+    // import or another device): by the file's extension (set from what the file is when it was
+    // stored), else the one recorded if it's one of them. An SVG, which can hold script, can't run any even opened on its own.
     let by_type = IMAGE_TYPES.iter().find(|(m, _)| doc["mime"].as_str() == Some(*m));
     let by_name = IMAGE_TYPES.iter().find(|(_, extension)| filename.to_ascii_lowercase().ends_with(extension));
-    let mime = by_type.or(by_name).map_or("application/octet-stream", |(m, _)| *m);
+    let mime = by_name.or(by_type).map_or("application/octet-stream", |(m, _)| *m);
     let mut response =
         ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], Body::from(bytes)).into_response();
     if mime == "image/svg+xml" {
@@ -855,8 +831,11 @@ async fn sync_apply(State(app): State<Shared>, JsonBody(body): JsonBody) -> Resu
     }
     let applied = sync::apply(&mut repo, &files, &images).await?;
     repo.commit().await?;
-    for path in fetched {
-        files::remove(&path);
+    // The images fetched for this sync are used; anything else waiting there was fetched for a sync
+    // that was cut short (it's fetched again if it's still needed).
+    match fetched.first().and_then(|p| p.parent()) {
+        Some(folder) => files::empty_folder(folder),
+        None => files::empty_folder(&app.db.files_dir().join("sync-fetched")),
     }
     Ok(Json(json!(applied)))
 }

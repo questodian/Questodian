@@ -70,6 +70,9 @@ pub struct Status {
     signing_in: bool,
     /// Why the last sign-in didn't work, if it didn't.
     error: Option<String>,
+    /// Where the sign-in is kept, when there is one: `"keychain"` (the system's credential store),
+    /// or `"file"` (a file only this user can read, where the system has no credential store).
+    kept_in: Option<&'static str>,
 }
 
 /// The current access token. The refresh token isn't held here: it's read from where it's kept
@@ -144,13 +147,14 @@ impl Google {
     }
 
     pub async fn status(&self) -> Status {
-        let connected = self.stored().await.is_some();
+        let kept_in = self.kept_in().await;
+        let connected = kept_in.is_some();
         let (signing_in, error) = match &*self.signing.lock().expect("not poisoned") {
             SignIn::Idle => (false, None),
             SignIn::Waiting(_) => (true, None),
             SignIn::Failed(e) => (false, Some(e.clone())),
         };
-        Status { available: available(), connected, signing_in, error }
+        Status { available: available(), connected, signing_in, error, kept_in }
     }
 
     /// Start signing in (unless already): `open` opens Google's page in the browser. The page
@@ -294,6 +298,25 @@ impl Google {
         }
         self.forget(None).await;
         held.access = None;
+    }
+
+    /// Where the refresh token is kept, if anywhere (see [`Status`]).
+    async fn kept_in(&self) -> Option<&'static str> {
+        let (file, keyring) = (self.file.clone(), self.keyring);
+        tokio::task::spawn_blocking(move || {
+            let in_keyring = keyring
+                && keyring::Entry::new(KEYRING.0, KEYRING.1)
+                    .and_then(|e| e.get_password())
+                    .is_ok_and(|t| !t.trim().is_empty());
+            if in_keyring {
+                Some("keychain")
+            } else {
+                std::fs::read_to_string(&file).ok().filter(|t| !t.trim().is_empty()).map(|_| "file")
+            }
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// The refresh token, from where it's kept.
