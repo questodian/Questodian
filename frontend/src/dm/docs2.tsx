@@ -315,8 +315,8 @@ export function HandoutDoc({ initial }: { initial: Handout }) {
     channel.current = new BroadcastChannel(PROJECT_CHANNEL);
     return () => channel.current?.close();
   }, []);
-  // Same browser: instant via BroadcastChannel. Anywhere else (second desktop window, a TV on
-  // the network): through the server, which the players' window polls.
+  // Same browser: instant via BroadcastChannel. Anywhere else (the desktop app's second window):
+  // through the server, which the players' window polls.
   const publish = useDebounced((v: ViewState) => void api.project(v).catch(() => {}), 120);
   useEffect(() => {
     if (!casting) return;

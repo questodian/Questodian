@@ -420,7 +420,7 @@ async fn change_hp(repo: &mut Repo<'_>, enc: &mut Encounter, id: &str, amount: i
     apply_hp_change(&mut enc.combatants[i], amount);
     let c = enc.combatants[i].clone();
     let verb = if amount < 0 { "takes" } else { "heals" };
-    log(&mut enc.log, format!("{} {verb} {} ({before} → {} HP)", c.name, amount.abs(), c.hp), "combat");
+    log(&mut enc.log, format!("{} {verb} {} ({before} → {} HP)", c.name, amount.unsigned_abs(), c.hp), "combat");
     let mut failures = 0;
     if amount < 0 && c.kind == CombatantKind::Pc {
         // Damage left over after reaching 0 HP; at least the hit point maximum kills outright.
@@ -512,10 +512,10 @@ pub async fn rest(repo: &mut Repo<'_>, character_id: &str, kind: RestKind) -> Re
         let level = rules::total_level(&ch.classes);
         // 2014: regain up to half your Hit Dice (minimum one). 2024: regain all of them.
         let regained = if edition == Edition::E2024 { level } else { (level.div_euclid(2)).max(1) };
-        ch.hit_dice.remaining = level.min(ch.hit_dice.remaining + regained);
+        ch.hit_dice.remaining = level.min(ch.hit_dice.remaining.saturating_add(regained));
         ch.death_saves.successes = 0;
         ch.death_saves.failures = 0;
-        ch.exhaustion = (ch.exhaustion - 1).max(0);
+        ch.exhaustion = ch.exhaustion.saturating_sub(1).max(0);
     }
     // Every caster's slots return on a long rest; a warlock's Pact Magic slots on a short one too.
     if long || rules::is_warlock_only(&ch.classes) {

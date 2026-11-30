@@ -49,10 +49,11 @@ type Batch = HashMap<(String, String), (i64, Option<Value>)>;
 /// In `sync_outbox`, for a record waiting only to be sent again (to a new folder) as it is, under
 /// the stamp it has: not a change made here.
 const RESEND: i64 = 0;
-/// The furthest a change's stamp can be from 1970, either way (milliseconds: some 30,000 years,
-/// past any clock however wrong, or any date a record can carry, and far below where adding to it
-/// would overflow). One beyond it isn't from Questodian, and would win every conflict for ever.
-const MAX_STAMP: i64 = 1_000_000_000_000_000;
+/// The furthest a change's stamp can be from 1970, either way (milliseconds: the year 3000, past
+/// any clock however wrong, or any date a record can carry). One beyond it isn't from Questodian,
+/// and would win every conflict for ever. A stamp sent is never beyond it either, so every device
+/// takes it (`stamp_to_send`).
+const MAX_STAMP: i64 = 32_503_680_000_000;
 
 // ------------------------------------------------------------------ state
 
@@ -115,7 +116,7 @@ fn waiting_since(repo: &Repo<'_>, kind: &str, id: &str) -> Result<Option<i64>> {
 /// millisecond). Sending the same change again (after a sync cut off) gives the same time.
 fn stamp_to_send(repo: &Repo<'_>, kind: &str, id: &str, changed: i64) -> Result<i64> {
     Ok(match stamp_of(repo, kind, id)? {
-        Some((held, _)) => changed.max(held.saturating_add(1)),
+        Some((held, _)) => changed.max(held.saturating_add(1)).min(MAX_STAMP),
         None => changed,
     })
 }
@@ -316,8 +317,10 @@ struct Change {
     file: String,
 }
 
-/// Apply change files from other devices, all or nothing, with the images [`images_needed`]
-/// asked for. Each record ends up as its latest version; a version replaced is kept to restore.
+/// Apply change files from other devices, with the images [`images_needed`] asked for, in the
+/// caller's transaction. Each change is applied on its own (a savepoint each): one that can't be
+/// is skipped and reported, and the rest still apply. Each record ends up as its latest version; a
+/// version replaced is kept to restore.
 pub async fn apply(repo: &mut Repo<'_>, files: &[Value], images: &HashMap<String, Vec<u8>>) -> Result<Applied> {
     let me = device(repo)?;
     let mut latest: HashMap<(String, String), Change> = HashMap::new();
@@ -542,7 +545,7 @@ async fn write(
     }
     let saved = repo.save(kind, doc.clone(), true).await;
     let queued = match saved {
-        Ok(_) if unlinked => queue(repo, &change.kind, &change.id, change.stamp.0 + 1),
+        Ok(_) if unlinked => queue(repo, &change.kind, &change.id, change.stamp.0.saturating_add(1).min(MAX_STAMP)),
         Ok(_) => Ok(()),
         Err(e) => Err(e),
     };
@@ -600,7 +603,7 @@ async fn keep_what_was_changed_since(
                     let mut doc = repo.get(child_kind, &child).await?;
                     doc[field] = json!("");
                     repo.save(child_kind, doc, true).await?;
-                    queue(repo, plural, &child, deleted + 1)?;
+                    queue(repo, plural, &child, deleted.saturating_add(1).min(MAX_STAMP))?;
                     continue;
                 }
                 if waiting.is_some() {

@@ -410,7 +410,14 @@ async fn create_record(
     JsonBody(body): JsonBody,
 ) -> Result<(StatusCode, Json<Value>)> {
     let kind = kind_from_path(&kind)?;
-    let body = object_body(body, false)?;
+    let mut body = object_body(body, false)?;
+    // A handout's file and type are the server's (set by an upload), whatever address this came by.
+    if kind == Kind::Handouts
+        && let Some(fields) = body.as_mut().and_then(Value::as_object_mut)
+    {
+        fields.insert("filename".into(), json!(""));
+        fields.insert("mime".into(), json!(""));
+    }
     let mut repo = app.db.write().await?;
     let doc = repo.create(kind, body).await?;
     repo.commit().await?;
@@ -428,8 +435,19 @@ async fn update_record(
     JsonBody(body): JsonBody,
 ) -> Result<Json<Value>> {
     let kind = kind_from_path(&kind)?;
-    let body = object_body(body, true)?.expect("required");
+    let mut body = object_body(body, true)?.expect("required");
     let mut repo = app.db.write().await?;
+    // A handout's file and type are the server's (set by an upload), so an edit can't point it at
+    // another handout's file: they're kept as they are, read in the same transaction as the write
+    // (so an upload at the same moment isn't undone).
+    if kind == Kind::Handouts {
+        let stored = repo.get(Kind::Handouts, &id).await?;
+        if let Some(fields) = body.as_object_mut() {
+            for key in ["filename", "mime"] {
+                fields.insert(key.to_string(), stored[key].clone());
+            }
+        }
+    }
     let doc = repo.update(kind, &id, body).await?;
     repo.commit().await?;
     Ok(Json(doc))
@@ -441,8 +459,14 @@ async fn delete_record(
 ) -> Result<Json<Value>> {
     let kind = kind_from_path(&kind)?;
     let mut repo = app.db.write().await?;
+    // A handout's image goes with it.
+    let file =
+        if kind == Kind::Handouts { repo.get(kind, &id).await?["filename"].as_str().map(str::to_string) } else { None };
     repo.delete(kind, &id).await?;
     repo.commit().await?;
+    if let Some(path) = file.and_then(|f| handout_path(&app.db.files_dir(), &f)) {
+        files::remove(&path);
+    }
     Ok(Json(json!({"deleted": id})))
 }
 
@@ -595,15 +619,8 @@ async fn remove_handout_image(State(app): State<Shared>, UrlPath((id,)): UrlPath
 }
 
 /// Deleting a handout also removes its image file.
-async fn delete_handout(State(app): State<Shared>, UrlPath((id,)): UrlPath<(String,)>) -> Result<Json<Value>> {
-    let mut repo = app.db.write().await?;
-    let doc = repo.get(Kind::Handouts, &id).await?;
-    repo.delete(Kind::Handouts, &id).await?;
-    repo.commit().await?;
-    if let Some(path) = handout_path(&app.db.files_dir(), doc["filename"].as_str().unwrap_or("")) {
-        files::remove(&path);
-    }
-    Ok(Json(json!({"deleted": id})))
+async fn delete_handout(state: State<Shared>, UrlPath((id,)): UrlPath<(String,)>) -> Result<Json<Value>> {
+    delete_record(state, UrlPath(("handouts".to_string(), id))).await
 }
 
 /// The players' screen moving their tokens on a map: `{"moves": [{"id", "c", "r"}]}`. Only
@@ -657,25 +674,12 @@ async fn read_handout(state: State<Shared>, UrlPath((id,)): UrlPath<(String,)>) 
     read_record(state, UrlPath(("handouts".to_string(), id))).await
 }
 
-/// A handout's `filename` and `mime` are the server's (set by an upload), so an edit can't point
-/// it at another handout's file: they're kept as they are, read in the same transaction as the
-/// write (so an upload at the same moment isn't undone).
 async fn update_handout(
-    State(app): State<Shared>,
+    state: State<Shared>,
     UrlPath((id,)): UrlPath<(String,)>,
-    JsonBody(body): JsonBody,
+    body: JsonBody,
 ) -> Result<Json<Value>> {
-    let mut body = object_body(body, true)?.expect("required");
-    let mut repo = app.db.write().await?;
-    let stored = repo.get(Kind::Handouts, &id).await?;
-    if let Some(fields) = body.as_object_mut() {
-        for key in ["filename", "mime"] {
-            fields.insert(key.to_string(), stored[key].clone());
-        }
-    }
-    let doc = repo.update(Kind::Handouts, &id, body).await?;
-    repo.commit().await?;
-    Ok(Json(doc))
+    update_record(state, UrlPath(("handouts".to_string(), id)), body).await
 }
 
 // --------------------------------------------------------------------------- import / export
@@ -922,10 +926,10 @@ async fn guard_writes(headers: HeaderMap, request: Request, next: Next) -> Respo
 /// request with no `Host` (the desktop app's, and the web version's, which don't come over the
 /// network) is let through.
 async fn guard_host(headers: HeaderMap, request: Request, next: Next) -> Response {
+    // The Host header, and the address in the request line (HTTP/2 sends it there instead).
     let host = headers.get(header::HOST).map(|h| h.to_str().unwrap_or("").to_string());
-    if let Some(host) = host
-        && !allowed_host(&host)
-    {
+    let authority = request.uri().authority().map(|a| a.as_str().to_string());
+    if host.iter().chain(&authority).any(|h| !allowed_host(h)) {
         return Error::CrossOrigin.into_response();
     }
     next.run(request).await
@@ -936,10 +940,10 @@ pub fn allowed_host(host: &str) -> bool {
     let name = match host.strip_prefix('[') {
         // [IPv6]:port
         Some(rest) => {
-            return rest
-                .split_once(']')
-                .and_then(|(ip, _)| ip.parse::<std::net::Ipv6Addr>().ok())
-                .is_some_and(|ip| ip.is_loopback());
+            let Some((ip, after)) = rest.split_once(']') else { return false };
+            let port_only = after.is_empty()
+                || after.strip_prefix(':').is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+            return port_only && ip.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| ip.is_loopback());
         }
         None => match host.rsplit_once(':') {
             Some((name, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => name,

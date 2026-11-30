@@ -169,9 +169,16 @@ pub fn builds(build: &indexmap::IndexMap<String, Value>, overrides: &[Override])
     merged(overrides)["classes"].as_array().into_iter().flatten().any(|c| name_of(c) == class)
 }
 
+/// Whether two values are the same kind: both objects, lists, numbers, text or true/false.
+fn same_kind(a: &Value, b: &Value) -> bool {
+    std::mem::discriminant(a) == std::mem::discriminant(b)
+}
+
 /// The bundled data with the edits applied. Each named entry gets `"source"`:
 /// `"bundled"`, `"edited"` or `"added"`; `"hidden"` lists hidden entries and
-/// `"edited_settings"` the changed settings, so the UI can offer to restore them.
+/// `"edited_settings"` the changed settings, so the UI can offer to restore them. A setting edit
+/// that isn't the same kind of value as the bundled one (a damaged edit: text for a list, say) is
+/// passed over, so the page always gets the shape it expects.
 pub fn merged(overrides: &[Override]) -> Value {
     let mut out = bundled().as_object().cloned().unwrap_or_default();
     let mut hidden: Map<String, Value> = Map::new();
@@ -221,6 +228,7 @@ pub fn merged(overrides: &[Override]) -> Value {
     for o in overrides.iter().filter(|o| o.kind == "settings") {
         if let Some(data) = &o.data
             && SETTINGS.contains(&o.key.as_str())
+            && same_kind(data, &bundled()[o.key.as_str()])
         {
             out.insert(o.key.clone(), data.clone());
             edited_settings.push(json!(o.key));
@@ -307,6 +315,15 @@ mod tests {
         assert_eq!(merged["hidden"], json!({"classes": ["Wizard"]}));
         assert_eq!(merged["score_cap"], 22);
         assert_eq!(merged["edited_settings"], json!(["score_cap"]));
+    }
+
+    /// A setting edit of the wrong kind (a damaged one, arriving by sync) isn't used: the page
+    /// always gets the shape it expects.
+    #[test]
+    fn a_setting_of_the_wrong_kind_is_passed_over() {
+        let merged = merged(&[edit("settings", "skills", Some(json!("not a list")))]);
+        assert_eq!(merged["skills"], bundled()["skills"]);
+        assert_eq!(merged["edited_settings"], json!([]));
     }
 
     #[test]

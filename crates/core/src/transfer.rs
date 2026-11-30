@@ -311,6 +311,12 @@ pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Re
         if !full {
             return Err(invalid("only a full backup can replace everything"));
         }
+        // A backup with nothing in it at all (no records, no rules-data edits) would leave nothing:
+        // refused, as it can only be a mistake (or a file made to wipe the data).
+        let held = |key: &str| collections.and_then(|c| c.get(key)).and_then(Value::as_array).map_or(0, Vec::len);
+        if Kind::ALL.iter().map(|k| held(k.plural())).sum::<usize>() + held(RULE_EDITS) == 0 {
+            return Err(invalid("that backup is empty, so it can't replace what's here"));
+        }
     }
     let mode = if mode == Mode::Replace { Mode::Overwrite } else { mode };
     let collections = collections_from(payload)?;
