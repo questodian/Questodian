@@ -81,9 +81,6 @@ enum Command {
 
 #[derive(clap::Args, Default)]
 struct ServeArgs {
-    /// Use 0.0.0.0 to let players on your network connect.
-    #[arg(long, default_value = "127.0.0.1")]
-    host: String,
     #[arg(long, default_value_t = 8765)]
     port: u16,
     /// Don't open a browser window.
@@ -96,8 +93,7 @@ struct ServeArgs {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let command =
-        cli.command.unwrap_or(Command::Serve(ServeArgs { host: "127.0.0.1".into(), port: 8765, ..Default::default() }));
+    let command = cli.command.unwrap_or(Command::Serve(ServeArgs { port: 8765, ..Default::default() }));
     match command {
         Command::Serve(args) => serve(cli.data_dir, args),
         Command::Roll { expressions, times, verbose } => roll(&expressions, times, verbose),
@@ -115,12 +111,6 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
     let web_dir = args.web_dir.unwrap_or_else(|| PathBuf::from("frontend/dist"));
     let ui = if web_dir.join("index.html").is_file() { Ui::Folder(web_dir) } else { Ui::Missing };
 
-    // Shown as localhost where that reaches it (and signing in to Google for sync answers only
-    // there: google.rs).
-    let local =
-        matches!(args.host.as_str(), "127.0.0.1" | "0.0.0.0" | "" | "::" | "[::]" | "::1" | "[::1]" | "localhost");
-    let shown_host = if local { "localhost" } else { &args.host };
-    let url = format!("http://{shown_host}:{}/", args.port);
     let runtime = tokio::runtime::Runtime::new().expect("start the async runtime");
     let result: anyhow::Result<()> = runtime.block_on(async {
         let database = db::Database::open(&data_dir).await?;
@@ -129,8 +119,10 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
         }
         let database_path = database.path.clone();
         let app = App::new(database, ui);
-        let address: SocketAddr = format!("{}:{}", args.host, args.port).parse()?;
-        let listener = tokio::net::TcpListener::bind(address).await?;
+        // This computer only: other devices can't reach it. (Players see maps and handouts in the
+        // players' window, on a second screen: docs/guide/maps-and-handouts.md.)
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", args.port)).await?;
+        let url = format!("http://localhost:{}/", listener.local_addr()?.port());
         println!("Questodian {} running at {url}", env!("CARGO_PKG_VERSION"));
         println!("Database: {}", database_path.display());
         println!("Press Ctrl+C to stop.");

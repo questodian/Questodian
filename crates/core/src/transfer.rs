@@ -301,9 +301,22 @@ type Checked = HashMap<Kind, Vec<(Value, Option<Image>)>>;
 /// written, and the caller's unit of work makes it all-or-nothing.
 pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Result<Value> {
     let asked = mode;
-    // Only a full backup (which has the rules-data edits, even none) can stand for everything.
-    if mode == Mode::Replace && payload.get("collections").and_then(|c| c.get(RULE_EDITS)).is_none() {
-        return Err(invalid("only a full backup can replace everything"));
+    // Only a full backup can stand for everything: Questodian's, with every kind of record and the
+    // rules-data edits (each may be empty), not a file that merely has some of them.
+    if mode == Mode::Replace {
+        let collections = payload.get("collections");
+        let full = payload["format"] == FORMAT
+            && collections.and_then(|c| c.get(RULE_EDITS)).is_some()
+            && Kind::ALL.iter().all(|k| collections.and_then(|c| c.get(k.plural())).is_some_and(Value::is_array));
+        if !full {
+            return Err(invalid("only a full backup can replace everything"));
+        }
+        // A backup with nothing in it at all (no records, no rules-data edits) would leave nothing:
+        // refused, as it can only be a mistake (or a file made to wipe the data).
+        let held = |key: &str| collections.and_then(|c| c.get(key)).and_then(Value::as_array).map_or(0, Vec::len);
+        if Kind::ALL.iter().map(|k| held(k.plural())).sum::<usize>() + held(RULE_EDITS) == 0 {
+            return Err(invalid("that backup is empty, so it can't replace what's here"));
+        }
     }
     let mode = if mode == Mode::Replace { Mode::Overwrite } else { mode };
     let collections = collections_from(payload)?;
@@ -432,6 +445,10 @@ pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Re
 }
 
 pub(crate) fn store_image(dir: &Path, doc: &Value, bytes: &[u8]) -> Result<String> {
+    // The id names the file: only ever a plain id, so it's in the folder.
+    if !valid_id(text(doc, "id")) {
+        return Err(invalid("a handout's id must be 1-64 letters, digits, _ or -"));
+    }
     // The old file's extension, like Python's `Path.suffix` (".png" alone has none).
     let extension = Path::new(text(doc, "filename"))
         .extension()

@@ -99,6 +99,8 @@ pub fn router(app: Shared) -> Router {
         .nest("/api", api)
         .fallback(serve_ui)
         .layer(middleware::from_fn(guard_writes))
+        .layer(middleware::from_fn(guard_host))
+        .layer(middleware::from_fn(security_headers))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(app)
 }
@@ -268,9 +270,9 @@ async fn slots(Valid(body): Valid<ClassesIn>) -> Json<Value> {
 }
 
 async fn encounter_budget(params: Params) -> Result<Json<Value>> {
-    let size = params.int("party_size", 4, i64::MIN, i64::MAX)?;
-    let level = params.int("party_level", 1, i64::MIN, i64::MAX)?;
-    let xp = params.int("xp", 0, i64::MIN, i64::MAX)?;
+    let size = params.int("party_size", 4, 1, 12)?;
+    let level = params.int("party_level", 1, 1, 20)?;
+    let xp = params.int("xp", 0, 0, 1_000_000_000)?;
     Ok(Json(json!({
         "budget": rules::encounter_budget(size, level),
         "difficulty": rules::encounter_difficulty(xp, size, level),
@@ -408,7 +410,14 @@ async fn create_record(
     JsonBody(body): JsonBody,
 ) -> Result<(StatusCode, Json<Value>)> {
     let kind = kind_from_path(&kind)?;
-    let body = object_body(body, false)?;
+    let mut body = object_body(body, false)?;
+    // A handout's file and type are the server's (set by an upload), whatever address this came by.
+    if kind == Kind::Handouts
+        && let Some(fields) = body.as_mut().and_then(Value::as_object_mut)
+    {
+        fields.insert("filename".into(), json!(""));
+        fields.insert("mime".into(), json!(""));
+    }
     let mut repo = app.db.write().await?;
     let doc = repo.create(kind, body).await?;
     repo.commit().await?;
@@ -426,8 +435,19 @@ async fn update_record(
     JsonBody(body): JsonBody,
 ) -> Result<Json<Value>> {
     let kind = kind_from_path(&kind)?;
-    let body = object_body(body, true)?.expect("required");
+    let mut body = object_body(body, true)?.expect("required");
     let mut repo = app.db.write().await?;
+    // A handout's file and type are the server's (set by an upload), so an edit can't point it at
+    // another handout's file: they're kept as they are, read in the same transaction as the write
+    // (so an upload at the same moment isn't undone).
+    if kind == Kind::Handouts {
+        let stored = repo.get(Kind::Handouts, &id).await?;
+        if let Some(fields) = body.as_object_mut() {
+            for key in ["filename", "mime"] {
+                fields.insert(key.to_string(), stored[key].clone());
+            }
+        }
+    }
     let doc = repo.update(kind, &id, body).await?;
     repo.commit().await?;
     Ok(Json(doc))
@@ -439,8 +459,14 @@ async fn delete_record(
 ) -> Result<Json<Value>> {
     let kind = kind_from_path(&kind)?;
     let mut repo = app.db.write().await?;
+    // A handout's image goes with it.
+    let file =
+        if kind == Kind::Handouts { repo.get(kind, &id).await?["filename"].as_str().map(str::to_string) } else { None };
     repo.delete(kind, &id).await?;
     repo.commit().await?;
+    if let Some(path) = file.and_then(|f| handout_path(&app.db.files_dir(), &f)) {
+        files::remove(&path);
+    }
     Ok(Json(json!({"deleted": id})))
 }
 
@@ -565,10 +591,19 @@ async fn handout_file(State(app): State<Shared>, UrlPath((id,)): UrlPath<(String
     let filename = doc["filename"].as_str().unwrap_or("");
     let path = handout_path(&app.db.files_dir(), filename).ok_or_else(|| not_found("this handout has no image yet"))?;
     let bytes = files::read(&path).ok_or_else(|| not_found("this handout has no image yet"))?;
-    let mime = doc["mime"].as_str().filter(|m| !m.is_empty()).map(String::from);
-    let mime = mime.unwrap_or_else(|| mime_guess::from_path(&path).first_or_octet_stream().essence_str().to_string());
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache".to_string())], Body::from(bytes))
-        .into_response())
+    // Only ever served as one of the image types, whatever the record says (it may come from an
+    // import or another device): the one recorded if it's one of them, else by the file's
+    // extension. An SVG, which can hold script, can't run any even opened on its own.
+    let by_type = IMAGE_TYPES.iter().find(|(m, _)| doc["mime"].as_str() == Some(*m));
+    let by_name = IMAGE_TYPES.iter().find(|(_, extension)| filename.to_ascii_lowercase().ends_with(extension));
+    let mime = by_type.or(by_name).map_or("application/octet-stream", |(m, _)| *m);
+    let mut response =
+        ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], Body::from(bytes)).into_response();
+    if mime == "image/svg+xml" {
+        let policy = header::HeaderValue::from_static("sandbox; default-src 'none'; style-src 'unsafe-inline'");
+        response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
+    Ok(response)
 }
 
 /// Take a handout's image away (to draw a map instead): the record forgets it and the file goes.
@@ -584,15 +619,8 @@ async fn remove_handout_image(State(app): State<Shared>, UrlPath((id,)): UrlPath
 }
 
 /// Deleting a handout also removes its image file.
-async fn delete_handout(State(app): State<Shared>, UrlPath((id,)): UrlPath<(String,)>) -> Result<Json<Value>> {
-    let mut repo = app.db.write().await?;
-    let doc = repo.get(Kind::Handouts, &id).await?;
-    repo.delete(Kind::Handouts, &id).await?;
-    repo.commit().await?;
-    if let Some(path) = handout_path(&app.db.files_dir(), doc["filename"].as_str().unwrap_or("")) {
-        files::remove(&path);
-    }
-    Ok(Json(json!({"deleted": id})))
+async fn delete_handout(state: State<Shared>, UrlPath((id,)): UrlPath<(String,)>) -> Result<Json<Value>> {
+    delete_record(state, UrlPath(("handouts".to_string(), id))).await
 }
 
 /// The players' screen moving their tokens on a map: `{"moves": [{"id", "c", "r"}]}`. Only
@@ -890,6 +918,64 @@ async fn guard_writes(headers: HeaderMap, request: Request, next: Next) -> Respo
     }
     next.run(request).await
 }
+
+/// Refuse requests addressed to anything but this computer. A website can point its own name at
+/// this computer (DNS rebinding) and so get past the `Origin` check, as its pages and the request
+/// then share a name; it can't make the browser send `localhost`. Allowed: `localhost` and names
+/// under it (the desktop app's `questodian.localhost`), and loopback addresses (127.x, [::1]). A
+/// request with no `Host` (the desktop app's, and the web version's, which don't come over the
+/// network) is let through.
+async fn guard_host(headers: HeaderMap, request: Request, next: Next) -> Response {
+    // The Host header, and the address in the request line (HTTP/2 sends it there instead).
+    let host = headers.get(header::HOST).map(|h| h.to_str().unwrap_or("").to_string());
+    let authority = request.uri().authority().map(|a| a.as_str().to_string());
+    if host.iter().chain(&authority).any(|h| !allowed_host(h)) {
+        return Error::CrossOrigin.into_response();
+    }
+    next.run(request).await
+}
+
+/// Whether a `Host` header names this computer (see [`guard_host`]).
+pub fn allowed_host(host: &str) -> bool {
+    let name = match host.strip_prefix('[') {
+        // [IPv6]:port
+        Some(rest) => {
+            let Some((ip, after)) = rest.split_once(']') else { return false };
+            let port_only = after.is_empty()
+                || after.strip_prefix(':').is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+            return port_only && ip.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| ip.is_loopback());
+        }
+        None => match host.rsplit_once(':') {
+            Some((name, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => name,
+            _ => host,
+        },
+    }
+    .to_ascii_lowercase();
+    name.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
+        || name == "localhost"
+        || name.ends_with(".localhost")
+}
+
+/// Headers on every response: no guessing a file's type from its contents, no showing the app
+/// inside another site's frame, no sending its addresses to other sites. Pages also get a content
+/// security policy: scripts and styles only from the app (styles also inline, as React sets them),
+/// and connections only to the app and Google Drive (sync).
+async fn security_headers(request: Request, next: Next) -> Response {
+    let page = !request.uri().path().starts_with("/api/");
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
+    headers.insert(header::X_FRAME_OPTIONS, header::HeaderValue::from_static("DENY"));
+    headers.insert(header::REFERRER_POLICY, header::HeaderValue::from_static("no-referrer"));
+    if page && !headers.contains_key(header::CONTENT_SECURITY_POLICY) {
+        headers.insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static(PAGE_POLICY));
+    }
+    response
+}
+
+const PAGE_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+    img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://www.googleapis.com; \
+    object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /// `http://localhost:8765/x` -> `localhost:8765`; anything without a scheme -> "".
 fn host_of(url: &str) -> String {

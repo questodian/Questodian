@@ -210,7 +210,7 @@ function SyncPanel() {
   /** The app on this computer signs in (the desktop app, `questodian serve`), not the page. */
   const desktop = signsInHere();
   /** Whether this copy can sign in: it was built with the client's secret ("yes" or "unbuilt"), or
-   *  it's a players' device on `questodian serve`, which can't ("elsewhere"). */
+   *  the app refused this page (only its own pages on this computer get the sign-in: "elsewhere"). */
   const [canSignIn, setCanSignIn] = useState<"yes" | "unbuilt" | "elsewhere">("yes");
   useEffect(() => {
     // Google's script loads before the tap that signs in, so its window opens straight away.
@@ -260,7 +260,7 @@ function SyncPanel() {
           ) : (
             <p className="muted small">
               {canSignIn === "elsewhere"
-                ? "Sync is set up on the computer Questodian runs on; this device sees the changes it brings in."
+                ? "Questodian refused this page Google sign-in: open Questodian on this computer at http://localhost (or the desktop app) to set up sync."
                 : "This copy of Questodian was built without Google sign-in, so it can't sync."}
             </p>
           )}

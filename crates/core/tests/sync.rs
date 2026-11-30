@@ -745,3 +745,44 @@ async fn a_handouts_old_image_comes_back_from_the_folder() {
     assert_eq!(out["image"], false);
     assert_eq!(get(&a, Kind::Handouts, &id).await.unwrap()["filename"], "");
 }
+
+/// A change file can only come from the user's own Drive folder, but whatever is in one: an id
+/// that would name a file outside the handouts folder, a stamp that would win every conflict for
+/// ever, an image name that isn't one, or a rules edit that isn't an entry are passed over (as
+/// every device passes them), and sync carries on.
+#[tokio::test]
+async fn a_change_file_that_isnt_questodians_can_do_no_harm() {
+    let b = device().await;
+    let png = vec![137u8, 80, 78, 71, 1, 2, 3];
+    let mut folder = Folder::new();
+    let file = json!({
+        "format": sync::FORMAT, "version": sync::VERSION, "device": "intruder", "seq": 1,
+        "changes": [
+            {"kind": "handouts", "id": "../../escaped", "stamp": 1, "image": "image-x.png",
+             "doc": {"title": "Out", "filename": "image-x.png"}},
+            {"kind": "campaigns", "id": "forever", "stamp": i64::MAX, "doc": {"name": "Forever"}},
+            {"kind": "handouts", "id": "odd-image", "stamp": 1, "image": "../../not-an-image",
+             "doc": {"title": "No image"}},
+            {"kind": "rule_overrides", "id": "[\"classes\",\"Fighter\"]", "stamp": 1,
+             "doc": {"data": "not an entry", "updated": "2026-01-01T00:00:00Z"}},
+            {"kind": "campaigns", "id": "fine", "stamp": 1, "doc": {"name": "Fine"}},
+        ],
+    });
+    folder.insert("changes-intruder-000000001.json".into(), serde_json::to_vec(&file).unwrap());
+    folder.insert("image-x.png".into(), png);
+    sync(&b, &mut folder).await;
+
+    assert!(get(&b, Kind::Campaigns, "fine").await.is_some(), "the rest of the file applies");
+    assert!(get(&b, Kind::Campaigns, "forever").await.is_none());
+    let no_image = get(&b, Kind::Handouts, "odd-image").await.expect("taken, without the image");
+    assert_eq!(no_image["filename"], "");
+    let outside = b._dir.path().parent().unwrap();
+    assert!(!outside.join("escaped").exists() && !b._dir.path().join("escaped").exists());
+    // The bad rules edit is kept as it came (a newer version's might be like that), and the rules
+    // still load, with Fighter as bundled.
+    let edits = b.db.read().await.unwrap().rule_overrides().await.unwrap();
+    assert_eq!(edits.len(), 1, "the edit arrived");
+    let rules = questodian_core::builder::merged(&edits);
+    let fighter = rules["classes"].as_array().unwrap().iter().find(|e| e["name"] == "Fighter").unwrap();
+    assert_eq!(fighter["source"], "bundled");
+}

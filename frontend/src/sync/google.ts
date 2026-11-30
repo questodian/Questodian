@@ -158,8 +158,8 @@ async function desktop<T>(method: string, path: string): Promise<T> {
   const res = await fetch(`/desktop/google${path}`, { method });
   const data = (await res.json().catch(() => ({}))) as T & { detail?: string };
   if (res.status === 401) throw new DriveError(401, data.detail || "sign in to Google again");
-  // `questodian serve` signs in only for a browser on its own computer, not players' devices.
-  if (res.status === 403) throw new DriveError(403, "sync is set up on the computer Questodian runs on");
+  // The app gives the sign-in only to its own pages, reached as localhost (crates/cli/src/google.rs).
+  if (res.status === 403) throw new DriveError(403, "open Questodian at http://localhost to set up sync");
   if (!res.ok) throw new Error(data.detail || `${res.status}`);
   return data;
 }

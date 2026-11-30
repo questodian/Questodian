@@ -48,6 +48,7 @@ Behaviour around the routes that must carry over:
 
 - Errors are `{"detail": "..."}`: not found → 404, bad input → 400. FastAPI's own validation errors are 422 with a list; the UI handles both (`frontend/src/api.ts`).
 - Writes (`POST/PUT/DELETE` on `/api/`) with an `Origin` whose host differs from `Host` get 403. Bodies over 20 MB get 413.
+- (Since the Rust port, not in the Python version:) `serve` listens on this computer only (`--host` is gone), and a request whose `Host` isn't `localhost`, a `.localhost` name or a loopback address gets 403, as a website can point its own name at this computer (DNS rebinding). Every response has `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; pages also get a content security policy (`server::security_headers`). Handout images are served only as image types, an SVG with `Content-Security-Policy: sandbox`.
 - Any other path serves a file from the built UI, else `index.html`.
 
 ## 2. Architecture
@@ -84,7 +85,8 @@ relative URLs. The plan is to keep that unchanged:
 Either way, the **players' screen** (other devices on the network) needs a real
 HTTP
 server. That stays an opt-in `serve --host 0.0.0.0`, like today, using the same
-`Router`.
+`Router`. (Later: network mode was removed on 2026-11-30. `serve` answers this computer only, and
+the players' view goes on a second screen.)
 
 **Native bridge.** One UI change: `frontend/src/dm/docs2.tsx:295` calls
 `window.pywebview.api.project(url)` to open the players' window. It gets a Tauri
@@ -210,7 +212,7 @@ Each one ends green on `cargo test`, the existing `make check`, and its parity c
 | M1 | **No-database endpoints.** dice, rules, SRD, `meta`, `roll`, `stats`, `derive`, `slots`, `encounter-budget`, SRD routes, error shape, write guard, UI serving | Golden diff identical; Rules & SRD and Dice pages work in Tauri |
 | M2 | **Database and records.** open/check `alembic_version`, pragmas, entities, lenient schemas, generic CRUD for all 11 kinds | API tests for records pass on Rust; fixture databases read back identically |
 | M3 | **Game logic.** encounter actions, awards, log, rests, PC HP sync | `game` tests ported and passing; DM screen flows pass `ui-tester` |
-| M4 | **Handouts and players' window.** upload/serve/delete files, projection, native second window, opt-in LAN server | Players' screen works from a second window and from another device |
+| M4 | **Handouts and players' window.** upload/serve/delete files, projection, native second window, opt-in LAN server (the LAN server was removed later, on 2026-11-30) | Players' screen works from a second window and from another device |
 | M5 | **Import/export.** bundle v1/v2, modes, id remapping, images, Markdown | Round trip Python→Rust→Python identical; `data-guardian` review |
 | M6 | **CLI.** `serve`, `roll`, `calc`, `srd`, `export`, `import` | Same output as the Python CLI for the same commands |
 | M7 | **Release.** `tauri-action` matrix (Windows, macOS Intel/ARM, Linux x64/ARM on Ubuntu 22.04), migrations move to Rust, Python retired | Installers tested on each OS |

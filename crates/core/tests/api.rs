@@ -607,3 +607,179 @@ async fn a_cloud_backups_images_come_by_name_so_large_ones_restore() {
         2
     );
 }
+
+/// A request with headers, and its status, headers and body.
+async fn with_headers(
+    router: &Router,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Vec<u8>,
+) -> axum::response::Response {
+    let mut request = Request::builder().method(method).uri(path);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    router.clone().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap()
+}
+
+#[tokio::test]
+async fn only_this_computer_is_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let status = |host: &'static str| {
+        let router = router.clone();
+        async move { with_headers(&router, Method::GET, "/api/meta", &[("host", host)], vec![]).await.status() }
+    };
+    for host in ["localhost:8765", "LOCALHOST:8765", "127.0.0.1:8765", "[::1]:8765", "questodian.localhost"] {
+        assert_eq!(status(host).await, StatusCode::OK, "{host}");
+    }
+    // A website's own name pointed at this computer (DNS rebinding) is refused, reads included, as
+    // is anything addressed to another computer.
+    for host in [
+        "evil.example:8765",
+        "evil.example",
+        "localhost.evil.example",
+        "192.168.1.20:8765",
+        "dm-laptop.local:8765",
+        "[2001:db8::1]:8765",
+        "[::1]evil.example",
+        "[::1]:8765@evil.example",
+    ] {
+        assert_eq!(status(host).await, StatusCode::FORBIDDEN, "{host}");
+    }
+    // The address in the request line counts too (HTTP/2 sends it there instead of Host).
+    let request = Request::builder().uri("http://evil.example/api/meta").body(Body::empty()).unwrap();
+    assert_eq!(router.clone().oneshot(request).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let request = Request::builder().uri("questodian://localhost/api/meta").body(Body::empty()).unwrap();
+    assert_eq!(router.clone().oneshot(request).await.unwrap().status(), StatusCode::OK, "the desktop app's address");
+    // No Host: the desktop app's and the web version's requests, which don't come over the network.
+    let (status, _) = call(&router, Method::GET, "/api/meta", None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn responses_carry_security_headers_and_pages_a_content_policy() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let api = with_headers(&router, Method::GET, "/api/meta", &[], vec![]).await;
+    assert_eq!(api.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(api.headers()["x-frame-options"], "DENY");
+    assert!(api.headers().get("content-security-policy").is_none());
+    let page = with_headers(&router, Method::GET, "/characters", &[], vec![]).await;
+    let policy = page.headers()["content-security-policy"].to_str().unwrap();
+    assert!(policy.contains("script-src 'self'") && policy.contains("frame-ancestors 'none'"), "{policy}");
+}
+
+#[tokio::test]
+async fn handout_files_are_served_only_as_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let (_, handout) = call(&router, Method::POST, "/api/handouts", Some(json!({"title": "Map"}))).await;
+    let id = handout["id"].as_str().unwrap().to_string();
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#.to_vec();
+    let (status, _) = raw(&router, Method::PUT, &format!("/api/handouts/{id}/file"), svg, "image/svg+xml").await;
+    assert_eq!(status, StatusCode::OK);
+    // An edit can't change the type it's served as, nor point it at another file.
+    let mut edited = handout.clone();
+    edited["mime"] = json!("text/html");
+    edited["filename"] = json!("someone-else.png");
+    let (status, saved) = call(&router, Method::PUT, &format!("/api/handouts/{id}"), Some(edited)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["mime"], "image/svg+xml");
+    assert!(saved["filename"].as_str().unwrap().starts_with(&id));
+    // An SVG opened on its own can't run its script.
+    let file = with_headers(&router, Method::GET, &format!("/api/handouts/{id}/file"), &[], vec![]).await;
+    assert_eq!(file.headers()["content-type"], "image/svg+xml");
+    assert!(file.headers()["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+    // A new handout can't name a file either, nor can any address reach the record by another name
+    // (`handout%73` is `handouts`): the server keeps the file and type.
+    let (_, made) = call(
+        &router,
+        Method::POST,
+        "/api/handouts",
+        Some(json!({"title": "Bad", "filename": "../../x.png", "mime": "text/html"})),
+    )
+    .await;
+    assert_eq!((&made["filename"], &made["mime"]), (&json!(""), &json!("")));
+    let mut sneaky = saved.clone();
+    sneaky["filename"] = json!("someone-else.png");
+    let (status, kept) = call(&router, Method::PUT, &format!("/api/handout%73/{id}"), Some(sneaky)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kept["filename"], saved["filename"]);
+    // Deleting by that address takes the image file with it.
+    let (status, _) = call(&router, Method::DELETE, &format!("/api/handout%73/{id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(std::fs::read_dir(dir.path().join("handouts")).unwrap().count(), 0, "no image left behind");
+    // A record that names a file outside the folder isn't taken, whatever the route.
+    let file = json!({"format": "questodian", "version": 1, "collections": {"handouts": [{"id": "h2", "title": "Bad", "filename": "../../x.png"}]}});
+    let (status, _) = call(&router, Method::POST, "/api/import", Some(file)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn only_a_full_backup_can_replace_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    call(&router, Method::POST, "/api/campaigns", Some(json!({"name": "Kept"}))).await;
+    let partial = json!({"format": "questodian", "version": 1, "collections": {"rule_overrides": []}});
+    let (status, _) = call(&router, Method::POST, "/api/import?mode=replace", Some(partial)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, campaigns) = call(&router, Method::GET, "/api/campaigns", None).await;
+    assert_eq!(campaigns["campaigns"].as_array().map(Vec::len), Some(1), "nothing was removed");
+    // Nor can one with every kind of record but no records at all.
+    let empty = json!({"format": "questodian", "version": 1, "collections": {
+        "campaigns": [], "sessions": [], "characters": [], "handbook": [], "scenes": [], "npcs": [],
+        "monsters": [], "notes": [], "encounters": [], "trackers": [], "handouts": [], "rule_overrides": []}});
+    let (status, _) = call(&router, Method::POST, "/api/import?mode=replace", Some(empty)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // A real full backup still can.
+    let (_, backup) = call(&router, Method::GET, "/api/export", None).await;
+    let (status, _) = call(&router, Method::POST, "/api/import?mode=replace", Some(backup)).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn encounter_budget_inputs_are_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let (status, _) =
+        call(&router, Method::GET, "/api/encounter-budget?party_size=9223372036854775807&party_level=5", None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) =
+        call(&router, Method::GET, "/api/encounter-budget?party_size=4&party_level=5&xp=1000", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Numbers at the very ends of what fits don't crash the server (they did in a debug build).
+#[tokio::test]
+async fn extreme_numbers_dont_crash_the_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let (_, enc) = call(&router, Method::POST, "/api/encounters", Some(json!({"name": "E"}))).await;
+    let eid = enc["id"].as_str().unwrap().to_string();
+    let (_, enc) = call(
+        &router,
+        Method::POST,
+        &format!("/api/encounters/{eid}/action"),
+        Some(json!({"action": "add", "combatant": {"name": "Ogre", "hp": 10, "max_hp": 10}})),
+    )
+    .await;
+    let cid = enc["combatants"][0]["id"].as_str().unwrap_or_default().to_string();
+    for amount in [i64::MIN, i64::MAX] {
+        let (status, body) = call(
+            &router,
+            Method::POST,
+            &format!("/api/encounters/{eid}/action"),
+            Some(json!({"action": "hp", "id": cid, "amount": amount})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{amount}: {body}");
+    }
+    let (_, ch) = call(&router, Method::POST, "/api/characters",
+        Some(json!({"name": "Big", "hit_dice": {"total": "1d10", "remaining": i64::MAX}, "initiative_misc": i64::MAX, "speed": i64::MIN}))).await;
+    let id = ch["id"].as_str().unwrap().to_string();
+    let (status, body) =
+        call(&router, Method::POST, &format!("/api/characters/{id}/rest"), Some(json!({"type": "long"}))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

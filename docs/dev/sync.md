@@ -86,9 +86,9 @@ The core does no networking: the page holds the cloud's sign-in and moves the fi
   version (`signsInHere` in `sync/google.ts`).
 - **`serve` answers them only for this computer** (`crates/cli/src/google.rs`): a request from a
   loopback address, to `localhost`, `127.0.0.1` or `[::1]` (not a name another site could point at
-  this computer), with no `Origin` or the app's own. Anything else gets 403, so with `--host
-  0.0.0.0` players' devices can't get the token; their Sync panel says sync is set up on the
-  computer Questodian runs on. It does answer any program on this computer, other users' included:
+  this computer), with no `Origin` or the app's own. Anything else gets 403. `serve` listens on this
+  computer only, so this is a second guard; a page that gets a 403 anyway says sync is set up on
+  the computer Questodian runs on. It does answer any program on this computer, other users' included:
   the same is true of `/api`, which holds the campaigns, and the token reaches only Questodian's
   folder in Drive.
 - **Each browser connects with a tap** (sync settings are per page, in `localStorage`). A page
@@ -98,6 +98,12 @@ The core does no networking: the page holds the cloud's sign-in and moves the fi
   database, so both can sync at once if both are connected: `outgoing` runs in `BEGIN IMMEDIATE`,
   so they never send the same change file name; at worst one's `sent` is refused (an error that
   clears on the next sync) and a change file is sent twice, which other devices apply once.
+- **Change files are checked as they're applied:** a change whose id isn't a record id, whose
+  image name isn't one, or whose stamp is further than the year 3000 from 1970 (`MAX_STAMP`) is
+  passed over by every device; no stamp sent is past that limit either. Left as it is: a change
+  stamped exactly at the limit can't be beaten, only tied, and a tie goes by device name, so
+  devices could disagree on that record until another edit. Only a crafted file in the user's own
+  Drive folder (whose author could write anything there) or a clock past the year 3000 makes one.
 - **The desktop client's secret** isn't in the repository. Release builds get it from the
   `GOOGLE_DESKTOP_CLIENT_SECRET` Actions secret; local builds from a `.google-desktop-secret` file
   at the top of the repository, or of the main checkout when building in a git worktree (git

@@ -205,7 +205,7 @@ const EXHAUSTION_2014: [&str; 6] = [
 // --------------------------------------------------------------------------- small calculations
 
 pub fn ability_modifier(score: i64) -> i64 {
-    (score - 10).div_euclid(2)
+    score.saturating_sub(10).div_euclid(2)
 }
 
 pub fn proficiency_bonus(level: i64) -> i64 {
@@ -316,7 +316,7 @@ pub fn exhaustion_effects(level: i64, edition: Edition) -> Exhaustion {
 pub fn exhausted_speed(speed: i64, level: i64, edition: Edition) -> i64 {
     let level = level.clamp(0, 6);
     match edition {
-        Edition::E2024 => (speed - 5 * level).max(0),
+        Edition::E2024 => speed.saturating_sub(level.saturating_mul(5)).max(0),
         Edition::E2014 if level >= 5 => 0,
         Edition::E2014 if level >= 2 => speed.div_euclid(2),
         Edition::E2014 => speed,
@@ -406,7 +406,7 @@ pub fn derive(ch: &Character, edition: Edition) -> Derived {
     // Trades covers any such check (classes/bard); the 2024 feature only covers skills.
     let jack = if ch.jack_of_all_trades && edition == Edition::E2014 { half } else { 0 };
     let checks = ABILITIES.iter().map(|&a| (a.to_string(), modifier(a) + jack - penalty)).collect();
-    let initiative = modifier("dex") + ch.initiative_misc + jack;
+    let initiative = modifier("dex").saturating_add(ch.initiative_misc).saturating_add(jack);
     let passive_minus = if edition == Edition::E2014 && ch.exhaustion >= 1 { 5 } else { 0 };
 
     let spell = ABILITIES.contains(&ch.spellcasting.ability.as_str()).then(|| {
@@ -430,7 +430,7 @@ pub fn derive(ch: &Character, edition: Edition) -> Derived {
         speed: exhausted_speed(ch.speed, ch.exhaustion, edition),
         exhaustion: exhaustion_effects(ch.exhaustion, edition).effects,
         // Every SRD race and species is Small or Medium, which carry the same (Str x 15).
-        carrying_capacity: score("str") * 15,
+        carrying_capacity: score("str").saturating_mul(15),
         next_level_xp: xp_for_next_level(level),
     }
 }
@@ -448,7 +448,7 @@ pub struct Budget {
 pub fn encounter_budget(party_size: i64, party_level: i64) -> Budget {
     let (low, moderate, high) = XP_BUDGET[(party_level.clamp(1, 20) - 1) as usize];
     let size = party_size.max(1);
-    Budget { low: low * size, moderate: moderate * size, high: high * size }
+    Budget { low: low.saturating_mul(size), moderate: moderate.saturating_mul(size), high: high.saturating_mul(size) }
 }
 
 /// "low", "moderate" or "high": the smallest budget the XP fits. Around those, the app's

@@ -2,10 +2,10 @@
 //! the desktop app's (`/desktop/google/…`, questodian-google), and the same sign-in (signing in
 //! with one signs in the other).
 //!
-//! The server can be open to the network (`--host 0.0.0.0`, for players' devices), and these
-//! routes hand out a Google access token, so they answer only a browser on this computer that
-//! reached the app as `localhost` (not by a name another site could point at this computer), and
-//! only the app's own page: anything else gets 403.
+//! These routes hand out a Google access token, so they answer only a browser on this computer
+//! that reached the app as `localhost` (not by a name another site could point at this computer),
+//! and only the app's own page: anything else gets 403. (The server listens on this computer only,
+//! so this is a second guard.)
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -76,7 +76,7 @@ fn from_this_computer(peer: SocketAddr, headers: &HeaderMap) -> bool {
     };
     let local_name = matches!(name, "localhost" | "127.0.0.1" | "[::1]");
     let own_page = text(header::ORIGIN).is_none_or(|origin| origin == format!("http://{host}"));
-    // An IPv4 browser reaching a server listening on IPv6 (`--host ::`) shows as ::ffff:127.0.0.1.
+    // An IPv4-mapped loopback address (::ffff:127.0.0.1) counts as this computer too.
     peer.ip().to_canonical().is_loopback() && local_name && own_page
 }
 

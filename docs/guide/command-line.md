@@ -21,7 +21,9 @@ database somewhere other than the usual place.
 
 ## serve
 
-Starts the web app and opens it in your browser (this is what runs if you give no command).
+Starts the web app and opens it in your browser (this is what runs if you give no command). It
+answers this computer only; for players, show maps and handouts on a second screen (see
+[Maps and handouts](maps-and-handouts.md#showing-it-to-players)).
 
 The command doesn't contain the UI itself: it serves the built UI from `frontend/dist` in the
 folder you run it from. Run it from the source folder after building the UI (`make run` does
@@ -31,7 +33,6 @@ API still works.
 | Option | What it does |
 |---|---|
 | `--port <port>` | Listen on another port (default 8765) |
-| `--host 0.0.0.0` | Let other devices on your network connect, such as a TV showing handouts. There's no password: only do this on a network you trust |
 | `--no-browser` | Don't open a browser window |
 | `--web-dir <folder>` | Serve the built UI from this folder (default `frontend/dist`) |
 

@@ -30,8 +30,7 @@ Google's page: sign in, allow Questodian its folder, and come back once the page
 connected. It stays signed in from then on (in your system's keychain), until you disconnect or
 withdraw its access in your Google account. The two share the sign-in, as they share your data
 folder: if one is signed in, **Connect Google Drive** in the other connects straight away, and
-**Disconnect** in either signs both out. With `serve`, sync is set up from a browser on the
-computer it runs on; other devices connected to it (players' screens) don't sign in.
+**Disconnect** in either signs both out.
 
 **In the web version, every hour**, Google asks it to sign in again. Sync then shows **Paused**: tap
 **Carry on syncing**. A Google window opens and closes by itself; nothing to click. Changes made
