@@ -23,6 +23,11 @@ pub fn remove(path: &Path) {
     imp::remove(path)
 }
 
+/// Remove every file in the folder `dir` (not in folders inside it); none there is fine.
+pub fn empty_folder(dir: &Path) {
+    imp::empty_folder(dir)
+}
+
 #[cfg(not(target_family = "wasm"))]
 mod imp {
     use std::path::Path;
@@ -42,6 +47,14 @@ mod imp {
 
     pub fn remove(path: &Path) {
         let _ = std::fs::remove_file(path);
+    }
+
+    pub fn empty_folder(dir: &Path) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
     }
 }
 
@@ -92,6 +105,17 @@ mod imp {
 
     pub fn remove(path: &Path) {
         let _ = with(|conn| conn.execute("DELETE FROM files WHERE path = ?", [key(path)]));
+    }
+
+    pub fn empty_folder(dir: &Path) {
+        // Paths are the folder, a separator, and a name with no separator in it.
+        let prefix = format!("{}/", key(dir).trim_end_matches('/'));
+        let _ = with(|conn| {
+            conn.execute(
+                "DELETE FROM files WHERE substr(path, 1, length(?1)) = ?1 AND instr(substr(path, length(?1) + 1), '/') = 0",
+                [&prefix],
+            )
+        });
     }
 
     /// Remove every file but these. With none to keep, nothing goes: an empty list more likely
