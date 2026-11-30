@@ -98,6 +98,12 @@ The core does no networking: the page holds the cloud's sign-in and moves the fi
   database, so both can sync at once if both are connected: `outgoing` runs in `BEGIN IMMEDIATE`,
   so they never send the same change file name; at worst one's `sent` is refused (an error that
   clears on the next sync) and a change file is sent twice, which other devices apply once.
+- **Change files are checked as they're applied:** a change whose id isn't a record id, whose
+  image name isn't one, or whose stamp is further than the year 3000 from 1970 (`MAX_STAMP`) is
+  passed over by every device; no stamp sent is past that limit either. Left as it is: a change
+  stamped exactly at the limit can't be beaten, only tied, and a tie goes by device name, so
+  devices could disagree on that record until another edit. Only a crafted file in the user's own
+  Drive folder (whose author could write anything there) or a clock past the year 3000 makes one.
 - **The desktop client's secret** isn't in the repository. Release builds get it from the
   `GOOGLE_DESKTOP_CLIENT_SECRET` Actions secret; local builds from a `.google-desktop-secret` file
   at the top of the repository, or of the main checkout when building in a git worktree (git
