@@ -38,8 +38,11 @@ version tag.
    If a build job is cancelled or fails, for instance because no macOS machine was free, use
    **Re-run failed jobs**. The re-run uploads into the same draft.
 5. **Check the draft:** every installer is there, each update file has its `.sig`, and the last job
-   (**Check latest.json lists every platform**) passed.
-6. **Write the release notes** and **publish**, with **Set as the latest release** ticked. Installed
+   (**Check latest.json and the downloads table**) passed: it also checks that every file the
+   notes' table of downloads names is attached.
+6. **Write the release notes** above the table of downloads the draft starts with (from
+   `.github/release-downloads.md`, with this version in the file names; if the builds' file names
+   ever change, change it there), and **publish**, with **Set as the latest release** ticked. Installed
    copies only see published releases, so a draft is never offered as an update.
 
 ## The web version
