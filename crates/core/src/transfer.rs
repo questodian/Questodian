@@ -348,7 +348,14 @@ pub async fn import_data(repo: &mut Repo<'_>, payload: &Value, mode: Mode) -> Re
                     repo.remove_on_commit(path);
                     Some(Image::Bytes(bytes))
                 }
-                _ if kind == Kind::Handouts && raw.get("keep_image") == Some(&json!(true)) => Some(Image::Keep),
+                // Marked to keep the image here (the export couldn't read it), or naming an image
+                // without its data (a single-record export): the image here stays. One that names
+                // none has none.
+                _ if kind == Kind::Handouts
+                    && (raw.get("keep_image") == Some(&json!(true)) || !text(raw, "filename").is_empty()) =>
+                {
+                    Some(Image::Keep)
+                }
                 _ => None,
             };
             let doc = kind.normalize(raw.clone()).map_err(|e| invalid(format!("invalid record: {e}")))?;
@@ -504,48 +511,56 @@ pub(crate) fn store_image(dir: &Path, doc: &Value, bytes: &[u8]) -> Result<Strin
 
 /// Give every record a new id and rewrite the references between them.
 fn remap_ids(docs: &mut Checked) {
-    let mut remap: HashMap<String, String> = HashMap::new();
+    // Old ids by kind: a campaign and a note could share an id, and each link says which it means.
+    let mut remap: HashMap<(Kind, String), String> = HashMap::new();
     for kind in Kind::ALL {
         for (doc, _) in docs.get_mut(&kind).into_iter().flatten() {
             let old = Some(text(doc, "id").to_string()).filter(|s| !s.is_empty()).unwrap_or_else(new_id);
             let fresh = new_id();
-            remap.insert(old, fresh.clone());
+            remap.insert((kind, old), fresh.clone());
             doc["id"] = json!(fresh);
         }
     }
-    let swap = |value: &mut Value| {
-        if let Some(new) = value.as_str().and_then(|old| remap.get(old)) {
+    let swap = |value: &mut Value, target: Kind| {
+        if let Some(new) = value.as_str().and_then(|old| remap.get(&(target, old.to_string()))) {
             *value = json!(new);
         }
     };
     for (kind, list) in docs.iter_mut() {
         for (doc, _) in list {
-            for (field, _) in LINKS {
+            for (field, target) in LINKS {
                 if let Some(link) = doc.get_mut(field) {
-                    swap(link);
+                    swap(link, target);
                 }
             }
             match kind {
-                Kind::Campaigns => {
-                    doc["players"].as_array_mut().into_iter().flatten().for_each(|p| swap(&mut p["character_id"]))
+                Kind::Campaigns => doc["players"]
+                    .as_array_mut()
+                    .into_iter()
+                    .flatten()
+                    .for_each(|p| swap(&mut p["character_id"], Kind::Characters)),
+                Kind::Sessions => {
+                    doc["attendance"].as_array_mut().into_iter().flatten().for_each(|a| swap(a, Kind::Characters))
                 }
-                Kind::Sessions => doc["attendance"].as_array_mut().into_iter().flatten().for_each(swap),
                 Kind::Encounters => {
                     for c in doc["combatants"].as_array_mut().into_iter().flatten() {
-                        for field in ["character_id", "monster_id", "npc_id"] {
-                            swap(&mut c[field]);
+                        for (field, target) in
+                            [("character_id", Kind::Characters), ("monster_id", Kind::Monsters), ("npc_id", Kind::Npcs)]
+                        {
+                            swap(&mut c[field], target);
                         }
                     }
                 }
                 Kind::Handouts => {
                     let tokens = doc.get_mut("map").and_then(|m| m.get_mut("tokens")).and_then(Value::as_array_mut);
                     for link in tokens.into_iter().flatten().filter_map(|t| t.get_mut("character_id")) {
-                        swap(link);
+                        swap(link, Kind::Characters);
                     }
                 }
                 Kind::Npcs => {
                     if let Some(id) = text(doc, "stat_ref").strip_prefix("monster:") {
-                        let id = remap.get(id).cloned().unwrap_or_else(|| id.to_string());
+                        let id =
+                            remap.get(&(Kind::Monsters, id.to_string())).cloned().unwrap_or_else(|| id.to_string());
                         doc["stat_ref"] = json!(format!("monster:{id}"));
                     }
                 }

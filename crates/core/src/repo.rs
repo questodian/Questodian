@@ -325,8 +325,25 @@ impl<'a> Repo<'a> {
         if !self.exists(kind, id).await? {
             return Err(not_found(format!("{} {id} not found", kind.singular())));
         }
+        // A handout's image goes with it, and so do the images of a campaign's handouts (the
+        // database removes those handouts with it), once the deletion is saved.
+        let images: Vec<String> = match kind {
+            Kind::Handouts | Kind::Campaigns => {
+                let column = if kind == Kind::Handouts { "id" } else { "campaign_id" };
+                let sql = format!("SELECT filename FROM {} WHERE {column} = ?", Kind::Handouts.table());
+                let mut statement = self.conn().prepare_cached(&sql)?;
+                let names = statement.query_map([id], |row| row.get::<_, String>(0))?;
+                names.collect::<rusqlite::Result<_>>()?
+            }
+            _ => Vec::new(),
+        };
         let sql = format!("DELETE FROM {} WHERE id = ?", kind.table());
         self.conn().prepare_cached(&sql)?.execute([id])?;
+        for name in images {
+            if let Some(path) = crate::transfer::handout_file(&self.files_dir, &name) {
+                self.remove_on_commit(path);
+            }
+        }
         Ok(())
     }
 }

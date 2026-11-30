@@ -459,14 +459,9 @@ async fn delete_record(
 ) -> Result<Json<Value>> {
     let kind = kind_from_path(&kind)?;
     let mut repo = app.db.write().await?;
-    // A handout's image goes with it.
-    let file =
-        if kind == Kind::Handouts { repo.get(kind, &id).await?["filename"].as_str().map(str::to_string) } else { None };
+    // A handout's image goes with it (and a campaign's handouts' images with it): Repo::delete.
     repo.delete(kind, &id).await?;
     repo.commit().await?;
-    if let Some(path) = file.and_then(|f| handout_path(&app.db.files_dir(), &f)) {
-        files::remove(&path);
-    }
     Ok(Json(json!({"deleted": id})))
 }
 

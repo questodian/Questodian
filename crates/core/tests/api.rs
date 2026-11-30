@@ -830,3 +830,66 @@ async fn an_images_type_is_what_the_file_is() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(serde_json::from_slice::<Value>(&saved).unwrap()["mime"], "image/svg+xml");
 }
+
+/// Importing a handout over the one here, from a file that names its image but doesn't hold it
+/// (a single-record export), keeps the image here.
+#[tokio::test]
+async fn overwriting_a_handout_from_a_file_without_its_image_keeps_the_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let (_, handout) = call(&router, Method::POST, "/api/handouts", Some(json!({"title": "Map"}))).await;
+    let id = handout["id"].as_str().unwrap().to_string();
+    let png = vec![137u8, 80, 78, 71, 13, 10, 26, 10, 7];
+    raw(&router, Method::PUT, &format!("/api/handouts/{id}/file"), png.clone(), "image/png").await;
+    let (_, one) = call(&router, Method::GET, &format!("/api/export/handouts/{id}"), None).await;
+    assert!(one["data"].get("file_b64").is_none(), "a single-record export holds no image");
+    let mut edited = one.clone();
+    edited["data"]["title"] = json!("Map, renamed");
+    let (status, body) = call(&router, Method::POST, "/api/import?mode=overwrite", Some(edited)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, file) = raw(&router, Method::GET, &format!("/api/handouts/{id}/file"), vec![], "").await;
+    assert_eq!(file, png, "the image is still here");
+}
+
+/// Deleting a campaign deletes its handouts' image files too (the database removes the handouts).
+#[tokio::test]
+async fn deleting_a_campaign_removes_its_handouts_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let (_, campaign) = call(&router, Method::POST, "/api/campaigns", Some(json!({"name": "Gone"}))).await;
+    let cid = campaign["id"].as_str().unwrap();
+    let (_, handout) =
+        call(&router, Method::POST, "/api/handouts", Some(json!({"title": "Map", "campaign_id": cid}))).await;
+    let id = handout["id"].as_str().unwrap().to_string();
+    raw(
+        &router,
+        Method::PUT,
+        &format!("/api/handouts/{id}/file"),
+        vec![137u8, 80, 78, 71, 13, 10, 26, 10, 5],
+        "image/png",
+    )
+    .await;
+    let images = || std::fs::read_dir(dir.path().join("handouts")).map(|d| d.count()).unwrap_or(0);
+    assert_eq!(images(), 1);
+    let (status, _) = call(&router, Method::DELETE, &format!("/api/campaigns/{cid}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(images(), 0, "no image left behind");
+}
+
+/// Copying records whose ids clash across kinds (a campaign and a note with the same id) keeps
+/// every link on the right record.
+#[tokio::test]
+async fn copying_keeps_links_right_when_ids_clash_across_kinds() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let bundle = json!({"format": "questodian", "version": 1, "collections": {
+        "campaigns": [{"id": "same", "name": "C"}],
+        "notes": [{"id": "same", "title": "N"}],
+        "sessions": [{"id": "s1", "campaign_id": "same", "title": "S"}]}});
+    let (status, body) = call(&router, Method::POST, "/api/import?mode=copy", Some(bundle)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, campaigns) = call(&router, Method::GET, "/api/campaigns", None).await;
+    let (_, sessions) = call(&router, Method::GET, "/api/sessions", None).await;
+    let campaign = campaigns["campaigns"][0]["id"].as_str().unwrap();
+    assert_eq!(sessions["sessions"][0]["campaign_id"], campaign, "the session stays in the campaign, not the note");
+}

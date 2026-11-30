@@ -801,3 +801,33 @@ async fn a_change_file_that_isnt_questodians_can_do_no_harm() {
     let fighter = rules["classes"].as_array().unwrap().iter().find(|e| e["name"] == "Fighter").unwrap();
     assert_eq!(fighter["source"], "bundled");
 }
+
+/// An edit made while a change is being sent, with the clock behind the record's stamp, still gets
+/// a later stamp than the one sent, so other devices take it (they ignored it before).
+#[tokio::test]
+async fn an_edit_made_while_sending_behind_the_stamp_gets_through() {
+    let (a, b) = (device().await, device().await);
+    let mut folder = Folder::new();
+    let note = create(&a, Kind::Notes, json!({"title": "v1"})).await;
+    let id = note["id"].as_str().unwrap().to_string();
+    sync(&a, &mut folder).await;
+    sync(&b, &mut folder).await;
+    // The record's stamp is an hour ahead of this clock (another device's fast clock, say).
+    sql(&a, "UPDATE sync_stamps SET stamp = stamp + 3600000");
+
+    update(&a, Kind::Notes, &id, json!({"title": "v2"})).await;
+    let listing: Vec<String> = folder.keys().cloned().collect();
+    let mut repo = a.db.write().await.unwrap();
+    let out = sync::outgoing(&mut repo, &listing).await.unwrap().unwrap();
+    repo.commit().await.unwrap();
+    later().await;
+    update(&a, Kind::Notes, &id, json!({"title": "v3"})).await; // while v2 is being sent
+    folder.insert(out.name.clone(), serde_json::to_vec(&out.file).unwrap());
+    let mut repo = a.db.write().await.unwrap();
+    sync::sent(&mut repo, &out.name).await.unwrap();
+    repo.commit().await.unwrap();
+
+    sync(&a, &mut folder).await;
+    sync(&b, &mut folder).await;
+    assert_eq!(get(&b, Kind::Notes, &id).await.unwrap()["title"], "v3");
+}

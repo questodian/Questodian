@@ -827,9 +827,12 @@ pub async fn sent(repo: &mut Repo<'_>, name: &str) -> Result<()> {
         let done = repo
             .conn()
             .execute("DELETE FROM sync_outbox WHERE kind = ? AND id = ? AND changed = ?", params![kind, id, changed])?;
-        // Unless it changed again meanwhile, or another device's later version was applied.
-        if done > 0 {
-            set_stamp(repo, kind, id, &(stamp, made_by))?;
+        // Its stamp is the one sent, unless another device's later version was applied meanwhile.
+        // That goes for one that changed again meanwhile too (it waits to go next): the next send
+        // is then later than this one, even with the clock behind it, so other devices take it.
+        let sent = (stamp, made_by);
+        if done > 0 || stamp_of(repo, kind, id)?.is_none_or(|held| held < sent) {
+            set_stamp(repo, kind, id, &sent)?;
         }
     }
     clear_state(repo, "sending")
