@@ -223,7 +223,8 @@ function Sheet({ initial, campaigns }: { initial: Character; campaigns: Campaign
   };
   const rest = async (type: "short" | "long") => {
     try {
-      await flush();
+      // Not saved (it said why): resting now would replace the edit.
+      if (!(await flush())) return;
       setDoc(await api.rest(id, type));
       const pact = ch.classes.length > 0 && ch.classes.every((c) => c.name.toLowerCase() === "warlock") ? " and Pact Magic slots" : "";
       toast(type === "long" ? "Long rest: HP, slots and resources restored" : `Short rest: short-rest resources${pact} restored`);

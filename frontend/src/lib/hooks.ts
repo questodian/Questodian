@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readPref, writePref, zoomAround } from "./util";
 import { sideOf, type Side } from "./layout";
-import { leaving } from "../api";
+import { ApiError, leaving } from "../api";
 
 /** The latest value of each pref, in case localStorage is unavailable. */
 const prefs = new Map<string, unknown>();
@@ -85,7 +85,10 @@ export function changesFrom<T>(saved: T | null, draft: T): T {
 }
 
 /** Every open draft's save, to run when the page is hidden or closed (see below). */
-const openDrafts = new Set<() => Promise<void>>();
+const openDrafts = new Set<() => Promise<boolean>>();
+/** Whether a failed save could work later: it didn't get through, or the server was busy. */
+export const worthRetrying = (e: unknown) =>
+  !(e instanceof ApiError) || e.status >= 500 || e.status === 408 || e.status === 429;
 /** How long to wait before trying a failed save again: longer each time, up to a minute. */
 const RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 
@@ -107,8 +110,10 @@ if (typeof window !== "undefined") {
  *
  * `edit(fn)` applies a mutation to a deep copy and schedules a debounced save;
  * `flush()` saves now and waits for any save on its way (call it before server actions or
- * navigation); pending edits are also saved on unmount and when the page is hidden or closed.
- * Saves run one at a time; a save that fails stays pending and is tried again, later each time.
+ * navigation), and says whether everything is saved; pending edits are also saved on unmount and
+ * when the page is hidden or closed. Saves run one at a time. A save that didn't get through (no
+ * connection, the server busy) stays pending and is tried again, later each time, while the page
+ * is open; one the server refused (the record gone, a bad value) isn't.
  */
 export function useDraft<T>(
   initial: T | null,
@@ -129,20 +134,25 @@ export function useDraft<T>(
   /** The save on its way, to wait for before the next. */
   const inFlight = useRef<Promise<void> | null>(null);
   const failures = useRef(0);
+  /** Counts `discard()`s, so a save that fails after one isn't kept for later. */
+  const discards = useRef(0);
+  const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const saveRef = useRef(save);
   saveRef.current = save;
   const errRef = useRef(onError);
   errRef.current = onError;
 
-  const flush = useCallback(async (): Promise<void> => {
+  const flush = useCallback(async (): Promise<boolean> => {
     clearTimeout(timer.current);
     // One at a time: wait for the save on its way, then save what's changed since.
     while (inFlight.current) await inFlight.current;
-    if (!pending.current || !docRef.current) return;
+    if (!pending.current || !docRef.current) return true;
     pending.current = false;
     saving.current = true;
     const sending = docRef.current as T;
+    const round = discards.current;
+    let ok = true;
     const run = (async () => {
       try {
         await saveRef.current(changesFrom(savedRef.current, sending));
@@ -150,10 +160,15 @@ export function useDraft<T>(
         failures.current = 0;
         if (!pending.current) setStatus("Saved");
       } catch (e) {
-        // Not saved: the edits stay pending (so a fresh copy can't replace them) and go again later.
-        pending.current = true;
+        ok = false;
+        // Dropped meanwhile (the record is being deleted): nothing to keep.
+        if (round !== discards.current) return;
         setStatus("Save failed");
         errRef.current?.(e as Error);
+        // Not saved: the edits stay pending (so a fresh copy can't replace them) and go again later,
+        // if trying again could help and the page is still open.
+        if (!mounted.current || !worthRetrying(e)) return;
+        pending.current = true;
         const wait = RETRY_MS[Math.min(failures.current, RETRY_MS.length - 1)];
         failures.current += 1;
         timer.current = setTimeout(() => void flush(), wait);
@@ -167,6 +182,7 @@ export function useDraft<T>(
     } finally {
       inFlight.current = null;
     }
+    return ok && !pending.current;
   }, []);
 
   useEffect(() => {
@@ -212,9 +228,16 @@ export function useDraft<T>(
   const discard = useCallback(() => {
     clearTimeout(timer.current);
     pending.current = false;
+    discards.current += 1;
   }, []);
 
-  useEffect(() => () => void flush(), [flush]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void flush();
+    };
+  }, [flush]);
 
   return { doc, setDoc, edit, flush, discard, status };
 }

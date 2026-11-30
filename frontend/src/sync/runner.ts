@@ -16,6 +16,8 @@ import { sha256Hex } from "./sha256";
 
 const API = `${import.meta.env.BASE_URL}api/`;
 const SETTINGS_KEY = "questodian-sync";
+/** What every change file says it is (`FORMAT` in crates/core/src/sync.rs). */
+const SYNC_FORMAT = "questodian-sync";
 /** After a change, wait this long for more before syncing. */
 const AFTER_CHANGE_MS = 15_000;
 /** And sync this often anyway, to get other devices' changes. */
@@ -154,11 +156,15 @@ async function receive(cloud: Folder, listing: string[]): Promise<{ received: nu
         const bytes = await cloud.get(name);
         size += bytes.byteLength;
         // One that can't be read (damaged, or not Questodian's) is reported, and the rest carry on.
+        let file: unknown;
         try {
-          batch.push(JSON.parse(decoder.decode(bytes)));
+          file = JSON.parse(decoder.decode(bytes));
         } catch {
-          skipped.push(`${name}: can't be read`);
+          /* reported below */
         }
+        // Not a change file at all would stop the server taking the whole batch (crates/core/src/sync.rs).
+        if ((file as { format?: unknown } | null)?.format === SYNC_FORMAT) batch.push(file);
+        else skipped.push(`${name}: can't be read`);
       }
       if (!batch.length) continue;
       const { images } = await call<{ images: string[] }>("POST", "sync/images-needed", { files: batch });

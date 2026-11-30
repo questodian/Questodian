@@ -22,9 +22,19 @@ function errorMessage(data: unknown, res: Response): string {
 }
 
 /** The page is being hidden or closed: requests then ask the browser to finish them even if the
- *  page goes (`keepalive`, which allows up to 64 KB). Set by lib/hooks.ts while it saves. */
+ *  page goes (`keepalive`, which allows up to 64 KB between them). Set by lib/hooks.ts while it saves. */
 export const leaving = { now: false };
 const KEEPALIVE_LIMIT = 60_000;
+
+/** An error the server answered with (a status), as opposed to not getting through at all. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+/** Bytes of keepalive requests on their way: the browser allows 64 KB for all of them together. */
+let keepaliveBytes = 0;
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const opts: RequestInit = { method, headers: {} };
@@ -32,8 +42,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     opts.headers = { "Content-Type": "application/json" };
     opts.body = JSON.stringify(body);
   }
-  if (leaving.now && (typeof opts.body !== "string" || opts.body.length < KEEPALIVE_LIMIT)) opts.keepalive = true;
-  const res = await fetch(`${API}${path}`, opts);
+  const size = typeof opts.body === "string" ? new TextEncoder().encode(opts.body).length : 0;
+  const keepalive = leaving.now && keepaliveBytes + size < KEEPALIVE_LIMIT;
+  if (keepalive) {
+    opts.keepalive = true;
+    keepaliveBytes += size;
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${API}${path}`, opts);
+  } finally {
+    if (keepalive) keepaliveBytes -= size;
+  }
   const text = await res.text();
   let data: unknown;
   try {
@@ -41,7 +61,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     data = { detail: text };
   }
-  if (!res.ok) throw new Error(errorMessage(data, res));
+  if (!res.ok) throw new ApiError(errorMessage(data, res), res.status);
   // Something was saved: sync sends it soon (sync/runner.ts).
   if (method !== "GET" && path !== "projection") window.dispatchEvent(new Event("questodian:changed"));
   return data as T;

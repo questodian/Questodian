@@ -8,6 +8,12 @@ describe("markdown", () => {
     expect(html).toContain(">the table</a>");
   });
 
+  it("keeps code and emphasis inside a link's label", () => {
+    expect(markdown("[`npm`](https://npmjs.com)")).toContain("><code>npm</code></a>");
+    expect(markdown("[**bold**](https://example.org)")).toContain("><strong>bold</strong></a>");
+    expect(markdown("[[Goblin|`the goblin`]]")).toContain("><code>the goblin</code></button>");
+  });
+
   it("still formats ordinary lines", () => {
     const html = markdown("**bold** and *italic* and ~~gone~~");
     expect(html).toContain("<strong>bold</strong>");
