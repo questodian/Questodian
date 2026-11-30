@@ -40,6 +40,11 @@ Open **https://questodian.github.io/Questodian/**: nothing to install. On an iPa
 
 To run it from the source code instead, see [Development](docs/dev/development.md).
 
+## Feedback
+
+Ideas and suggestions are welcome in [Discussions](https://github.com/questodian/Questodian/discussions);
+bugs go in [Issues](https://github.com/questodian/Questodian/issues).
+
 ## Documentation
 
 The full documentation is in [docs/](docs/README.md).
