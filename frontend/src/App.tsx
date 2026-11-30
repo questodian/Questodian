@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useApp } from "./context/app";
 import { ProjectionView } from "./dm/docs2";
@@ -119,6 +119,32 @@ function ProjectRoute() {
   return <ProjectionView id={id} />;
 }
 
+/** Where the web version moved to (2026-11-30): the old address keeps a copy that still opens from
+ *  this browser's cache, with its data, so that data can be synced or backed up before moving. */
+const NEW_HOME = "https://questodian.github.io/Questodian/";
+const OLD_HOST = "veloxity343.github.io";
+
+function MovedNotice() {
+  const [hidden, setHidden] = useState(() => {
+    try { return sessionStorage.getItem("questodian-moved-seen") === "1"; } catch { return false; }
+  });
+  if (location.hostname !== OLD_HOST || hidden) return null;
+  const hide = () => {
+    try { sessionStorage.setItem("questodian-moved-seen", "1"); } catch { /* shown again next time */ }
+    setHidden(true);
+  };
+  return (
+    <div className="moved-notice" role="status">
+      <span>
+        Questodian has moved to <a href={NEW_HOME}>questodian.github.io/Questodian</a>. Your data here
+        doesn't move by itself: turn on sync on the Data page (or save a full backup), then open the
+        new address and sync (or restore the backup) there.
+      </span>
+      <button type="button" className="icon-btn" aria-label="Hide until next time" onClick={hide}><Icon name="close" /></button>
+    </div>
+  );
+}
+
 export default function App() {
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
@@ -156,6 +182,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      <MovedNotice />
     </div>
     </UpdatesProvider>
   );

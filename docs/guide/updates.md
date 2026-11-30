@@ -16,7 +16,7 @@ The desktop app can check GitHub for a new version once a day.
   you update.
 
 In a browser (`questodian serve`) there's no update check: get new versions from the
-[Releases](https://github.com/veloxity343/Questodian/releases) page.
+[Releases](https://github.com/questodian/Questodian/releases) page.
 
 ## Installing an update
 

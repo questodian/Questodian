@@ -18,4 +18,4 @@ when all its windows have been closed.
 
 It has no server: data stays on your device, and sync goes only through the user's own Google
 Drive. How sign-in works and what protects it is in [docs/dev/sync.md](docs/dev/sync.md#signing-in);
-what users are told is on the [privacy page](https://veloxity343.github.io/Questodian/privacy.html).
+what users are told is on the [privacy page](https://questodian.github.io/Questodian/privacy.html).

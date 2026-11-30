@@ -46,7 +46,7 @@ version tag.
 
 The Release workflow's last two jobs build the web version (`make pwa
 QUESTODIAN_BASE=/Questodian/`) from the release's commit and deploy it to GitHub Pages, at
-https://veloxity343.github.io/Questodian/. They run only once every desktop build is in the draft,
+https://questodian.github.io/Questodian/. They run only once every desktop build is in the draft,
 and the site changes as soon as they finish, so **publish the release soon after**: until then,
 the web version is newer than the desktop download. Open copies of the web version switch to the
 new one once all their windows have been closed.
@@ -86,7 +86,9 @@ public key in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) before inst
   to the build. That extra config turns on `createUpdaterArtifacts`, the signed update files; it's
   kept out of the main config so local builds (`make desktop`) don't need the private key.
 - **`latest.json`** is what installed copies read, from
-  `https://github.com/veloxity343/Questodian/releases/latest/download/latest.json`. Each build job
+  `https://github.com/questodian/Questodian/releases/latest/download/latest.json`, or if that
+  fails, the same file at the repository's old address, `veloxity343/Questodian` (it moved to its
+  own organisation on 2026-11-30; GitHub redirects the old address). Each build job
   adds its platform to the release's copy. The four jobs write it at the same time, with nothing to
   stop one overwriting another, so the workflow's last job checks that `darwin-aarch64`,
   `darwin-x86_64`, `linux-x86_64` and `windows-x86_64` are all there. If one is missing, re-run that
@@ -115,7 +117,9 @@ How the app looks for new versions is in [Updates](../guide/updates.md). In the 
 - `src-tauri/src/main.rs` serves the `/desktop/updates` routes and installs;
 - `frontend/src/context/updates.tsx` and `views/settings.tsx` show it.
 
-A check is one HTTPS `HEAD` request to `https://github.com/veloxity343/Questodian/releases/latest`.
+A check is one HTTPS `HEAD` request to `https://github.com/questodian/Questodian/releases/latest`.
 GitHub answers with a redirect to the latest release's page, and the version is read from that
-address, which must be exactly `…/releases/tag/vX.Y.Z` of this repository. Nothing about the user
+address, which must be exactly `…/releases/tag/vX.Y.Z` of this repository (at its new or old
+address: `REPOSITORY` and `PREVIOUS_REPOSITORY` in `updates.rs`; the old one is asked if the new one
+fails). Nothing about the user
 is sent, and the reply's body isn't read.

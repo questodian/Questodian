@@ -5,7 +5,7 @@
 ## Download
 
 Get the installer for your computer from the
-[Releases](https://github.com/veloxity343/Questodian/releases/latest) page. You only need one file:
+[Releases](https://github.com/questodian/Questodian/releases/latest) page. You only need one file:
 
 | Your computer | Download |
 |---|---|
