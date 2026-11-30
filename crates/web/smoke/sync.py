@@ -176,9 +176,15 @@ def main():
         b_context, b = device()
         panel = sync_panel(b)
         panel.get_by_role("button", name="Connect Google Drive").click()
+        # Waited for as it shows: the sync the page starts by itself just after can follow at once,
+        # find nothing new, and replace it with "Synced just now".
+        try:
+            b.get_by_text("2 changes came in").wait_for(timeout=30000)
+            came_in = True
+        except Exception:
+            came_in = False
+        check("B's panel says what came in", came_in, panel.inner_text().replace("\n", " | "))
         synced(b)
-        check("B's panel says what came in", b.get_by_text("2 changes came in").count() == 1,
-              panel.inner_text().replace("\n", " | "))
         got = api(b, "GET", f"campaigns/{campaign['id']}")
         check("device B gets A's campaign", got["status"] == 200 and got["body"]["name"] == "Shared campaign", got["status"])
         width = b.evaluate("u => new Promise(res => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(-1); i.src = u; })",
