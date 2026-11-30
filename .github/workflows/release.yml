@@ -43,9 +43,13 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME doesn't match the app version $version in src-tauri/tauri.conf.json"
             exit 1
           fi
+          # The notes start with the table of downloads (.github/release-downloads.md); what's new
+          # goes above it, written by hand before publishing.
+          printf "What's new:\n\n\n" > notes.md
+          sed "s/VERSION/$version/g" .github/release-downloads.md >> notes.md
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
             -f tag_name="v$version" -f target_commitish="$GITHUB_SHA" -f name="Questodian v$version" \
-            -f body="Download the installer for your system below." -F draft=true --jq .id)
+            -F body=@notes.md -F draft=true --jq .id)
           echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
@@ -124,7 +128,7 @@ jobs:
   # The four builds each add themselves to latest.json at the same time, with nothing to stop one
   # overwriting another. Check all four made it before anyone publishes the release.
   updater-json:
-    name: Check latest.json lists every platform
+    name: Check latest.json and the downloads table
     needs: [create-release, desktop]
     runs-on: ubuntu-latest
     # Write, though it only reads: GitHub shows a draft release only to tokens that can write.
@@ -145,6 +149,18 @@ jobs:
           done
           if [ -n "$missing" ]; then
             echo "::error::latest.json is missing:$missing. Re-run the failed or overwritten build job before publishing."
+            exit 1
+          fi
+          # Every file the notes' table names is attached (the table is written before the builds,
+          # from the file names the builds have always used).
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE/assets" --paginate --jq '.[].name' > attached.txt
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE" --jq .body > notes.md
+          absent=""
+          for file in $(grep -o 'Questodian[-_][^ |]*' notes.md); do
+            grep -qxF "$file" attached.txt || absent="$absent $file"
+          done
+          if [ -n "$absent" ]; then
+            echo "::error::The notes name files the release doesn't have:$absent. Fix .github/release-downloads.md (or the notes) before publishing."
             exit 1
           fi
 
