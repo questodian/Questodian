@@ -122,6 +122,16 @@ impl<'a> Repo<'a> {
         self.remove_on_commit.push(path);
     }
 
+    /// How many files are waiting to be removed: what [`Repo::rolled_back_to`] goes back to.
+    pub fn removals(&self) -> usize {
+        self.remove_on_commit.len()
+    }
+
+    /// A savepoint was rolled back: the files queued since `removals` are still in use.
+    pub fn rolled_back_to(&mut self, removals: usize) {
+        self.remove_on_commit.truncate(removals);
+    }
+
     fn columns(&self, kind: Kind) -> &'a [Column] {
         &self.columns[&kind]
     }

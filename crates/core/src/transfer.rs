@@ -488,8 +488,9 @@ pub fn image_kind(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return Some(at(3));
     }
-    // SVG is text: an <svg> element near the start, after any XML declaration, comments or doctype.
-    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]).to_ascii_lowercase();
+    // SVG is text: an <svg> element near the start, after any XML declaration, comments or doctype
+    // (an editor's can run to a few kilobytes).
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(64 * 1024)]).to_ascii_lowercase();
     let head = head.trim_start_matches('\u{feff}').trim_start();
     (head.starts_with('<') && head.contains("<svg")).then(|| at(4))
 }

@@ -466,6 +466,46 @@ async fn a_handout_that_cant_be_saved_keeps_its_image() {
 }
 
 #[tokio::test]
+async fn a_handout_whose_image_isnt_one_arrives_without_it() {
+    // An older version took any file the browser called an image; this one doesn't keep those.
+    let b = device().await;
+    let image = "image-1111111111111111111111111111111111111111111111111111111111111111.png".to_string();
+    let file = json!({"format": "questodian-sync", "version": sync::VERSION, "device": "elsewhere", "seq": 1,
+        "changes": [{"kind": "handouts", "id": "h1", "stamp": 1_700_000_000_000i64, "doc": {"title": "Map"}, "image": image}]});
+    let mut repo = b.db.write().await.unwrap();
+    let applied = sync::apply(&mut repo, &[file], &HashMap::from([(image, b"not an image".to_vec())])).await.unwrap();
+    repo.commit().await.unwrap();
+    assert_eq!((applied.changed, applied.skipped.len()), (1, 0), "{applied:?}");
+    let handout = get(&b, Kind::Handouts, "h1").await.expect("the handout arrived");
+    assert_eq!(handout["filename"], "");
+    assert!(std::fs::read_dir(b.db.files_dir()).map_or(true, |d| d.count() == 0), "no file kept");
+}
+
+#[tokio::test]
+async fn a_deletion_that_cant_be_saved_keeps_the_handouts_image() {
+    let (a, b) = (device().await, device().await);
+    let mut folder = Folder::new();
+    let handout = create(&a, Kind::Handouts, json!({"title": "Map"})).await;
+    let id = handout["id"].as_str().unwrap().to_string();
+    set_image(&a, &id, b"map").await;
+    sync(&a, &mut folder).await;
+    sync(&b, &mut folder).await;
+
+    // Keeping the deleted version to restore fails (as with a full disk), after the delete.
+    let db = rusqlite::Connection::open(b.db.files_dir().parent().unwrap().join("questodian.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER full BEFORE INSERT ON sync_replaced BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        .unwrap();
+    let file = json!({"format": "questodian-sync", "version": sync::VERSION, "device": "elsewhere", "seq": 1,
+        "changes": [{"kind": "handouts", "id": id, "stamp": 9_999_999_999_999i64}]});
+    let mut repo = b.db.write().await.unwrap();
+    let applied = sync::apply(&mut repo, &[file], &HashMap::new()).await.unwrap();
+    repo.commit().await.unwrap();
+    assert_eq!(applied.skipped.len(), 1, "{applied:?}");
+    assert!(get(&b, Kind::Handouts, &id).await.is_some(), "the handout is still here");
+    assert_eq!(image_of(&b, &id).await.unwrap(), b"map", "and so is its image");
+}
+
+#[tokio::test]
 async fn a_device_missing_an_image_file_doesnt_take_it_from_the_others() {
     let (a, b) = (device().await, device().await);
     let mut folder = Folder::new();
@@ -830,4 +870,18 @@ async fn an_edit_made_while_sending_behind_the_stamp_gets_through() {
     sync(&a, &mut folder).await;
     sync(&b, &mut folder).await;
     assert_eq!(get(&b, Kind::Notes, &id).await.unwrap()["title"], "v3");
+}
+
+#[test]
+fn images_are_known_by_their_contents() {
+    assert_eq!(transfer::image_kind(&png(b"x")), Some(("image/png", ".png")));
+    let comment = "x".repeat(10_000);
+    let svg = format!("<?xml version=\"1.0\"?>\n<!-- {comment} -->\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    assert_eq!(
+        transfer::image_kind(svg.as_bytes()).map(|(m, _)| m),
+        Some("image/svg+xml"),
+        "after an editor's long comment"
+    );
+    assert_eq!(transfer::image_kind(b"<html><script>alert(1)</script>"), None);
+    assert_eq!(transfer::image_kind(b"not an image"), None);
 }

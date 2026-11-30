@@ -377,11 +377,14 @@ pub async fn apply(repo: &mut Repo<'_>, files: &[Value], images: &HashMap<String
     set_state(repo, "applying", "1")?; // the triggers don't note these writes as local changes
     for change in &changes {
         repo.conn().execute_batch("SAVEPOINT change")?;
+        let removals = repo.removals();
         match apply_one(repo, &me, change, images, &batch).await {
             Ok(true) => applied.changed += 1,
             Ok(false) => applied.older += 1,
             Err(NotYet(why)) => {
                 repo.conn().execute_batch("ROLLBACK TO change")?;
+                // Records deleted by this change are back, and so are their files.
+                repo.rolled_back_to(removals);
                 applied.skipped.push(format!("{} {}: {why}", change.kind, change.id));
                 again.insert(change.file.clone());
             }
@@ -535,10 +538,17 @@ async fn write(
             (Some(current), _) => current["filename"].clone(),
             (None, Some(image)) => {
                 let bytes = images.get(image).ok_or_else(|| NotYet(format!("its image {image} wasn't fetched")))?;
-                let name = store_image(&repo.files_dir, &doc, bytes)?;
-                doc["mime"] = json!(crate::transfer::image_kind(bytes).map(|(m, _)| m));
-                new_file = Some(repo.files_dir.join(&name));
-                json!(name)
+                match crate::transfer::image_kind(bytes) {
+                    // Not an image this version takes (an older one took less care): the handout
+                    // comes without it, as an import does, rather than never arriving.
+                    None => json!(""),
+                    Some((mime, _)) => {
+                        let name = store_image(&repo.files_dir, &doc, bytes)?;
+                        doc["mime"] = json!(mime);
+                        new_file = Some(repo.files_dir.join(&name));
+                        json!(name)
+                    }
+                }
             }
             (None, None) => json!(""),
         };
