@@ -381,28 +381,42 @@ fn random_text() -> String {
 /// visit (a browser asking for an icon, another program, a page probing ports, one that says
 /// nothing) is answered or dropped, and the wait goes on.
 async fn wait_for_code(listener: &TcpListener, state: &str) -> Result<String, String> {
+    // Each visit is looked at on its own, so ones that never say what they want (a program on this
+    // computer holding connections open) can't keep Google's answer waiting.
+    let (found, mut answer) = tokio::sync::mpsc::channel::<Result<String, String>>(1);
     loop {
-        let (mut stream, _) = listener.accept().await.map_err(|e| e.to_string())?;
-        let Ok(Some(target)) = tokio::time::timeout(VISIT_WAIT, request_target(&mut stream)).await else { continue };
-        let Ok(url) = reqwest::Url::parse(&format!("http://127.0.0.1{target}")) else { continue };
-        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-        if url.path() != "/" || query.get("state").map(String::as_str) != Some(state) {
-            reply(&mut stream, "404 Not Found", "Nothing here.").await;
-            continue;
+        tokio::select! {
+            result = answer.recv() => return result.unwrap_or_else(|| Err("the sign-in stopped".into())),
+            visit = listener.accept() => {
+                let (stream, _) = visit.map_err(|e| e.to_string())?;
+                tokio::spawn(visit_once(stream, state.to_string(), found.clone()));
+            }
         }
-        let result = match (query.get("code"), query.get("error").map(String::as_str)) {
-            (Some(code), _) => Ok(code.clone()),
-            (None, Some("access_denied")) => Err("Google sign-in was cancelled".to_string()),
-            (None, Some(other)) => Err(format!("Google refused: {other}")),
-            (None, None) => Err("Google's answer had no code".to_string()),
-        };
-        let message = match &result {
-            Ok(_) => "Questodian is connected to Google Drive. You can close this tab.",
-            Err(_) => "Questodian couldn't connect to Google Drive. Close this tab and try again from Questodian.",
-        };
-        reply(&mut stream, "200 OK", message).await;
-        return result;
     }
+}
+
+/// One visit to the listener: Google's answer (with this sign-in's `state`) is passed on; any
+/// other visit gets "Nothing here".
+async fn visit_once(mut stream: TcpStream, state: String, found: tokio::sync::mpsc::Sender<Result<String, String>>) {
+    let Ok(Some(target)) = tokio::time::timeout(VISIT_WAIT, request_target(&mut stream)).await else { return };
+    let Ok(url) = reqwest::Url::parse(&format!("http://127.0.0.1{target}")) else { return };
+    let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    if url.path() != "/" || query.get("state") != Some(&state) {
+        reply(&mut stream, "404 Not Found", "Nothing here.").await;
+        return;
+    }
+    let result = match (query.get("code"), query.get("error").map(String::as_str)) {
+        (Some(code), _) => Ok(code.clone()),
+        (None, Some("access_denied")) => Err("Google sign-in was cancelled".to_string()),
+        (None, Some(other)) => Err(format!("Google refused: {other}")),
+        (None, None) => Err("Google's answer had no code".to_string()),
+    };
+    let message = match &result {
+        Ok(_) => "Questodian is connected to Google Drive. You can close this tab.",
+        Err(_) => "Questodian couldn't connect to Google Drive. Close this tab and try again from Questodian.",
+    };
+    reply(&mut stream, "200 OK", message).await;
+    let _ = found.try_send(result);
 }
 
 /// The target of a visit's request line (`GET <target> HTTP/1.1`), read up to its end (a line may
@@ -434,17 +448,23 @@ async fn reply(stream: &mut TcpStream, status: &str, message: &str) {
 
 /// Write a file only this user can read (on Unix; on Windows a user's settings folder already is).
 fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    // Written beside it first and then put in its place, so a crash midway can't leave it empty,
+    // and made readable by this user only from the start.
+    let temporary = path.with_extension("token.new");
     #[cfg(unix)]
     {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
-        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
-        file.write_all(text.as_bytes())
+        let _ = std::fs::remove_file(&temporary);
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
     }
     #[cfg(not(unix))]
     {
-        std::fs::write(path, text)
+        std::fs::write(&temporary, text)?;
     }
+    std::fs::rename(&temporary, path)
 }
 
 /// Where the desktop app keeps its settings, and the sign-in when there's no credential store:
@@ -542,6 +562,40 @@ mod tests {
         assert!(page.contains("is connected"), "{page}");
         assert_eq!(waiting.await.unwrap(), Ok("4/0Abc-d".into()));
         drop(idle);
+    }
+
+    /// Many visits that never say anything don't keep Google's answer waiting: each is looked at
+    /// on its own.
+    #[tokio::test]
+    async fn idle_visits_dont_hold_up_the_answer() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waiting = tokio::spawn(async move { wait_for_code(&listener, "right").await });
+        let mut idle = Vec::new();
+        for _ in 0..20 {
+            idle.push(TcpStream::connect(("127.0.0.1", port)).await.unwrap());
+        }
+        let started = std::time::Instant::now();
+        let page = visit(port, &[b"GET /?state=right&code=c HTTP/1.1\r\n\r\n"]).await;
+        assert!(page.contains("is connected"), "{page}");
+        assert_eq!(waiting.await.unwrap(), Ok("c".into()));
+        assert!(started.elapsed() < VISIT_WAIT, "answered at once, not after the idle ones");
+    }
+
+    /// The sign-in file is replaced whole and readable by this user only.
+    #[test]
+    fn the_sign_in_file_is_written_whole_and_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("google-sync.token");
+        std::fs::write(&path, "old").unwrap();
+        write_private(&path, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert!(!path.with_extension("token.new").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
     }
 
     #[tokio::test]

@@ -273,8 +273,19 @@ fn stay_in_app(app: AppHandle) -> impl Fn(&Url) -> bool + Send + 'static {
     }
 }
 
+/// The players' window's address for a path: only ever one of the app's own pages. `join` takes
+/// a full address too (`https://...`, or `//elsewhere`), which would open someone else's page in
+/// an app window; that gives the app's home page instead.
+fn players_url(path: &str) -> Url {
+    let base = base_url();
+    base.join(path.trim_start_matches('/'))
+        .ok()
+        .filter(|u| u.scheme() == base.scheme() && u.host_str() == base.host_str() && u.port() == base.port())
+        .unwrap_or(base)
+}
+
 fn open_players(app: &AppHandle, path: &str) -> tauri::Result<()> {
-    let url = base_url().join(path.trim_start_matches('/')).unwrap_or_else(|_| base_url());
+    let url = players_url(path);
     if let Some(window) = app.get_webview_window("players") {
         window.navigate(url)?;
         window.show()?;
@@ -287,4 +298,23 @@ fn open_players(app: &AppHandle, path: &str) -> tauri::Result<()> {
         .disable_drag_drop_handler()
         .build()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_players_window_shows_only_the_apps_own_pages() {
+        assert_eq!(players_url("/project").path(), "/project");
+        assert_eq!(players_url("project?x=1").as_str(), format!("{}project?x=1", base_url()));
+        let base = base_url();
+        for elsewhere in
+            ["https://example.com/", "//example.com/x", "/\\example.com", "javascript:alert(1)", "file:///etc/passwd"]
+        {
+            let url = players_url(elsewhere);
+            assert_eq!((url.scheme(), url.host_str()), (base.scheme(), base.host_str()), "{elsewhere}");
+        }
+        assert_eq!(players_url("https://example.com/"), base);
+    }
 }
