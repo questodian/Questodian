@@ -177,9 +177,13 @@ def build_monsters(src):
         cond = [c["name"] for c in m.get("condition_immunities", [])]
         if immune or cond:
             lines.append("**Immunities** " + "; ".join(x for x in [", ".join(immune), ", ".join(cond)] if x) + "  ")
-        if m.get("gear"):
-            lines.append("**Gear** " + ", ".join(g if isinstance(g, str) else g.get("name") or (g.get("equipment") or {}).get("name", "")
-                                     for g in m["gear"]) + "  ")
+        gear = m.get("gear")
+        if gear:
+            # 5e-bits has it as one text ("Pistol, Scimitar"), or a list of names or items.
+            if not isinstance(gear, str):
+                gear = ", ".join(g if isinstance(g, str) else g.get("name") or (g.get("equipment") or {}).get("name", "")
+                                 for g in gear)
+            lines.append(f"**Gear** {gear}  ")
         senses = m.get("senses", {})
         sense_txt = ", ".join(f"{k.replace('_', ' ').title()} {v}" for k, v in senses.items() if k != "passive_perception")
         pp = senses.get("passive_perception")
