@@ -45,7 +45,7 @@ jobs:
           fi
           # The notes start with the table of downloads (.github/release-downloads.md); what's new
           # goes above it, written by hand before publishing.
-          printf "What's new:\n\n\n" > notes.md
+          printf "## What's new:\n\n\n" > notes.md
           sed "s/VERSION/$version/g" .github/release-downloads.md >> notes.md
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
             -f tag_name="v$version" -f target_commitish="$GITHUB_SHA" -f name="Questodian v$version" \
