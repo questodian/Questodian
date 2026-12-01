@@ -17,8 +17,9 @@ never from memory. `crates/core/src/srd.rs` loads and searches the SRD files;
 ## The SRD files
 
 Both come from [5e-bits/5e-database](https://github.com/5e-bits/5e-database) (MIT). For SRD 5.2.1,
-the rules prose (Playing the Game, the Rules Glossary and the Gameplay Toolbox) isn't in that
-dataset, so it's taken from a Markdown copy of the SRD 5.2.1.
+the rules prose (Playing the Game, the Rules Glossary and the Gameplay Toolbox) and each class's
+"Becoming a…" text (what it gives at level 1 and as a multiclass) aren't in that dataset, so they're
+taken from a Markdown copy of the SRD 5.2.1, kept with the character sheet below.
 
 ```bash
 git clone --depth 1 https://github.com/5e-bits/5e-database.git

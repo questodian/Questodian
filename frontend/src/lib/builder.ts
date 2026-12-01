@@ -958,7 +958,9 @@ export function work(b: Build, rules: Rules): Sheet {
   const proficiencies: Character["proficiencies"] = {
     armor: [cls?.armor_text ?? "", ...fromLater((m) => armorWords(m.armor_training))].filter((x) => x && x !== "—" && x !== "None").join("; ") || (cls?.armor_text ?? ""),
     weapons: [cls?.weapons_text ?? "", ...fromLater((m) => (m.martial_weapons ? "Martial weapons" : ""))].filter(Boolean).join("; "),
-    tools: [cls?.tools_text && cls.tools_text !== "—" ? cls.tools_text : "", ...fromLater((m) => m.tools_text), background?.tool ?? ""].filter(Boolean).join(", "),
+    // Each tool once (a Rogue with the Wayfarer background has Thieves' Tools from both).
+    tools: [...new Set([cls?.tools_text && cls.tools_text !== "—" ? cls.tools_text : "", ...fromLater((m) => m.tools_text), background?.tool ?? ""]
+      .filter(Boolean))].join(", "),
     languages: "Common + 2 of your choice",
   };
 

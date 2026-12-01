@@ -288,3 +288,10 @@ describe("multiclassing", () => {
     expect(b.classes.map((c) => [c.name, c.level])).toEqual([["Fighter", 3], ["Wizard", 2]]);
   });
 });
+
+describe("proficiencies", () => {
+  it("lists a tool once when the class and the background both give it", () => {
+    const rogue = withClasses({ ...fighter, background: "Wayfarer" }, [{ name: "Rogue", level: 1, subclass: "" }]);
+    expect(work(rogue, rules).proficiencies.tools).toBe("Thieves' Tools");
+  });
+});

@@ -11,7 +11,9 @@ React + TypeScript UI (`frontend/`, Vite) on a Rust backend, in a Cargo workspac
 - `crates/web`: the core in WebAssembly for the browser version (`make wasm`), answering the API in a Web Worker with SQLite in browser storage (OPFS).
 - `src-tauri`: the Tauri 2 desktop app, serving the router to its window through its `questodian://` scheme.
 
-The first version of Questodian was Python (FastAPI, SQLAlchemy, Alembic); it was retired after the Rust port reached parity. Its databases, backups and exports must keep working: the schema version stays in `alembic_version`, and the lenient input rules in `schemas.rs` match what it accepted. Background and decisions: `docs/rust-port.md`. Next: an iPad version as an offline web app (PWA) on the `pwa` branch, with `ipad` (Tauri mobile) kept as the alternative.
+The first version of Questodian was Python (FastAPI, SQLAlchemy, Alembic); it was retired after the Rust port reached parity. Its databases, backups and exports must keep working: the schema version stays in `alembic_version`, and the lenient input rules in `schemas.rs` match what it accepted. Background and decisions: `docs/rust-port.md`. The web version (installable and offline, for iPads and tablets) is at https://questodian.github.io/Questodian/, deployed by the Release workflow; the `ipad` branch (Tauri mobile) is kept as an alternative.
+
+The repository is `questodian/Questodian` on GitHub, in its own organisation so the web version has its own origin (browser storage). It moved from `veloxity343/Questodian` on 2026-11-30: never create a repository at the old address, as that ends GitHub's redirects from it.
 
 ## Commands
 
@@ -38,6 +40,7 @@ The first version of Questodian was Python (FastAPI, SQLAlchemy, Alembic); it wa
 - Never invent APIs, config options, crate/package versions, file paths or command flags. Check them (use `docs-checker` for external libraries).
 - Never say something works, passes or builds unless you ran it and saw the result. Quote the real output. Report failures as failures.
 - D&D rules come only from the bundled SRD data (`data/srd*.json.gz`), for the right edition, never from memory. Use `rules-lawyer` for any rule, number or stat block. If the SRD doesn't cover it, say so. The app ships SRD content (CC BY 4.0) and the user's own homebrew. The one exception, by the user's choice: the character builder's rules data (`data/rules-2024.json.gz`) includes some 2024 backgrounds and origin feats from outside the SRD, carried over from their own character sheet. They're marked `"srd": false` in the data and tagged "not SRD" on the Rules data page (not in the builder's lists). Don't add other non-SRD content without asking. No Wizards of the Coast product identity.
+- The data files are built by `scripts/` (`docs/dev/data.md`): from 5e-bits/5e-database, the SRD 5.2.1 Markdown and the character sheet in the user's private `dnd` repo (ask before using it), and `scripts/srd_sections/` for sections those lack, transcribed from the official SRD PDFs. Fix the script and rebuild rather than editing a data file; check what the rebuild changed before committing.
 
 ### Project conventions
 

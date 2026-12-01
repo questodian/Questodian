@@ -529,20 +529,20 @@ export function LevelUpDialog({ b, s, rules, onClose, onDone }: { b: Build; s: S
   const [choice, setChoice] = useState<"average" | "roll">("average");
   const [rolled, setRolled] = useState<number | null>(null);
   const [result, setResult] = useState<ReturnType<typeof levelUp>>(null);
-  // Which class gains the level: one of the character's, or a new one (Multiclassing).
+  // Which class gains the level. Like BG3's level-up screen: it opens on the class you're
+  // levelling, and a separate "Add a class" button switches to picking a new one (Multiclassing).
   const others = rules.classes.filter((c) => !b.classes.some((x) => x.name === c.name));
-  const [target, setTarget] = useState(b.classes.length === 1 ? b.class : (b.classes.at(-1)?.name ?? b.class));
-  const [newClass, setNewClass] = useState(others[0]?.name ?? "");
-  const adding = !b.classes.some((c) => c.name === target);
+  const [target, setTarget] = useState(b.classes.at(-1)?.name ?? b.class);
+  const [adding, setAdding] = useState(false);
+  const [newClass, setNewClass] = useState("");
   const className = adding ? newClass : target;
   const die = hitDieOf(rules, className);
   const avg = die / 2 + 1;
   const con = s.mods.con;
   // Multiclassing needs 13 in the primary ability of the new class and every current one: warned, not enforced.
-  const short = adding
-    ? [...b.classes.map((c) => c.name), className].map((n) => rules.classes.find((c) => c.name === n)).filter((c) => !!c)
-      .map((c) => [c!.name, primaryShort(c!, s.scores)]).filter(([, need]) => need)
-    : [];
+  const shortFor = (name: string) => [...b.classes.map((c) => c.name), name].map((n) => rules.classes.find((c) => c.name === n)).filter((c) => !!c)
+    .map((c) => [c!.name, primaryShort(c!, s.scores)]).filter(([, need]) => need);
+  const short = adding && newClass ? shortFor(newClass) : [];
   const pickRoll = (next: typeof choice) => {
     setChoice(next);
     setRolled(null);
@@ -560,47 +560,66 @@ export function LevelUpDialog({ b, s, rules, onClose, onDone }: { b: Build; s: S
     );
   }
   const go = () => {
-    if (choice === "roll" && rolled === null) return false;
+    if (!className || (choice === "roll" && rolled === null)) return false;
     const r = levelUp(b, rules, choice === "roll" ? rolled : null, className);
     if (!r) return false;
     onDone(r.build);
     setResult(r);
     return false;
   };
-  const levelIn = (name: string) => b.classes.find((c) => c.name === name)?.level ?? 0;
   return (
-    <Modal title={`Level up to level ${b.level + 1}?`} onClose={onClose} actions={[{ label: "Cancel" }, { label: "Level up", primary: true, onClick: go }]}>
-      <h3>Which class</h3>
-      <div className="stack" role="radiogroup" aria-label="Class to level up">
-        {b.classes.map((c) => (
-          <label key={c.name} className="check">
-            <input type="radio" name="class" checked={target === c.name} onChange={() => { setTarget(c.name); setRolled(null); }} /> {c.name} {c.level} → {c.level + 1}
-          </label>
-        ))}
-        {others.length > 0 && (
-          <div className="row gap-sm wrap">
-            <label className="check"><input type="radio" name="class" checked={adding} onChange={() => { setTarget(""); setRolled(null); }} /> Add a class:</label>
-            <Select aria-label="New class" value={newClass} disabled={!adding} onChange={(v) => { setNewClass(v); setRolled(null); }}
-              options={others.map((c): Option => {
-                const need = primaryShort(c, s.scores);
-                return [c.name, `${label(c)}${need ? ` (needs ${need})` : ""}`];
-              })} />
-          </div>
-        )}
-      </div>
-      {adding && (() => {
-        const cls = rules.classes.find((c) => c.name === className);
-        return (
-          <>
-            {cls?.multiclass && <p className="small">Gained as a later class: {cls.multiclass.text} Not its saving throws: those, and its full proficiencies, come only with the class you start with.</p>}
-            {short.length > 0 && (
-              <p className="check-result bad small">
-                Multiclassing needs 13 in each class's primary ability: {short.map(([n, need]) => `${n} needs ${need}`).join("; ")}. You can still go ahead if your DM allows it.
-              </p>
+    <Modal title={`Level up to level ${b.level + 1}?`} onClose={onClose} actions={[{ label: "Cancel" }, { label: "Level up", primary: true, onClick: go, disabled: !className }]}>
+      {!adding ? (
+        <>
+          <div className="row gap wrap level-up-class">
+            {b.classes.length > 1 ? (
+              <div className="row gap-sm wrap" role="radiogroup" aria-label="Class to level up">
+                {b.classes.map((c) => (
+                  <button type="button" key={c.name} role="radio" aria-checked={target === c.name} className={`btn small ${target === c.name ? "primary" : ""}`}
+                    onClick={() => { setTarget(c.name); setRolled(null); }}>{c.name} {c.level} → {c.level + 1}</button>
+                ))}
+              </div>
+            ) : <strong>{target} {b.classes[0]?.level} → {(b.classes[0]?.level ?? 0) + 1}</strong>}
+            {others.length > 0 && (
+              <button type="button" className="btn small ghost push-right" onClick={() => { setAdding(true); setNewClass(""); setRolled(null); }}>
+                + Add a class
+              </button>
             )}
-          </>
-        );
-      })()}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="row gap wrap">
+            <strong>Add a class</strong>
+            <button type="button" className="btn small ghost push-right" onClick={() => { setAdding(false); setRolled(null); }}>Back</button>
+          </div>
+          <div className="class-picks" role="radiogroup" aria-label="New class">
+            {others.map((c) => {
+              // "Needs Strength 13"; a class you have is named when it's the one short.
+              const need = shortFor(c.name).map(([n, x]) => (n === c.name ? x : `${x} (for ${n})`)).join("; ");
+              return (
+                <button type="button" key={c.name} role="radio" aria-checked={newClass === c.name} className={`class-pick ${newClass === c.name ? "on" : ""}`}
+                  onClick={() => { setNewClass(c.name); setRolled(null); }}>
+                  <strong>{label(c)}</strong>
+                  <span className="small muted">d{c.hit_die}{c.primary_abilities?.length ? ` · ${c.primary_abilities.map((a) => ABILITY_NAMES[a]).join(c.primary_any ? " or " : " and ")}` : ""}</span>
+                  {need && <span className="small bad">Needs {need}</span>}
+                </button>
+              );
+            })}
+          </div>
+          {newClass && (() => {
+            const cls = rules.classes.find((c) => c.name === newClass);
+            return cls?.multiclass ? <p className="small">Gained as a later class: {cls.multiclass.text} Not its saving throws: those, and its full proficiencies, come only with the class you start with.</p> : null;
+          })()}
+          {short.length > 0 && (
+            <p className="check-result bad small">
+              Multiclassing needs 13 in each class's primary ability: {short.map(([n, need]) => `${n} needs ${need}`).join("; ")}. You can still go ahead if your DM allows it.
+            </p>
+          )}
+        </>
+      )}
+      {className && (
+        <>
       <h3>Hit points</h3>
       <p>Your Hit Point maximum goes up by the {className || "class"}'s Hit Die (d{die}) + your Constitution modifier ({signed(con)}). Take the fixed average or roll.</p>
       <div className="stack">
@@ -614,7 +633,9 @@ export function LevelUpDialog({ b, s, rules, onClose, onDone }: { b: Build; s: S
           </div>
         )}
       </div>
-      {!adding && levelIn(className) > 0 && b.classes.length > 1 && <p className="muted small">{className} {levelIn(className)} → {levelIn(className) + 1}; character level {b.level} → {b.level + 1}.</p>}
+        </>
+      )}
+      {!adding && b.classes.length > 1 && <p className="muted small">Character level {b.level} → {b.level + 1}.</p>}
     </Modal>
   );
 }
