@@ -328,6 +328,51 @@ mod tests {
         assert!(check("items", "Big Pack", Some(pack)).is_ok(), "a whole number for a weight");
     }
 
+    /// Each class's multiclassing proficiencies are the SRD's own words: its "As a Multiclass
+    /// Character" list in the class's reference entry (SRD 5.2.1), and its primary ability.
+    #[test]
+    fn multiclass_proficiencies_match_the_srd() {
+        let tidy = |t: &str| t.replace(['\u{2019}', '\u{2018}'], "'").split_whitespace().collect::<Vec<_>>().join(" ");
+        for class in bundled()["classes"].as_array().unwrap() {
+            let name = name_of(class);
+            let entry =
+                crate::srd::get(crate::schemas::Edition::E2024, &format!("classes/{}", name.to_lowercase())).unwrap();
+            let body = tidy(&entry.body.unwrap_or_default());
+            let start = body.find("As a Multiclass Character").unwrap_or_else(|| panic!("{name}: no multiclass list"));
+            let list = &body[start..(start + 600).min(body.len())];
+            // Ours is the SRD's list from "Hit Point Die" on.
+            let ours = tidy(class["multiclass"]["text"].as_str().unwrap());
+            let ours = ours.trim_end_matches('.');
+            assert!(list.contains(ours), "{name}: {ours:?} not in {list:?}");
+            // And what the builder reads agrees with those words.
+            let mc = &class["multiclass"];
+            let says = |w: &str| ours.contains(w);
+            assert_eq!(mc["martial_weapons"].as_bool(), Some(says("Martial weapons")), "{name}");
+            let armor = &mc["armor_training"];
+            assert_eq!(armor["light"].as_bool(), Some(says("Light")), "{name}");
+            assert_eq!(armor["medium"].as_bool(), Some(says("Medium")), "{name}");
+            assert_eq!(armor["shield"].as_bool(), Some(says("Shields")), "{name}");
+            assert_eq!(mc["skill_picks"].as_i64(), Some(i64::from(says("one skill"))), "{name}");
+            let any_skill = says("one skill of your choice,") || ours.ends_with("one skill of your choice");
+            assert_eq!(
+                mc["skill_options"] == json!("any"),
+                any_skill || says("skill of your choice, proficiency with one Musical"),
+                "{name}"
+            );
+            assert_eq!(
+                mc["tools_text"].as_str().is_some_and(|t| !t.is_empty()),
+                says("Tools") || says("Instrument"),
+                "{name}"
+            );
+            let line =
+                body.split("Primary Ability:**").nth(1).unwrap_or("").split("**").next().unwrap_or("").to_lowercase();
+            for a in class["primary_abilities"].as_array().unwrap() {
+                assert!(line.contains(a.as_str().unwrap()), "{name}: primary {a} not in {line:?}");
+            }
+            assert_eq!(class["primary_any"].as_bool(), Some(line.contains(" or ")), "{name}: {line:?}");
+        }
+    }
+
     #[test]
     fn a_build_with_several_classes_is_built_by_its_first() {
         let build =

@@ -222,7 +222,21 @@ def build_monsters(src):
 # --------------------------------------------------------------------------- character options
 
 
-def build_classes(src):
+def becoming(md: Path) -> dict[str, str]:
+    """Each class's "Becoming a <Class>" block from the SRD Markdown: what a level 1 character
+    gains, and what a multiclass character gains (only some of the proficiencies). 5e-bits
+    doesn't have it."""
+    out = {}
+    text_md = md.read_text(encoding="utf-8")
+    for m in re.finditer(r"^#### \*\*Becoming an? (\w+) …\*\* *\n(.*?)(?=^#### )", text_md, re.M | re.S):
+        body = re.sub(r"^##### \*\*(.+?)\*\* *$", r"#### \1", m.group(2), flags=re.M)
+        body = re.sub(r"\n{3,}", "\n\n", "\n".join(line.rstrip() for line in body.splitlines())).strip()
+        out[m.group(1)] = body
+    return out
+
+
+def build_classes(src, md: Path | None = None):
+    becoming_text = becoming(md) if md else {}
     features = load(src, "Features")
     levels = defaultdict(list)
     for lv in load(src, "Levels"):
@@ -251,6 +265,8 @@ def build_classes(src):
         for opt in c.get("starting_equipment_options", []):
             if opt.get("desc"):
                 lines.append(f"**Starting Equipment:** {opt['desc']}  ")
+        if c["name"] in becoming_text:
+            lines += ["", f"### Becoming a{'n' if c['name'][0] in 'AEIOU' else ''} {c['name']}", "", becoming_text[c["name"]]]
         rows = sorted(levels[idx], key=lambda lv: lv["level"])
         casts = any(lv.get("spellcasting") for lv in rows)
         header, sep = "| Level | PB | Features |", "|---:|:---:|---|"
@@ -502,7 +518,7 @@ def main(argv):
     entries += build_simple(src, "Conditions", "conditions")
     entries += build_simple(src, "Ability-Scores", "abilities", lambda a: a["name"], lambda a: a["full_name"])
     entries += build_skills(src)
-    entries += build_classes(src)
+    entries += build_classes(src, md)
     entries += build_species(src)
     entries += build_backgrounds(src)
     entries += build_feats(src)
