@@ -174,7 +174,7 @@ export function SheetHeader({ ch, d, edit, campaigns }: { ch: Character; d: Deri
         <span className="tag">Proficiency {signed(d.pb)}</span>
         <span className="muted small">{next ? `Next level at ${next.toLocaleString()} XP${ch.xp >= next ? " — level up!" : ""}` : "Max level"}</span>
       </div>
-      <Field label="Classes">
+      <Field label="Classes" group>
         <div className="stack">
           {ch.classes.map((k, i) => (
             <div className="row gap class-row" key={i}>

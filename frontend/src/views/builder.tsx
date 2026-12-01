@@ -102,7 +102,7 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
             </Field>
           </>
         )}
-        <Field label="Level">
+        <Field label="Level" group>
           <div className="row gap-sm">
             <strong className="big-num">{b.level}</strong>
             <button type="button" className="btn small primary" disabled={b.level >= 20} onClick={onLevelUp}>Level up</button>

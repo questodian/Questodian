@@ -8,13 +8,25 @@ import { Icon } from "./icons";
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">;
 
-export function Field({ label, hint, className = "", children }: { label: ReactNode; hint?: string; className?: string; children: ReactNode }) {
+/**
+ * A labelled form field. Use `group` when the content is a readout with a
+ * button or several controls: a <label> would lend its text to the first
+ * control inside it (a button called "Level" instead of "Level up").
+ */
+export function Field({ label, hint, className = "", group = false, children }: {
+  label: ReactNode;
+  hint?: string;
+  className?: string;
+  group?: boolean;
+  children: ReactNode;
+}) {
+  const Tag = group ? "div" : "label";
   return (
-    <label className={`field ${className}`}>
+    <Tag className={`field ${className}`}>
       <span>{label}</span>
       {children}
       {hint && <small>{hint}</small>}
-    </label>
+    </Tag>
   );
 }
 
