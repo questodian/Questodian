@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from collections import deque
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -122,6 +123,7 @@ def main():
     drive = Drive()
     profiles = []
     errors = []
+    devices = []
 
     with sync_playwright() as p:
         engine = "chromium"
@@ -134,15 +136,44 @@ def main():
             context.route("https://www.googleapis.com/**", drive.handle)
             context.on("console", lambda m: m.type == "error" and "favicon" not in str(m.location) and errors.append(m.text))
             page = context.pages[0] if context.pages else context.new_page()
+            # The last of what it logged, for explain() if it stops answering.
+            log = deque(maxlen=40)
+            context.on("console", lambda m: log.append(f"{m.type}: {m.text}"))
+            page.on("pageerror", lambda e: log.append(f"pageerror: {e}"))
+            devices.append((page, log))
             page.goto(url)
             page.wait_for_selector("main", timeout=30000)
             page.wait_for_function("!!navigator.serviceWorker.controller", timeout=30000)
             return context, page
 
+        # With a time limit: the service worker can hold a request for minutes (sw.js), and with no
+        # limit here a request nobody answers looks like the job hanging.
         def api(page, method, path, body=None):
-            return page.evaluate("""([m, u, b]) => fetch(u, {method: m, headers: b ? {"content-type": "application/json"} : {}, body: b})
-              .then(async r => ({status: r.status, body: await r.json().catch(() => null)}))""",
-                                 [method, url + "api/" + path, json.dumps(body) if body is not None else None])
+            reply = page.evaluate("""([m, u, b]) => fetch(u, {method: m, headers: b ? {"content-type": "application/json"} : {}, body: b,
+                signal: AbortSignal.timeout(60000)})
+              .then(async r => ({status: r.status, body: await r.json().catch(() => null)}))
+              .catch(e => ({status: e.name === "TimeoutError" ? "no answer in 60 s" : String(e)}))""",
+                                  [method, url + "api/" + path, json.dumps(body) if body is not None else None])
+            if not isinstance(reply["status"], int):
+                explain(f"{method} {path}: {reply['status']}")
+            return reply
+
+        def explain(problem):
+            """Stop, saying what each device was doing."""
+            print(f"FAIL {problem}")
+            for name, (page, log) in zip("AB", devices):
+                print(f"     device {name}: {page.url}")
+                try:
+                    state = page.evaluate("""() => ({controlled: !!navigator.serviceWorker.controller,
+                      hidden: document.hidden, dataset: {...document.documentElement.dataset},
+                      sync: document.querySelector("section.panel")?.innerText.slice(0, 300) ?? null})""")
+                    print(f"     {state}")
+                except Exception as e:
+                    print(f"     (couldn't ask the page: {e})")
+                for line in log:
+                    print(f"       {line[:300]}")
+            print(f"     Drive: {drive.names()}")
+            sys.exit(1)
 
         def sync_panel(page):
             page.goto(url + "data")
