@@ -60,6 +60,49 @@ EXPERTISE_OPTIONS = {"Wizard": ["Arcana", "History", "Investigation", "Medicine"
 # Martial weapons a class is trained with beyond its weapon rule.
 EXTRA_WEAPONS = {"Rogue": ["Longsword"]}
 TOOLS = {"Bard": "3 Musical Instruments", "Druid": "Herbalism Kit", "Monk": "1 Artisan's Tools or Musical Instrument", "Rogue": "Thieves' Tools"}
+
+# Multiclassing, from SRD 5.2.1: each class's primary ability (a new class needs 13 in it, and in
+# every current class's; Fighter: Strength or Dexterity, the others with two: both), and what a
+# class gives when it isn't the first (its "As a Multiclass Character" list). Every class has
+# Simple weapons, so only Martial weapons are listed. Skill options: "class" is the class's own list.
+# name: (primary abilities, either one will do, martial weapons, light, medium, shield, skill picks,
+#        skill options, tools, the SRD's words)
+MULTICLASS = {
+    "Barbarian": (["str"], False, True, 0, 0, 1, 0, "", "", "Hit Point Die, proficiency with Martial weapons, and training with Shields."),
+    "Bard": (["cha"], False, False, 1, 0, 0, 1, "any", "One Musical Instrument of your choice",
+             "Hit Point Die, proficiency in one skill of your choice, proficiency with one Musical Instrument of your choice, and training with Light armor."),
+    "Cleric": (["wis"], False, False, 1, 1, 1, 0, "", "", "Hit Point Die and training with Light and Medium armor and Shields."),
+    "Druid": (["wis"], False, False, 1, 0, 1, 0, "", "", "Hit Point Die and training with Light armor and Shields."),
+    "Fighter": (["str", "dex"], True, True, 1, 1, 1, 0, "", "",
+                "Hit Point Die, proficiency with Martial weapons, and training with Light and Medium armor and Shields."),
+    "Monk": (["dex", "wis"], False, False, 0, 0, 0, 0, "", "", "Hit Point Die."),
+    "Paladin": (["str", "cha"], False, True, 1, 1, 1, 0, "", "",
+                "Hit Point Die, proficiency with Martial weapons, and training with Light and Medium armor and Shields."),
+    "Ranger": (["dex", "wis"], False, True, 1, 1, 1, 1, "class", "",
+               "Hit Point Die, proficiency with Martial weapons, proficiency in one skill of your choice from the Ranger's skill list, "
+               "and training with Light and Medium armor and Shields."),
+    "Rogue": (["dex"], False, False, 1, 0, 0, 1, "class", "Thieves' Tools",
+              "Hit Point Die, proficiency in one skill of your choice from the Rogue's skill list, proficiency with Thieves' Tools, "
+              "and training with Light armor."),
+    "Sorcerer": (["cha"], False, False, 0, 0, 0, 0, "", "", "Hit Point Die."),
+    "Warlock": (["cha"], False, False, 1, 0, 0, 0, "", "", "Hit Point Die and training with Light armor."),
+    "Wizard": (["int"], False, False, 0, 0, 0, 0, "", "", "Hit Point Die."),
+}
+
+
+def multiclass_fields(name: str, skill_options) -> dict:
+    """The class's multiclassing fields, as the builder reads them."""
+    primary, either, martial, light, medium, shield, picks, options, tools, text = MULTICLASS[name]
+    return {
+        "primary_abilities": primary, "primary_any": either,
+        "multiclass": {
+            "martial_weapons": martial,
+            "armor_training": {"light": bool(light), "medium": bool(medium), "heavy": False, "shield": bool(shield)},
+            "skill_picks": picks,
+            "skill_options": skill_options if options == "class" else "any" if options == "any" else [],
+            "tools_text": tools, "text": text,
+        },
+    }
 # SRD 5.2.1 "Standard Array by Class" (Str, Dex, Con, Int, Wis, Cha)
 STANDARD_ARRAY_BY_CLASS = {
     "Barbarian": [15, 13, 14, 10, 12, 8], "Bard": [8, 14, 12, 13, 10, 15], "Cleric": [14, 8, 13, 10, 15, 12],
@@ -238,7 +281,8 @@ def main(tools: Path) -> None:
              "column_labels": list(c[14]), "standard_array": STANDARD_ARRAY_BY_CLASS[c[0]],
              "resources": [{"name": n, "max": m, "short_rest": r} for n, m, r in RESOURCES[c[0]]],
              "fighting_style_level": 1 if c[0] == "Fighter" else 2 if c[0] in ("Paladin", "Ranger") else None,
-             "starting_gear": gear(CLASS_GEAR[c[0]]), "levels": level_rows(c[0], srd[c[0]]), "srd": True}
+             "starting_gear": gear(CLASS_GEAR[c[0]]), "levels": level_rows(c[0], srd[c[0]]),
+             **multiclass_fields(c[0], [s.strip() for s in c[5].split(",")]), "srd": True}
             for c in CLASSES
         ],
         "species": [

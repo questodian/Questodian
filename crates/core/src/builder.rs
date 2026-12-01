@@ -105,8 +105,9 @@ fn type_of(value: &Value) -> &'static str {
 /// Fields whose keys are data (point costs by score, uses by level, gear options, skill
 /// names, Expertise by level): any keys will do, as long as the values have the right shape.
 const LOOKUPS: [&str; 5] = ["costs", "by_level", "starting_gear", "skills", "expertise"];
-/// Fields an entry may leave out.
-const OPTIONAL: [&str; 2] = ["srd", "source"];
+/// Fields an entry may leave out. The multiclassing ones came after the first release of the
+/// builder, so classes edited before them don't have them.
+const OPTIONAL: [&str; 5] = ["srd", "source", "primary_abilities", "primary_any", "multiclass"];
 
 /// Whether an edited value has the shape of the bundled ones it stands in for, so the
 /// builder can read it: the same kinds of value, and every field the bundled ones all have.
@@ -294,6 +295,15 @@ mod tests {
         assert!(
             check("settings", "point_buy", Some(json!({"budget": 30, "min": 8, "max": 15, "costs": {"8": 0}}))).is_ok()
         );
+        // A class edited before multiclassing came in, without its fields, is still fine; one
+        // with them must have their shape.
+        let before_multiclassing = |e: &mut Value| {
+            for field in ["primary_abilities", "primary_any", "multiclass"] {
+                e.as_object_mut().unwrap().remove(field);
+            }
+        };
+        assert!(with(&before_multiclassing).is_ok());
+        assert!(with(&|e| e["multiclass"]["skill_picks"] = json!("one")).is_err());
         let pack = json!({"weight": 30, "cost": "5 GP", "kind": "Gear", "note": ""});
         assert!(check("items", "Big Pack", Some(pack)).is_ok(), "a whole number for a weight");
     }

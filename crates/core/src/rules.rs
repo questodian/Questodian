@@ -239,21 +239,25 @@ pub fn total_level(classes: &[ClassLevel]) -> i64 {
 
 /// Combined caster level for the slot table.
 ///
-/// Single-class half casters round up: from 2nd level in 2014 (classes/paladin), from
-/// 1st level in 2024, where a level 1 Paladin or Ranger has two 1st-level slots.
-/// Multiclass characters add full levels and half of each half-caster level, rounded down.
+/// With one spellcasting class (whatever other classes there are), that class's own table:
+/// half casters round up, from 2nd level in 2014 (classes/paladin), from 1st level in 2024,
+/// where a level 1 Paladin or Ranger has two 1st-level slots. With two or more, the Multiclass
+/// Spellcaster table: full levels plus half of each half-caster level, rounded down in SRD 5.1
+/// and up in SRD 5.2.1 (Multiclassing: Spell Slots).
 pub fn caster_level(classes: &[ClassLevel], edition: Edition) -> i64 {
-    let single_class = classes.len() == 1;
-    classes
-        .iter()
-        .map(|c| match caster_kind(&c.name) {
-            Some(Caster::Full) => c.level,
-            Some(Caster::Half) if single_class => {
+    let casters: Vec<(&ClassLevel, Caster)> =
+        classes.iter().filter_map(|c| caster_kind(&c.name).map(|kind| (c, kind))).collect();
+    let multiclass = casters.len() > 1;
+    casters
+        .into_iter()
+        .map(|(c, kind)| match kind {
+            Caster::Full => c.level,
+            Caster::Half if multiclass && edition == Edition::E2014 => c.level / 2,
+            Caster::Half if multiclass => (c.level + 1) / 2,
+            Caster::Half => {
                 let casts = c.level >= 2 || edition == Edition::E2024;
                 if casts { (c.level + 1) / 2 } else { 0 }
             }
-            Some(Caster::Half) => c.level / 2,
-            None => 0,
         })
         .sum()
 }
@@ -534,6 +538,20 @@ mod tests {
         assert_eq!(spell_slots_for(&classes(&[("Paladin", 20)]), e14), [4, 3, 3, 3, 2]);
         // Multiclass: wizard 3 + paladin 4 is caster level 3 + 2 = 5.
         assert_eq!(spell_slots_for(&classes(&[("Wizard", 3), ("Paladin", 4)]), e14), [4, 3, 2]);
+        // The SRDs' example, Ranger 4 / Sorcerer 3: caster level 5 in both editions.
+        assert_eq!(spell_slots_for(&classes(&[("Ranger", 4), ("Sorcerer", 3)]), e14), [4, 3, 2]);
+        assert_eq!(spell_slots_for(&classes(&[("Ranger", 4), ("Sorcerer", 3)]), Edition::E2024), [4, 3, 2]);
+        // Half-caster levels round down in 2014 and up in 2024: Paladin 3 / Wizard 1 is 1 + 1 = 2,
+        // or 2 + 1 = 3.
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 3), ("Wizard", 1)]), e14), [3]);
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 3), ("Wizard", 1)]), Edition::E2024), [4, 2]);
+        // One spellcasting class among others uses its own table: Paladin 4 / Fighter 3 has a
+        // level 4 Paladin's slots, not half of them.
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 4), ("Fighter", 3)]), e14), [3]);
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 1), ("Fighter", 3)]), e14), Vec::<i64>::new());
+        assert_eq!(spell_slots_for(&classes(&[("Ranger", 5), ("Rogue", 2)]), Edition::E2024), [4, 2]);
+        // Warlocks use Pact Magic, so they don't count: Warlock 3 / Paladin 2 is the Paladin's own.
+        assert_eq!(spell_slots_for(&classes(&[("Warlock", 3), ("Paladin", 2)]), e14), [2]);
         // 2024 Paladins and Rangers cast from level 1.
         assert_eq!(spell_slots_for(&classes(&[("Paladin", 1)]), Edition::E2024), [2]);
         assert_eq!(spell_slots_for(&classes(&[("Ranger", 3)]), Edition::E2024), [3]);
