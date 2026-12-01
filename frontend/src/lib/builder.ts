@@ -54,8 +54,22 @@ export interface ClassRules {
   fighting_style_level: number | null;
   starting_gear: Record<string, GearLine[]>;
   levels: LevelRow[];
+  /** The ability a character needs 13 in to multiclass into or out of the class (both, unless
+   *  `primary_any`: either one). Missing in classes edited before multiclassing came in. */
+  primary_abilities?: Ability[];
+  primary_any?: boolean;
+  /** What the class gives when it isn't the character's first (its "As a Multiclass Character"). */
+  multiclass?: MulticlassRules;
   srd?: boolean;
   source?: Source;
+}
+export interface MulticlassRules {
+  martial_weapons: boolean;
+  armor_training: { light: boolean; medium: boolean; heavy: boolean; shield: boolean };
+  skill_picks: number;
+  skill_options: string[] | "any";
+  tools_text: string;
+  text: string;
 }
 export interface Lineage { name: string; text: string; darkvision: number; extra_speed: number }
 export interface SpeciesRules {
@@ -121,7 +135,10 @@ export interface Rules {
 export type Method = "point_buy" | "standard_array" | "rolled";
 export const METHODS: [Method, string][] = [["point_buy", "Point Buy"], ["standard_array", "Standard Array"], ["rolled", "Rolled"]];
 
-export interface LevelLogEntry { date: string; level: number; hp: number; gained: string[]; todo: string[] }
+export interface LevelLogEntry { date: string; level: number; hp: number; gained: string[]; todo: string[]; class?: string }
+
+/** One of the character's classes. The first is the one they started with. */
+export interface ClassPick { name: string; level: number; subclass: string }
 
 export interface Build {
   method: Method;
@@ -130,6 +147,10 @@ export interface Build {
   background_bonus: Partial<Record<Ability, number>>;
   /** Ability Score Improvements and other feats. */
   other_bonus: Partial<Record<Ability, number>>;
+  /** Every class, the first being the starting class (Multiclassing). */
+  classes: ClassPick[];
+  /** The starting class, the total level and the starting class's subclass: kept in step with
+   *  `classes` (see withClasses), for builds saved before multiclassing and the server's check. */
   class: string;
   level: number;
   subclass: string;
@@ -163,14 +184,21 @@ export const isBuilt = (ch: Character) => !!(ch.build as Partial<Build> | undefi
 export function buildOf(ch: Character): Build {
   const b = (ch.build ?? {}) as Partial<Build>;
   const zero = () => Object.fromEntries(ABILITIES.map((a) => [a, 0])) as Record<Ability, number>;
-  return {
+  const clampLevel = (n: unknown) => Math.min(20, Math.max(1, Number(n) || 1));
+  // Builds from before multiclassing have only class, level and subclass.
+  const saved = Array.isArray(b.classes) ? b.classes.filter((c) => c && typeof c.name === "string") : [];
+  const classes: ClassPick[] = saved.length
+    ? saved.map((c) => ({ name: c.name, level: clampLevel(c.level), subclass: String(c.subclass ?? "") }))
+    : [{ name: b.class ?? "", level: clampLevel(b.level), subclass: b.subclass ?? "" }];
+  return withClasses({
     method: b.method ?? "point_buy",
     base: { ...Object.fromEntries(ABILITIES.map((a) => [a, 8])), ...b.base } as Record<Ability, number>,
     background_bonus: { ...b.background_bonus },
     other_bonus: { ...zero(), ...b.other_bonus },
-    class: b.class ?? "",
-    level: Math.min(20, Math.max(1, Number(b.level) || 1)),
-    subclass: b.subclass ?? "",
+    classes,
+    class: "",
+    level: 1,
+    subclass: "",
     species: b.species ?? "",
     lineage: b.lineage ?? "",
     background: b.background ?? "",
@@ -185,17 +213,43 @@ export function buildOf(ch: Character): Build {
     level_log: [...(b.level_log ?? [])],
     made: b.made,
     manual: b.manual,
+  }, classes);
+}
+
+/** The build with these classes, and its class, level and subclass to match. */
+export function withClasses(b: Build, classes: ClassPick[]): Build {
+  const list = classes.length ? classes : [{ name: "", level: 1, subclass: "" }];
+  return {
+    ...b,
+    classes: list,
+    class: list[0].name,
+    level: Math.min(20, list.reduce((t, c) => t + c.level, 0)),
+    subclass: list[0].subclass,
   };
 }
+
+/** The build with one class changed (by its place in the list). */
+export const changeClass = (b: Build, i: number, patch: Partial<ClassPick>) =>
+  withClasses(b, b.classes.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+
+/** The character's level in a class (0 without it). */
+export const classLevel = (b: Build, name: string) => b.classes.find((c) => c.name === name)?.level ?? 0;
 
 /** A fresh build: point buy at 8s, or what the character already has where it matches. */
 export function startBuild(ch: Character, rules: Rules): Build {
   const b = buildOf({ ...ch, build: {} });
   const named = <T extends { name: string }>(list: T[], name: string) => find(list, name, true)?.name ?? "";
-  b.class = named(rules.classes, ch.classes[0]?.name ?? "") || rules.classes[0]?.name || "";
-  // The builder has one class: it takes the character's whole level.
-  b.level = Math.min(20, Math.max(1, ch.classes.reduce((t, c) => t + (Number(c.level) || 0), 0) || 1));
-  b.subclass = ch.classes[0]?.subclass ?? "";
+  // Each class the rules data has, with its level; the first stays first.
+  const known: ClassPick[] = ch.classes
+    .map((c) => ({ name: named(rules.classes, c.name), level: Math.max(1, Number(c.level) || 1), subclass: c.subclass ?? "" }))
+    .filter((c) => c.name);
+  let room = 20;
+  const classes = known.map((c) => {
+    const level = Math.min(c.level, room);
+    room -= level;
+    return { ...c, level };
+  }).filter((c) => c.level > 0);
+  Object.assign(b, withClasses(b, classes.length ? classes : [{ name: rules.classes[0]?.name ?? "", level: 1, subclass: "" }]));
   // "Elf (Wood Elf)" is the species and its lineage, as the builder writes it.
   const [, speciesName = ch.race, lineageName = ""] = ch.race.match(/^(.*?)\s*\((.*)\)$/) ?? [];
   b.species = named(rules.species, speciesName);
@@ -216,8 +270,11 @@ export function startBuild(ch: Character, rules: Rules): Build {
 /** What switching a hand-made sheet to the builder changes besides the worked-out numbers. */
 export function startNotes(ch: Character, b: Build): string[] {
   const notes: string[] = [];
-  if (ch.classes.length > 1) notes.push(`The builder has one class: ${ch.classes.map((c) => `${c.name} ${c.level}`).join(" / ")} becomes ${b.class} ${b.level}.`);
-  else if (ch.classes[0]?.name && ch.classes[0].name.toLowerCase() !== b.class.toLowerCase()) notes.push(`${ch.classes[0].name} isn't in the rules data, so the class becomes ${b.class}.`);
+  const missing = ch.classes.filter((c) => c.name && !b.classes.some((k) => k.name.toLowerCase() === c.name.trim().toLowerCase()));
+  if (missing.length) {
+    const kept = b.classes.map((c) => `${c.name} ${c.level}`).join(" / ");
+    notes.push(`${missing.map((c) => c.name).join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} in the rules data, so the classes become ${kept}.`);
+  }
   if (ch.race && !b.species) notes.push(`${ch.race} isn't in the rules data: pick a species.`);
   if (ch.background && !b.background) notes.push(`${ch.background} isn't in the rules data: pick a background.`);
   return notes;
@@ -236,9 +293,15 @@ const baseName = (name: string) => (name.includes(" (") ? name.slice(0, name.ind
 /** Whether a weapon has a property ("Light", "Finesse"…: one word), as a whole word. */
 const hasProperty = (w: WeaponRules, prop: string) => w.properties.toLowerCase().split(/[^a-z]+/).includes(prop.toLowerCase());
 
+/** One of the character's classes with its rules: its row is the one for its own level. */
+export interface Taken { pick: ClassPick; cls?: ClassRules; row?: LevelRow; first: boolean }
+
 export interface Parts {
+  /** The starting class (saves, skill list, full proficiencies and starting gear come from it). */
   cls?: ClassRules;
   row?: LevelRow;
+  /** Every class, the starting one first. */
+  taken: Taken[];
   species?: SpeciesRules;
   lineage?: Lineage;
   background?: BackgroundRules;
@@ -247,14 +310,18 @@ export interface Parts {
 }
 
 export function parts(b: Build, rules: Rules): Parts {
-  const cls = find(rules.classes, b.class);
+  const taken = b.classes.map((pick, i): Taken => {
+    const cls = find(rules.classes, pick.name);
+    return { pick, cls, row: cls?.levels.find((r) => r.level === pick.level), first: i === 0 };
+  });
   const species = find(rules.species, b.species);
   const background = find(rules.backgrounds, b.background);
   const lineage = species?.choices?.find((c) => c.name === b.lineage);
   const feats = [background?.feat, species?.extra_origin_feat ? b.human_feat : ""].filter((f): f is string => !!f);
   return {
-    cls,
-    row: cls?.levels.find((r) => r.level === b.level),
+    cls: taken[0]?.cls,
+    row: taken[0]?.row,
+    taken,
     species,
     lineage,
     background,
@@ -264,7 +331,11 @@ export function parts(b: Build, rules: Rules): Parts {
 }
 
 const hasFeat = (p: Parts, name: string) => p.feats.includes(name);
-export const fightingStyleAllowed = (b: Build, p: Parts) => p.cls?.fighting_style_level != null && b.level >= p.cls.fighting_style_level;
+/** A class among the character's, with its level. */
+const takenOf = (p: Parts, name: string) => p.taken.find((t) => t.pick.name === name && t.cls);
+/** The class whose Fighting Style the character has (the first that gives one by now). */
+const styleClass = (p: Parts) => p.taken.find((t) => t.cls?.fighting_style_level != null && t.pick.level >= t.cls.fighting_style_level);
+export const fightingStyleAllowed = (_b: Build, p: Parts) => !!styleClass(p);
 export const needsLineage = (p: Parts) => (p.species?.choices?.length ?? 0) > 1;
 
 // ------------------------------------------------------------------ ability scores
@@ -293,7 +364,7 @@ export const standardArrayOK = (b: Build, rules: Rules) => sameNumbers(ABILITIES
 
 /** Level 20 capstones that raise two scores by 4, to a maximum of 25 (Primal Champion, Body and Mind). */
 const CAPSTONES: Record<string, Ability[]> = { Barbarian: ["str", "con"], Monk: ["dex", "wis"] };
-const capstone = (b: Build, a: Ability) => b.level >= 20 && !!CAPSTONES[b.class]?.includes(a);
+const capstone = (b: Build, a: Ability) => Object.entries(CAPSTONES).some(([name, raised]) => classLevel(b, name) >= 20 && raised.includes(a));
 
 export function scores(b: Build, rules: Rules): Record<Ability, number> {
   return Object.fromEntries(
@@ -403,6 +474,8 @@ export interface Sheet {
   darkvision: Explained<number>;
   passivePerception: Explained<number>;
   spell: { ability: Ability; dc: number; attack: number; how: string } | null;
+  /** Each class with Spellcasting (several when multiclassed), the first one's ability above. */
+  casters: CasterClass[];
   attacksPerAction: Explained<number>;
   masteries: Explained<number>;
   weapons: BuiltWeapon[];
@@ -411,24 +484,28 @@ export interface Sheet {
   cantrips: number;
   prepared: number;
   slots: number[];
+  slotHow: string;
   pact: { slots: number; level: number };
   carry: Explained<number>;
   features: Feature[];
   proficiencies: Character["proficiencies"];
   checks: { abilities: string; background: string; points: string };
   warnings: string[];
+  /** The starting class's Hit Die. */
   hitDie: number;
+  /** Hit Point Dice by size, biggest first: one per level of each class. */
+  hitDice: { die: number; count: number }[];
 }
 
-function resourceMax(max: ResourceMax, b: Build, row: LevelRow | undefined, mods: Record<Ability, number>, pb: number): number {
+function resourceMax(max: ResourceMax, level: number, row: LevelRow | undefined, mods: Record<Ability, number>, pb: number): number {
   if ("column" in max) return Number(row?.columns[max.column]) || 0;
   if ("ability_mod" in max) return Math.max(max.min, mods[max.ability_mod]);
   if ("by_level" in max) {
     let n = 0;
-    for (const [lvl, v] of Object.entries(max.by_level)) if (b.level >= Number(lvl)) n = v;
+    for (const [lvl, v] of Object.entries(max.by_level)) if (level >= Number(lvl)) n = v;
     return n;
   }
-  if ("per_level" in max) return max.per_level * b.level;
+  if ("per_level" in max) return max.per_level * level;
   if ("fixed" in max) return max.fixed;
   return pb;
 }
@@ -447,14 +524,44 @@ const RESET_TEXT: Record<Resource["reset"], string> = {
 export const resetText = (r: Resource["reset"]) => RESET_TEXT[r];
 
 /** Martial Arts works only unarmored and without a shield. */
-const martialArts = (b: Build, p: Parts) => b.class === "Monk" && p.armor?.category === "None" && !b.shield;
+const martialArts = (b: Build, p: Parts) => !!takenOf(p, "Monk") && p.armor?.category === "None" && !b.shield;
 
-function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number>, sc: Record<Ability, number>, pb: number, rules: Rules): BuiltWeapon {
+/** Multiclass Spellcaster: Spell Slots per Spell Level (SRD 5.2.1, Multiclassing), by combined
+ *  caster level 1–20. */
+const MULTICLASS_SLOTS = [
+  [2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2],
+  [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 3, 2, 2, 1, 1],
+];
+const nine = (slots: number[]) => Array.from({ length: 9 }, (_, i) => slots[i] ?? 0);
+
+/** How a class counts toward multiclass spell slots, by its own table: one that reaches level 9
+ *  slots counts every level (Bard, Cleric, Druid, Sorcerer, Wizard), one that stops at level 5
+ *  half (Paladin, Ranger), rounded up. Pact Magic (Warlock) isn't Spellcasting and doesn't count. */
+function casterShare(t: Taken): number {
+  const top = t.cls?.levels.reduce((h, r) => Math.max(h, r.slots.reduce((x, n, i) => (n > 0 ? i + 1 : x), 0)), 0) ?? 0;
+  if (top >= 9) return t.pick.level;
+  if (top >= 5) return Math.ceil(t.pick.level / 2);
+  return 0;
+}
+const castsSpells = (t: Taken) => !!t.cls?.levels.some((r) => r.slots.some((n) => n > 0));
+
+/** Extra Attack and its Fighter improvements, for one class at its level. They don't add up. */
+function attacksFrom(t: Taken): number {
+  const n = t.pick.name, lvl = t.pick.level;
+  if (n === "Fighter") return lvl >= 20 ? 4 : lvl >= 11 ? 3 : lvl >= 5 ? 2 : 1;
+  return ["Barbarian", "Monk", "Paladin", "Ranger"].includes(n) && lvl >= 5 ? 2 : 1;
+}
+
+function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number>, sc: Record<Ability, number>, pb: number, rules: Rules, masteries: number): BuiltWeapon {
   const rule = p.cls?.weapon_rule ?? "Simple";
   const light = hasProperty(w, "Light");
   const finesse = hasProperty(w, "Finesse");
+  // Martial weapons can also come from a class taken later (Multiclassing: Fighter, Paladin...).
+  const martialFrom = p.taken.find((t) => !t.first && t.cls?.multiclass?.martial_weapons);
   const proficient = rule === "All" || w.category === "Simple" || (rule === "Monk" && light) || (rule === "Rogue" && (light || finesse))
-    || !!p.cls?.extra_weapons?.includes(w.name);
+    || !!p.cls?.extra_weapons?.includes(w.name) || (!!martialFrom && w.category === "Martial");
   const monkWeapon = martialArts(b, p) && w.kind === "Melee" && (w.category === "Simple" || light);
   const ranged = w.kind === "Ranged";
   const ability: Ability = finesse || monkWeapon ? (mods.dex > mods.str ? "dex" : "str") : ranged ? "dex" : "str";
@@ -463,7 +570,7 @@ function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number
   const attack = mod + (proficient ? pb : 0) + (archery ? 2 : 0);
   const [weaponDie, ...type] = w.damage.split(" ");
   // Martial Arts: a Monk weapon can use the Martial Arts die instead, when it's bigger.
-  const artsDie = monkWeapon ? String(p.row?.columns[0] ?? "") : "";
+  const artsDie = monkWeapon ? String(takenOf(p, "Monk")?.row?.columns[0] ?? "") : "";
   const sides = (d: string) => Number(d.match(/d(\d+)/)?.[1] ?? 0);
   const dice = artsDie && sides(artsDie) > sides(weaponDie) ? artsDie : weaponDie;
   const damage = `${dice}${mod === 0 ? "" : signed(mod)} ${type.join(" ")}`.trim();
@@ -477,7 +584,6 @@ function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number
     + (proficient ? ` + Prof ${signed(pb)}` : " + no Prof (not proficient)")
     + (archery ? " + Archery 2" : "")
     + (heavyLow ? `. Heavy weapon and your ${ranged ? "Dex" : "Str"} is under 13: Disadvantage.` : "");
-  const masteries = p.row?.masteries ?? 0;
   const masteryText = rules.masteries.find((m) => m.name === w.mastery)?.text ?? "";
   const twf = b.fighting_style === "Two-Weapon Fighting" && fightingStyleAllowed(b, p);
   const damageHow = `Damage ${damage} = ${dice === weaponDie ? "weapon die" : "Martial Arts die (bigger than the weapon's)"} + the same ${ABILITY_NAMES[ability].slice(0, 3)} modifier.`
@@ -488,14 +594,35 @@ function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number
   return { name: w.name, attack, damage, mastery: masteries > 0 ? w.mastery : "", notes, proficient, how, damageHow };
 }
 
+/** A class's spellcasting: its ability, save DC and attack, and how many cantrips and prepared
+ *  spells it has at its own level (each class prepares its own: Multiclassing, Spellcasting). */
+export interface CasterClass {
+  name: string; level: number; ability: Ability; dc: number; attack: number; cantrips: number; prepared: number;
+  /** The highest level of spell it can prepare: by its own table, whatever slots multiclassing gives. */
+  highest: number;
+  how: string;
+}
+
+/** Whether a character's scores let it multiclass: 13 in each class's primary ability. */
+export function primaryShort(cls: ClassRules, sc: Record<Ability, number>): string {
+  const need = cls.primary_abilities ?? [];
+  if (!need.length) return "";
+  const ok = cls.primary_any ? need.some((a) => sc[a] >= 13) : need.every((a) => sc[a] >= 13);
+  return ok ? "" : need.map((a) => `${ABILITY_NAMES[a]} 13`).join(cls.primary_any ? " or " : " and ");
+}
+
 export function work(b: Build, rules: Rules): Sheet {
   const p = parts(b, rules);
-  const { cls, row, species, lineage, background } = p;
+  const { cls, species, lineage, background, taken } = p;
+  const added = taken.filter((t) => !t.first);
+  const multi = added.length > 0;
   const pb = profBonus(b.level);
   const sc = scores(b, rules);
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, modOf(sc[a])])) as Record<Ability, number>;
   const style = fightingStyleAllowed(b, p) ? b.fighting_style : "";
   const S = signed;
+  const named = (t: Taken) => `${t.pick.name} ${t.pick.level}`;
+  const classText = taken.map(named).join(" / ");
 
   const scoreHow = Object.fromEntries(ABILITIES.map((a) => {
     const raw = b.base[a] + (b.background_bonus[a] ?? 0) + (b.other_bonus[a] ?? 0);
@@ -505,7 +632,7 @@ export function work(b: Build, rules: Rules): Sheet {
 
   // Skills: background skills, then the player's picks; Expertise on top. Bards from level 2 add
   // half their Proficiency Bonus to the rest (Jack of All Trades: skill checks only).
-  const jack = b.class === "Bard" && b.level >= 2;
+  const jack = classLevel(b, "Bard") >= 2;
   const bgSkills = (background?.skills ?? []).map(skillKey);
   const skills: Sheet["skills"] = {};
   for (const [name, ab] of Object.entries(rules.skills)) {
@@ -518,11 +645,17 @@ export function work(b: Build, rules: Rules): Sheet {
     skills[key] = { prof, from: fromBg ? "Background" : picked ? "Your pick" : "", bonus };
   }
   const skilled = hasFeat(p, "Skilled");
-  const allowed = (cls?.skill_picks ?? 0) + (species?.extra_skill_picks ?? 0) + (skilled ? 3 : 0);
+  // A class taken later may give a skill: from its own list (Ranger, Rogue) or any (Bard).
+  const mcSkills = added.map((t) => ({ t, picks: t.cls?.multiclass?.skill_picks ?? 0, options: t.cls?.multiclass?.skill_options ?? [] })).filter((x) => x.picks > 0);
+  const mcAny = mcSkills.filter((x) => x.options === "any").reduce((n, x) => n + x.picks, 0);
+  const mcListed = mcSkills.filter((x) => x.options !== "any");
+  const classPicks = (cls?.skill_picks ?? 0) + mcListed.reduce((n, x) => n + x.picks, 0);
+  const allowed = classPicks + mcAny + (species?.extra_skill_picks ?? 0) + (skilled ? 3 : 0);
   const picks = b.skill_picks.filter((k) => !bgSkills.includes(k));
-  const options = cls?.skill_options === "any" ? null : (cls?.skill_options ?? []).map(skillKey);
+  const options = cls?.skill_options === "any" ? null
+    : [...new Set([...(cls?.skill_options ?? []), ...mcListed.flatMap((x) => x.options as string[])].map(skillKey))];
   const outsideClass = options ? picks.filter((k) => !options.includes(k)).length : 0;
-  const freePicks = allowed - (cls?.skill_picks ?? 0);
+  const freePicks = allowed - classPicks;
   // The Elf's extra skill (Keen Senses) is one of a few: one of them must be among the skills.
   const speciesOptions = species?.extra_skill_options?.map(skillKey);
   const keenMissing = !!speciesOptions && ![...picks, ...bgSkills].some((k) => speciesOptions.includes(k));
@@ -530,35 +663,57 @@ export function work(b: Build, rules: Rules): Sheet {
   const enough = skilled ? picks.length <= allowed && picks.length >= allowed - 3 : picks.length === allowed;
   const pickOK = enough && outsideClass <= freePicks && !keenMissing;
 
-  // Expertise: Rogue (2 at 1, 4 at 6), Bard (2 at 2, 4 at 9), Ranger (1 at 2, 3 at 9), Wizard (1 at 2).
-  let expertiseAllowed = 0;
-  for (const [lvl, n] of Object.entries(cls?.expertise ?? {})) if (b.level >= Number(lvl)) expertiseAllowed = Math.max(expertiseAllowed, n);
-  const expertiseOptions = cls?.expertise_options?.map(skillKey) ?? null;
+  // Expertise: Rogue (2 at 1, 4 at 6), Bard (2 at 2, 4 at 9), Ranger (1 at 2, 3 at 9), Wizard (1
+  // at 2), each by its own class level, added up across classes.
+  const expertiseFrom = taken.map((t) => {
+    let n = 0;
+    for (const [lvl, k] of Object.entries(t.cls?.expertise ?? {})) if (t.pick.level >= Number(lvl)) n = Math.max(n, k);
+    return { t, n };
+  }).filter((x) => x.n > 0);
+  const expertiseAllowed = expertiseFrom.reduce((n, x) => n + x.n, 0);
+  // Limited to some skills only when every class giving it limits it (the Wizard's Scholar).
+  const limits = expertiseFrom.map((x) => x.t.cls?.expertise_options ?? null);
+  const limitNames = limits.length && limits.every(Boolean) ? [...new Set(limits.flat() as string[])] : null;
+  const expertiseOptions = limitNames?.map(skillKey) ?? null;
   const expertiseUsed = Object.values(skills).filter((k) => k.prof === "expertise").length;
   const badExpertise = Object.entries(skills).filter(([k, v]) => v.prof === "expertise" && expertiseOptions && !expertiseOptions.includes(k)).length;
   const expertiseOK = expertiseUsed <= expertiseAllowed && badExpertise === 0;
+  const someLater = taken.some((t) => t.pick.level < 20 && t.cls?.expertise && Object.keys(t.cls.expertise).length);
   const expertiseText = expertiseAllowed
-    ? `Expertise ${expertiseUsed} of ${expertiseAllowed}${expertiseOptions ? ` (${cls!.expertise_options!.join(", ")})` : " (on skills you're proficient in)"}.`
-    : expertiseUsed ? `${b.class || "This class"} gets no Expertise${b.level < 20 && cls?.expertise && Object.keys(cls.expertise).length ? " yet" : ""}: remove it.` : "";
+    ? `Expertise ${expertiseUsed} of ${expertiseAllowed}${limitNames ? ` (${limitNames.join(", ")})` : " (on skills you're proficient in)"}.`
+    : expertiseUsed ? `${multi ? "Your classes give" : `${b.class || "This class"} gets`} no Expertise${someLater ? " yet" : ""}: remove it.` : "";
   const pickText = `Used ${picks.length} of ${allowed} (class ${cls?.skill_picks ?? 0}`
+    + mcSkills.map((x) => `, ${x.t.pick.name} ${x.picks}`).join("")
     + (species?.extra_skill_picks ? `, ${species.name} ${species.extra_skill_picks}` : "") + (skilled ? ", Skilled feat 3 skills or tools" : "") + ")."
-    + (options && outsideClass > freePicks ? ` ${outsideClass - freePicks} of your picks aren't on the ${cls?.name} list.` : options ? ` Class picks come from the ${cls?.name} list.` : "")
+    + (options && outsideClass > freePicks ? ` ${outsideClass - freePicks} of your picks aren't on the ${[cls?.name, ...mcListed.map((x) => x.t.pick.name)].join(" or ")} list.`
+      : options ? ` Class picks come from the ${[cls?.name, ...mcListed.map((x) => x.t.pick.name)].join(" or ")} list.` : "")
     + (keenMissing ? ` The ${species!.name}'s skill must be one of ${species!.extra_skill_options!.join(", ")}.` : "");
 
-  // Armor Class.
+  // Training: the starting class's, plus what each later class gives (Multiclassing).
+  const trained = cls ? {
+    light: cls.armor_training.light || added.some((t) => t.cls?.multiclass?.armor_training.light),
+    medium: cls.armor_training.medium || added.some((t) => t.cls?.multiclass?.armor_training.medium),
+    heavy: cls.armor_training.heavy || added.some((t) => t.cls?.multiclass?.armor_training.heavy),
+    shield: cls.armor_training.shield || added.some((t) => t.cls?.multiclass?.armor_training.shield),
+  } : undefined;
+
+  // Armor Class. Unarmored Defense is another way to work it out; with it from two classes, the
+  // higher one counts (only one way at a time: Multiclassing, Armor Class).
   const armor = p.armor;
   const cat = armor?.category ?? "None";
   const unarmored = cat === "None";
   let acValue: number;
   let acHow: string;
   if (unarmored) {
-    // Unarmored Defense is another way to work out AC: use whichever is higher.
     acValue = 10 + mods.dex;
     acHow = `No armor: 10 + Dex ${S(mods.dex)}`;
-    if (cls?.unarmored_defense === "Barbarian" && mods.con > 0) {
+    const ways = new Set(taken.map((t) => t.cls?.unarmored_defense).filter(Boolean));
+    const barbarian = ways.has("Barbarian") && mods.con > 0 ? mods.con : 0;
+    const monk = ways.has("Monk") && !b.shield && mods.wis > 0 ? mods.wis : 0;
+    if (barbarian && barbarian >= monk) {
       acValue += mods.con;
       acHow = `Unarmored Defense (Barbarian): 10 + Dex ${S(mods.dex)} + Con ${S(mods.con)}`;
-    } else if (cls?.unarmored_defense === "Monk" && !b.shield && mods.wis > 0) {
+    } else if (monk) {
       acValue += mods.wis;
       acHow = `Unarmored Defense (Monk): 10 + Dex ${S(mods.dex)} + Wis ${S(mods.wis)}`;
     }
@@ -568,7 +723,7 @@ export function work(b: Build, rules: Rules): Sheet {
     acHow = `${armor!.name} ${armor!.base_ac}` + (cat === "Heavy" ? " (heavy armor: no Dex)" : ` + Dex ${S(dex)}${cat === "Medium" ? " (medium armor: Dex counts up to +2)" : ""}`);
   }
   // Without shield training there's no AC bonus from it (rules glossary: Armor Training).
-  const shieldTrained = cls?.armor_training.shield ?? false;
+  const shieldTrained = trained?.shield ?? false;
   if (b.shield && shieldTrained) {
     acValue += 2;
     acHow += " + Shield 2";
@@ -586,22 +741,39 @@ export function work(b: Build, rules: Rules): Sheet {
   const initHow = `Initiative ${S(initiative)} = Dex ${S(mods.dex)}${alert ? ` + Alert feat (Prof ${S(pb)})` : ""}. Roll d20 + this when a fight starts.`
     + (jack ? " (Jack of All Trades doesn't apply: Initiative isn't a skill check.)" : "");
 
-  // Hit Points: the full die at level 1, the average after that; Dwarven Toughness and Tough add per level.
+  // Hit Points: the starting class's full die at level 1, then each class's average for each of
+  // its levels after that (a class taken later counts all its levels: Multiclassing, Hit Points).
+  // Dwarven Toughness and Tough add per level.
   const die = cls?.hit_die ?? 8;
   const tough = hasFeat(p, "Tough");
   const spHp = species?.hp_per_level ?? 0;
-  const hpValue = Math.max(1, die + mods.con + (b.level - 1) * (die / 2 + 1 + mods.con) + spHp * b.level + (tough ? 2 * b.level : 0) + b.extra_hp);
+  const later = taken.map((t) => ({ t, die: t.cls?.hit_die ?? 8, levels: t.first ? t.pick.level - 1 : t.pick.level })).filter((x) => x.levels > 0);
+  const laterHp = later.reduce((n, x) => n + x.levels * (x.die / 2 + 1 + mods.con), 0);
+  const hpValue = Math.max(1, die + mods.con + laterHp + spHp * b.level + (tough ? 2 * b.level : 0) + b.extra_hp);
+  const laterText = later.map((x) => multi
+    ? `${x.t.pick.name} ${x.levels} level${x.levels > 1 ? "s" : ""}${x.t.first ? " after level 1" : ""}: ${x.die / 2 + 1} + Con ${S(mods.con)} each (average of d${x.die})`
+    : `levels 2–${b.level}: ${x.die / 2 + 1} + Con ${S(mods.con)} each (average)`).join("; ");
   const hpHow = cls
-    ? `HP max ${hpValue} = level 1: the full d${die} (${die}) + Con ${S(mods.con)}`
-      + (b.level > 1 ? `; levels 2–${b.level}: ${die / 2 + 1} + Con ${S(mods.con)} each (average)` : "")
+    ? `HP max ${hpValue} = level 1: the full d${die} (${die}) + Con ${S(mods.con)}${multi ? ` (${cls.name}, your first class)` : ""}`
+      + (laterText ? `; ${laterText}` : "")
       + (spHp > 0 ? `; ${species!.name} +${spHp * b.level}` : "") + (tough ? `; Tough feat +${2 * b.level}` : "")
       + (b.extra_hp ? `; extra from rolling ${S(b.extra_hp)}` : "")
     : "Pick a class.";
+  // Hit Point Dice: one per level, of each class's die; the same dice pool together.
+  const hitDice: { die: number; count: number }[] = [];
+  for (const t of taken) {
+    const d = t.cls?.hit_die ?? 8;
+    const pool = hitDice.find((x) => x.die === d);
+    if (pool) pool.count += t.pick.level;
+    else hitDice.push({ die: d, count: t.pick.level });
+  }
+  hitDice.sort((x, y) => y.die - x.die);
 
   // Speed.
+  const monk = takenOf(p, "Monk");
   const strShort = !!armor && armor.str_required > 0 && sc.str < armor.str_required;
-  const monkMove = martialArts(b, p) ? parseInt(String(row?.columns[2] ?? "").replace(/[^\d]/g, ""), 10) || 0 : 0;
-  const barbMove = b.class === "Barbarian" && b.level >= 5 && cat !== "Heavy" ? 10 : 0;
+  const monkMove = martialArts(b, p) ? parseInt(String(monk?.row?.columns[2] ?? "").replace(/[^\d]/g, ""), 10) || 0 : 0;
+  const barbMove = classLevel(b, "Barbarian") >= 5 && cat !== "Heavy" ? 10 : 0;
   const linSpeed = lineage?.extra_speed ?? 0;
   const speedValue = (species?.speed ?? 30) + linSpeed + monkMove + barbMove - (strShort ? 10 : 0);
   const speedHow = `Speed ${speedValue} ft = ${species?.name ?? "base"} ${species?.speed ?? 30} ft`
@@ -614,24 +786,50 @@ export function work(b: Build, rules: Rules): Sheet {
   const perception = skills.perception?.bonus ?? mods.wis;
   const ppHow = `Passive Perception ${10 + perception} = 10 + your Perception bonus ${S(perception)} (Wis ${S(mods.wis)}${perception !== mods.wis ? " + proficiency" : ""}). The DM uses it to see if you notice things without rolling.`;
 
-  const sa = cls?.spell_ability ?? null;
-  const spell = sa
-    ? { ability: sa, dc: 8 + pb + mods[sa], attack: pb + mods[sa],
-        how: `Spell save DC ${8 + pb + mods[sa]} = 8 + Prof ${S(pb)} + ${ABILITY_NAMES[sa]} ${S(mods[sa])}. Spell attack ${S(pb + mods[sa])} = Prof ${S(pb)} + ${ABILITY_NAMES[sa]} ${S(mods[sa])}.` }
-    : null;
+  // Spellcasting, class by class: each uses its own ability, and prepares its own spells.
+  const casters: CasterClass[] = taken.filter((t) => t.cls?.spell_ability).map((t) => {
+    const sa = t.cls!.spell_ability!;
+    const dc = 8 + pb + mods[sa], attack = pb + mods[sa];
+    const own = (t.row?.slots ?? []).reduce((h, n, k) => (n > 0 ? k + 1 : h), 0);
+    return {
+      name: t.pick.name, level: t.pick.level, ability: sa, dc, attack, cantrips: t.row?.cantrips ?? 0, prepared: t.row?.prepared ?? 0,
+      highest: Math.max(own, t.row?.pact_level ?? 0),
+      how: `${multi ? `${t.pick.name}: s` : "S"}pell save DC ${dc} = 8 + Prof ${S(pb)} + ${ABILITY_NAMES[sa]} ${S(mods[sa])}. Spell attack ${S(attack)} = Prof ${S(pb)} + ${ABILITY_NAMES[sa]} ${S(mods[sa])}.`,
+    };
+  });
+  const spell = casters[0] ? { ability: casters[0].ability, dc: casters[0].dc, attack: casters[0].attack, how: casters.map((c) => c.how).join(" ") } : null;
 
-  const extra = ["Barbarian", "Monk", "Paladin", "Ranger"].includes(b.class);
-  const apa = b.class === "Fighter" ? (b.level >= 20 ? 4 : b.level >= 11 ? 3 : b.level >= 5 ? 2 : 1) : extra && b.level >= 5 ? 2 : 1;
-  const apaHow = `Attacks per Attack action: ${apa}` + (b.class === "Fighter" ? ". Fighters get Extra Attack at 5, two extra at 11, three at 20." : extra ? `. ${b.class}s get Extra Attack (2 attacks) at level 5.` : `. ${b.class ? `${b.class}s don't` : "This class doesn't"} get Extra Attack.`);
-  const masteries = row?.masteries ?? 0;
-  const masteryHow = masteries > 0 ? `Weapon Mastery: you can use the mastery property of ${masteries} kinds of weapon you're proficient with. You can swap one after a Long Rest.` : `${b.class ? `${b.class}s don't` : "This class doesn't"} get Weapon Mastery.`;
+  // Spell slots: one class with Spellcasting uses its own table; two or more, the Multiclass
+  // Spellcaster table. Pact Magic (Warlock) is apart from both.
+  const slotClasses = taken.filter(castsSpells);
+  const casterLevel = slotClasses.reduce((n, t) => n + casterShare(t), 0);
+  const slots = slotClasses.length > 1 ? nine(MULTICLASS_SLOTS[Math.min(20, casterLevel) - 1] ?? [])
+    : nine(slotClasses[0]?.row?.slots ?? []);
+  const slotHow = slotClasses.length > 1
+    ? `Spell slots: the Multiclass Spellcaster table at level ${casterLevel} = ${slotClasses.map((t) => casterShare(t) === t.pick.level ? `${t.pick.name} ${t.pick.level}` : `half of ${t.pick.name} ${t.pick.level}, rounded up (${casterShare(t)})`).join(" + ")}.`
+    : slotClasses[0] ? `Spell slots: the ${slotClasses[0].pick.name} table at ${slotClasses[0].pick.name} level ${slotClasses[0].pick.level}.` : "";
+  const warlock = takenOf(p, "Warlock");
+  const pact = { slots: warlock?.row?.pact_slots ?? 0, level: warlock?.row?.pact_level ?? 0 };
 
-  const weapons = b.weapons.map((n) => find(rules.weapons, n)).filter((w): w is WeaponRules => !!w).map((w) => weapon(w, b, p, mods, sc, pb, rules));
+  // Extra Attack from two classes doesn't add up: the best one counts.
+  const apa = Math.max(1, ...taken.map(attacksFrom));
+  const bestAttacks = taken.find((t) => attacksFrom(t) === apa && apa > 1);
+  const extraClasses = ["Barbarian", "Monk", "Paladin", "Ranger"];
+  const apaHow = `Attacks per Attack action: ${apa}` + (multi
+    ? bestAttacks ? ` (from ${bestAttacks.pick.name}; Extra Attack from two classes doesn't add up).` : ". None of your classes gives Extra Attack yet."
+    : b.class === "Fighter" ? ". Fighters get Extra Attack at 5, two extra at 11, three at 20."
+    : extraClasses.includes(b.class) ? `. ${b.class}s get Extra Attack (2 attacks) at level 5.`
+    : `. ${b.class ? `${b.class}s don't` : "This class doesn't"} get Extra Attack.`);
+  const masteries = Math.max(0, ...taken.map((t) => t.row?.masteries ?? 0));
+  const masteryHow = masteries > 0 ? `Weapon Mastery: you can use the mastery property of ${masteries} kinds of weapon you're proficient with. You can swap one after a Long Rest.`
+    : `${multi ? "Your classes don't" : b.class ? `${b.class}s don't` : "This class doesn't"} get Weapon Mastery.`;
+
+  const weapons = b.weapons.map((n) => find(rules.weapons, n)).filter((w): w is WeaponRules => !!w).map((w) => weapon(w, b, p, mods, sc, pb, rules, masteries));
   // Martial Arts: the higher of Str or Dex for Unarmed Strikes, and for the Grapple and Shove DC.
   const monkOK = martialArts(b, p);
   const uaAbility: Ability = monkOK && mods.dex > mods.str ? "dex" : "str";
   const uaMod = mods[uaAbility];
-  const uaDamage = monkOK ? `${row?.columns[0] ?? "1d6"}${uaMod === 0 ? "" : S(uaMod)} Bludgeoning` : `${1 + mods.str} Bludgeoning`;
+  const uaDamage = monkOK ? `${monk?.row?.columns[0] ?? "1d6"}${uaMod === 0 ? "" : S(uaMod)} Bludgeoning` : `${1 + mods.str} Bludgeoning`;
   const grappleAbility = uaAbility;
   const grappleDC = 8 + mods[grappleAbility] + pb;
   const unarmed: BuiltWeapon = {
@@ -641,32 +839,49 @@ export function work(b: Build, rules: Rules): Sheet {
     damageHow: `Damage ${uaDamage}${monkOK ? " (Martial Arts die + modifier)" : " (1 + Str)"}. Grapple or Shove instead: the target makes a Str or Dex save (its choice) against DC ${grappleDC} = 8 + ${ABILITY_NAMES[grappleAbility].slice(0, 3)} ${S(mods[grappleAbility])} + Prof ${S(pb)}.`,
   };
 
+  // Resources, each by its class's level. Two classes with the same one (Channel Divinity) don't
+  // add up: the larger counts.
   const resources: BuiltResource[] = [];
-  for (const r of [...(cls?.resources ?? []), ...(species?.resource ? [species.resource] : [])]) {
-    const max = resourceMax(r.max, b, row, mods, pb);
-    if (max > 0) resources.push({ name: r.name, max, reset: resetOf(r.short_rest, b.level), how: resourceHow(r.max, r.name, max, b, cls, pb, mods) });
-  }
+  const add = (r: { name: string; max: ResourceMax; short_rest: ShortRest }, level: number, row: LevelRow | undefined, owner: ClassRules | undefined) => {
+    const max = resourceMax(r.max, level, row, mods, pb);
+    if (max <= 0) return;
+    const built = { name: r.name, max, reset: resetOf(r.short_rest, level), how: resourceHow(r.max, r.name, max, level, owner, pb, mods) };
+    const same = resources.findIndex((x) => x.name === r.name);
+    if (same < 0) resources.push(built);
+    else if (max > resources[same].max) resources[same] = built;
+  };
+  for (const t of taken) for (const r of t.cls?.resources ?? []) add(r, t.pick.level, t.row, t.cls);
+  if (species?.resource) add(species.resource, b.level, undefined, undefined);
 
   const carryMult = species?.carry_multiplier ?? 1;
   const carry = sc.str * 15 * carryMult;
   const carryHow = `Carrying capacity ${carry} lb = Str ${sc.str} × 15${carryMult !== 1 ? ` × ${carryMult} (${species!.name})` : ""} (drag/lift ${carry * 2} lb)`;
 
   const features: Feature[] = [];
-  for (const r of cls?.levels ?? []) {
-    if (r.level > b.level) break;
-    for (const f of r.features) features.push({ name: f, source: `${cls!.name} ${r.level}`, description: "" });
+  for (const t of taken) {
+    if (!t.first && t.cls?.multiclass) features.push({ name: `Multiclassing: ${t.cls.name}`, source: `${t.cls.name} 1`, description: `From the ${t.cls.name} table: ${t.cls.multiclass.text}` });
+    for (const r of t.cls?.levels ?? []) {
+      if (r.level > t.pick.level) break;
+      for (const f of r.features) features.push({ name: f, source: `${t.cls!.name} ${r.level}`, description: "" });
+    }
   }
   if (species) features.push({ name: `${species.name} traits`, source: "Species", description: species.traits + (lineage ? `\n${lineage.name}: ${lineage.text}` : "") });
   for (const name of p.feats) {
     const feat = find(rules.feats, name);
     features.push({ name, source: name === background?.feat ? `Background (${background.name})` : `${species?.name} feat`, description: feat?.text ?? "" });
   }
-  if (style) features.push({ name: `Fighting Style: ${style}`, source: cls!.name, description: "" });
+  if (style) features.push({ name: `Fighting Style: ${style}`, source: styleClass(p)!.cls!.name, description: "" });
 
+  // Proficiencies: the starting class's in full; from each later class, what it gives a multiclass.
+  const fromLater = (what: (m: MulticlassRules) => string) => added
+    .map((t) => (t.cls?.multiclass ? [t.pick.name, what(t.cls.multiclass)] : null))
+    .filter((x): x is string[] => !!x && !!x[1])
+    .map(([n, text]) => `${text} (${n})`);
+  const armorWords = (a: MulticlassRules["armor_training"]) => [a.light && "Light", a.medium && "Medium", a.heavy && "Heavy", a.shield && "Shields"].filter(Boolean).join(", ");
   const proficiencies: Character["proficiencies"] = {
-    armor: cls?.armor_text ?? "",
-    weapons: cls?.weapons_text ?? "",
-    tools: [cls?.tools_text && cls.tools_text !== "—" ? cls.tools_text : "", background?.tool ?? ""].filter(Boolean).join(", "),
+    armor: [cls?.armor_text ?? "", ...fromLater((m) => armorWords(m.armor_training))].filter((x) => x && x !== "—" && x !== "None").join("; ") || (cls?.armor_text ?? ""),
+    weapons: [cls?.weapons_text ?? "", ...fromLater((m) => (m.martial_weapons ? "Martial weapons" : ""))].filter(Boolean).join("; "),
+    tools: [cls?.tools_text && cls.tools_text !== "—" ? cls.tools_text : "", ...fromLater((m) => m.tools_text), background?.tool ?? ""].filter(Boolean).join(", "),
     languages: "Common + 2 of your choice",
   };
 
@@ -687,15 +902,21 @@ export function work(b: Build, rules: Rules): Sheet {
 
   // Warnings and notes.
   const warnings: string[] = [];
+  for (const t of added) if (!t.cls) warnings.push(`${t.pick.name} isn't in the rules data any more: remove it, or add it back on the Rules data page.`);
   if (b.species && !species) warnings.push(`${b.species} isn't in the rules data any more: pick a species, or add it back on the Rules data page.`);
   if (b.background && !background) warnings.push(`${b.background} isn't in the rules data any more: pick a background, or add it back on the Rules data page.`);
-  const trained = cls?.armor_training;
+  // Multiclassing needs 13 in the primary ability of every class (warned, not enforced).
+  if (multi) {
+    const short = taken.filter((t) => t.cls).map((t) => [t.pick.name, primaryShort(t.cls!, sc)]).filter(([, need]) => need);
+    if (short.length) warnings.push(`Multiclassing needs 13 in each class's primary ability: ${short.map(([n, need]) => `${n} needs ${need}`).join("; ")}. Fine if your DM allows it.`);
+    if (taken.filter((t) => t.cls?.unarmored_defense).length > 1) warnings.push("Unarmored Defense from two classes: only one counts at a time (the higher one is used).");
+  }
   if (trained && ((cat === "Light" && !trained.light) || (cat === "Medium" && !trained.medium) || (cat === "Heavy" && !trained.heavy)))
     warnings.push("Not trained in this armor: Disadvantage on Str and Dex rolls, and no spellcasting.");
   if (b.shield && trained && !trained.shield) warnings.push("Not trained with shields: it gives no AC bonus (not counted).");
   if (strShort) warnings.push("Strength too low for this armor: Speed −10 ft (included).");
   if (armor?.stealth === "Disadvantage") warnings.push("This armor gives Disadvantage on Stealth.");
-  if (b.class === "Monk" && !monkOK) warnings.push("Monks lose Unarmored Defense, Unarmored Movement and Martial Arts in armor or with a shield.");
+  if (monk && !monkOK) warnings.push("Monks lose Unarmored Defense, Unarmored Movement and Martial Arts in armor or with a shield.");
   if (fightingStyleAllowed(b, p) && !b.fighting_style) warnings.push("Pick your Fighting Style.");
   if (species?.extra_origin_feat && !b.human_feat) warnings.push(`Pick the ${species.name}'s extra Origin feat.`);
   if (needsLineage(p) && !lineage) warnings.push(`Pick your ${(species!.choice_label ?? "lineage").toLowerCase()}.`);
@@ -706,8 +927,8 @@ export function work(b: Build, rules: Rules): Sheet {
   if (!pickOK) warnings.push(`Skill picks: ${pickText}`);
   if (!expertiseOK) {
     warnings.push(!expertiseAllowed ? expertiseText
-      : expertiseUsed > expertiseAllowed ? `Too much Expertise: ${expertiseUsed} of ${expertiseAllowed} at level ${b.level}.`
-      : `Expertise can only go on ${cls!.expertise_options!.join(", ")}.`);
+      : expertiseUsed > expertiseAllowed ? `Too much Expertise: ${expertiseUsed} of ${expertiseAllowed} at ${multi ? classText : `level ${b.level}`}.`
+      : `Expertise can only go on ${limitNames!.join(", ")}.`);
   }
   for (const w of weapons) if (!w.proficient) warnings.push(`Not proficient with the ${w.name}: no Proficiency Bonus on its attack.`);
 
@@ -728,27 +949,30 @@ export function work(b: Build, rules: Rules): Sheet {
     darkvision: { value: dark, how: darkHow },
     passivePerception: { value: 10 + perception, how: ppHow },
     spell,
+    casters,
     attacksPerAction: { value: apa, how: apaHow },
     masteries: { value: masteries, how: masteryHow },
     weapons,
     unarmed,
     resources,
-    cantrips: row?.cantrips ?? 0,
-    prepared: row?.prepared ?? 0,
-    slots: row?.slots ?? [0, 0, 0, 0, 0, 0, 0, 0, 0],
-    pact: { slots: row?.pact_slots ?? 0, level: row?.pact_level ?? 0 },
+    cantrips: casters.reduce((n, c) => n + c.cantrips, 0),
+    prepared: casters.reduce((n, c) => n + c.prepared, 0),
+    slots,
+    slotHow,
+    pact,
     carry: { value: carry, how: carryHow },
     features,
     proficiencies,
     checks: { abilities: abilitiesCheck, background: backgroundCheck, points: pointsText },
     warnings,
     hitDie: die,
+    hitDice,
   };
 }
 
-function resourceHow(max: ResourceMax, name: string, value: number, b: Build, cls: ClassRules | undefined, pb: number, mods: Record<Ability, number>) {
+function resourceHow(max: ResourceMax, name: string, value: number, level: number, cls: ClassRules | undefined, pb: number, mods: Record<Ability, number>) {
   if ("ability_mod" in max) return `${name}: uses = ${ABILITY_NAMES[max.ability_mod]} modifier ${signed(mods[max.ability_mod])} (at least ${max.min})`;
-  if ("per_level" in max) return `${name}: pool = ${max.per_level} × level ${b.level}`;
+  if ("per_level" in max) return `${name}: pool = ${max.per_level} × ${cls ? `${cls.name} ` : ""}level ${level}`;
   if ("proficiency_bonus" in max) return `${name}: uses = Proficiency Bonus ${signed(pb)}`;
   if ("fixed" in max) return name === "Arcane Recovery"
     ? `${name}: once a day after a Short Rest, regain spell slots totalling up to half your Wizard level (rounded up), none 6th level or higher`
@@ -773,7 +997,7 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
   const s = work(b, rules);
   const out: Character = structuredClone(ch);
   const before = madeBy(ch);
-  out.classes = [{ name: b.class, subclass: b.subclass, level: b.level }];
+  out.classes = b.classes.map((c) => ({ name: c.name, subclass: c.subclass, level: c.level }));
   out.race = p.lineage ? `${b.species} (${p.lineage.name})` : b.species;
   out.background = b.background;
   out.abilities = s.scores;
@@ -788,7 +1012,11 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
   const damage = Math.max(0, ch.hp.max - ch.hp.current);
   const current = ch.hp.max <= 0 ? s.hp.value : ch.hp.current <= 0 ? 0 : Math.max(0, s.hp.value - damage);
   out.hp = { ...ch.hp, max: s.hp.value, current: Math.min(s.hp.value, current) };
-  out.hit_dice = { total: `${b.level}d${s.hitDie}`, remaining: Math.min(b.level, ch.hit_dice.remaining + Math.max(0, b.level - totalDice(ch.hit_dice.total))) };
+  // "5d10 + 3d8": one die per level of each class (Multiclassing, Hit Point Dice).
+  out.hit_dice = {
+    total: s.hitDice.map((d) => `${d.count}d${d.die}`).join(" + "),
+    remaining: Math.min(b.level, ch.hit_dice.remaining + Math.max(0, b.level - totalDice(ch.hit_dice.total))),
+  };
   out.proficiencies = { ...s.proficiencies, languages: ch.proficiencies.languages && ch.proficiencies.languages !== "Common" ? ch.proficiencies.languages : s.proficiencies.languages };
 
   // Rows the builder makes replace the ones it made last time (and same-named ones); the
@@ -798,15 +1026,21 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
   const attackNames = new Set([...before.attacks, ...attacks.map((a) => a.name)]);
   out.attacks = [...attacks, ...ch.attacks.filter((a) => !attackNames.has(a.name))];
   out.spellcasting.ability = s.spell?.ability ?? "";
-  const slots = s.pact.slots ? Array.from({ length: 9 }, (_, i) => (i + 1 === s.pact.level ? s.pact.slots : 0)) : s.slots;
+  // A Warlock's Pact Magic slots are its spell slots, unless another class has Spellcasting too:
+  // then they're a resource that comes back on a Short Rest (the sheet has one set of slots).
+  const spellcasting = s.slots.some((n) => n > 0);
+  const slots = s.pact.slots && !spellcasting ? Array.from({ length: 9 }, (_, i) => (i + 1 === s.pact.level ? s.pact.slots : 0)) : s.slots;
   for (let lvl = 1; lvl <= 9; lvl++) {
     const max = slots[lvl - 1] || 0;
     const used = Math.min(ch.spellcasting.slots[lvl]?.used || 0, max);
     if (max || ch.spellcasting.slots[lvl]) out.spellcasting.slots[lvl] = { max, used };
   }
-  const resourceNames = new Set([...before.resources, ...s.resources.map((r) => r.name)]);
+  const builtResources = s.pact.slots && spellcasting
+    ? [...s.resources, { name: `Pact Magic slots (level ${s.pact.level})`, max: s.pact.slots, reset: "short" as const, how: "" }]
+    : s.resources;
+  const resourceNames = new Set([...before.resources, ...builtResources.map((r) => r.name)]);
   out.resources = [
-    ...s.resources.map((r) => {
+    ...builtResources.map((r) => {
       const old = ch.resources.find((x) => x.name === r.name);
       return { name: r.name, max: r.max, reset: r.reset, current: old ? Math.min(old.current, r.max) : r.max };
     }),
@@ -818,7 +1052,7 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
     ...s.features.map((f) => ({ ...f, description: ch.features.find((x) => key(x) === key(f))?.description || f.description })),
     ...ch.features.filter((f) => !featureKeys.has(key(f))),
   ];
-  const made: Made = { features: s.features.map(key), attacks: attacks.map((a) => a.name), resources: s.resources.map((r) => r.name) };
+  const made: Made = { features: s.features.map(key), attacks: attacks.map((a) => a.name), resources: builtResources.map((r) => r.name) };
   out.build = { ...b, made } as unknown as Record<string, unknown>;
   return out;
 }
@@ -830,22 +1064,39 @@ const totalDice = (text: string) => (String(text).match(/(\d+)d\d+/g) ?? []).red
 
 export interface LevelUp { build: Build; entry: LevelLogEntry }
 
-/** Level up by one: average HP, or a rolled Hit Die (the difference goes into extra HP). */
-export function levelUp(b: Build, rules: Rules, rolled: number | null): LevelUp | null {
-  if (b.level >= 20) return null;
+/** The die a level in this class rolls for HP: its Hit Die. */
+export const hitDieOf = (rules: Rules, name: string) => find(rules.classes, name)?.hit_die ?? 8;
+
+/**
+ * Level up by one in `className`: one of the character's classes, or a new one (Multiclassing).
+ * HP is the class's average, or a rolled Hit Die (the difference goes into extra HP).
+ */
+export function levelUp(b: Build, rules: Rules, rolled: number | null, className = b.class): LevelUp | null {
+  if (b.level >= 20 || !className) return null;
   const before = work(b, rules);
-  const next: Build = { ...b, level: b.level + 1 };
-  const die = before.hitDie;
+  const i = b.classes.findIndex((c) => c.name === className);
+  const isNew = i < 0;
+  const classes = isNew ? [...b.classes, { name: className, level: 1, subclass: "" }]
+    : b.classes.map((c, j) => (j === i ? { ...c, level: c.level + 1 } : c));
+  const next = withClasses({ ...b }, classes);
+  const die = hitDieOf(rules, className);
   const con = before.mods.con;
   if (rolled !== null) next.extra_hp = b.extra_hp + (Math.max(1, rolled + con) - (die / 2 + 1 + con));
   const after = work(next, rules);
-  const { cls, row } = parts(next, rules);
-  const feats = row?.features ?? [];
+  const taken = parts(next, rules).taken.find((t) => t.pick.name === className);
+  const cls = taken?.cls;
+  const classNow = taken?.pick.level ?? 1;
+  const feats = taken?.row?.features ?? [];
   const hp = after.hp.value - before.hp.value;
-  const gained: string[] = [`New features: ${feats.join(", ") || "none"}`, `Hit Point maximum: ${before.hp.value} → ${after.hp.value} (+${hp}${rolled !== null ? `, you rolled ${rolled}` : ""})`];
+  const gained: string[] = [];
+  if (isNew) gained.push(`A new class: ${className} 1${cls?.multiclass ? `. From the ${className} table you gain ${cls.multiclass.text}` : ""}`);
+  gained.push(`New features: ${feats.join(", ") || "none"}`, `Hit Point maximum: ${before.hp.value} → ${after.hp.value} (+${hp}${rolled !== null ? `, you rolled ${rolled}` : ""})`);
   if (after.pb !== before.pb) gained.push(`Proficiency Bonus is now ${signed(after.pb)} (every proficient roll goes up)`);
   if (after.attacksPerAction.value !== before.attacksPerAction.value) gained.push(`Attacks per Attack action: ${after.attacksPerAction.value}`);
-  const slotText = (s: Sheet) => (s.pact.slots ? `${s.pact.slots} pact slots, level ${s.pact.level}` : s.slots.map((n, i) => (n ? `${ordinal(i + 1)}: ${n}` : "")).filter(Boolean).join(", ") || "none");
+  const slotText = (s: Sheet) => [
+    s.slots.map((n, k) => (n ? `${ordinal(k + 1)}: ${n}` : "")).filter(Boolean).join(", "),
+    s.pact.slots ? `${s.pact.slots} pact slots, level ${s.pact.level}` : "",
+  ].filter(Boolean).join("; ") || "none";
   if (slotText(after) !== slotText(before)) gained.push(`Spell slots: ${slotText(after)}`);
   for (const r of after.resources) {
     const old = before.resources.find((x) => x.name === r.name);
@@ -853,18 +1104,24 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null): LevelUp 
   }
   const todo: string[] = [];
   const has = (text: string) => feats.some((f) => f.toLowerCase().includes(text.toLowerCase()));
+  if (isNew && cls?.multiclass?.skill_picks) {
+    const from = cls.multiclass.skill_options === "any" ? "any skill" : `the ${className} list`;
+    todo.push(`Pick ${cls.multiclass.skill_picks} skill from ${from} (Skills).`);
+  }
   if (has("Ability Score Improvement")) todo.push("Ability Score Improvement: +2 to one score or +1 to two (the Other + column), or take another feat you qualify for.");
   if (has("Epic Boon")) todo.push("Choose an Epic Boon feat.");
-  if (has("Subclass") && !has("Subclass feature")) todo.push("Choose your subclass.");
+  if (has("Subclass") && !has("Subclass feature")) todo.push(`Choose your ${className} subclass.`);
   if (has("Subclass feature")) todo.push("Read your new subclass feature in the reference.");
   const moreExpertise = after.expertise.allowed - before.expertise.allowed;
   if (moreExpertise > 0) todo.push(`Expertise: choose ${moreExpertise} more of your proficient skills${cls?.expertise_options ? ` (${cls.expertise_options.join(", ")})` : ""}.`);
-  if (has("Fighting Style")) todo.push("Choose a Fighting Style.");
-  if (after.cantrips > before.cantrips) todo.push(`Learn ${after.cantrips - before.cantrips} new cantrip(s).`);
-  if (after.prepared > before.prepared) todo.push(`Prepare ${after.prepared - before.prepared} more spell(s) (${after.prepared} total).`);
+  if (has("Fighting Style") && !b.fighting_style) todo.push("Choose a Fighting Style.");
+  const casterBefore = before.casters.find((c) => c.name === className);
+  const casterAfter = after.casters.find((c) => c.name === className);
+  if (casterAfter && casterAfter.cantrips > (casterBefore?.cantrips ?? 0)) todo.push(`Learn ${casterAfter.cantrips - (casterBefore?.cantrips ?? 0)} new ${className} cantrip(s).`);
+  if (casterAfter && casterAfter.prepared > (casterBefore?.prepared ?? 0)) todo.push(`Prepare ${casterAfter.prepared - (casterBefore?.prepared ?? 0)} more ${className} spell(s) (${casterAfter.prepared} ${className} spells in all).`);
   if (after.masteries.value > before.masteries.value) todo.push(`Pick ${after.masteries.value - before.masteries.value} more weapon mastery.`);
-  todo.push(`Read the details of each new feature in the reference (${b.class}).`);
-  const entry: LevelLogEntry = { date: new Date().toISOString().slice(0, 10), level: next.level, hp, gained, todo };
+  todo.push(`Read the details of each new feature in the reference (${className}${classNow > 1 || b.classes.length > 1 || isNew ? ` ${classNow}` : ""}).`);
+  const entry: LevelLogEntry = { date: new Date().toISOString().slice(0, 10), level: next.level, hp, gained, todo, class: `${className} ${classNow}` };
   next.level_log = [...b.level_log, entry];
   return { build: next, entry };
 }
@@ -916,33 +1173,53 @@ export function itemWeight(rules: Rules, name: string): number | null {
 
 // ------------------------------------------------------------------ spells
 
-/** The highest level of spell slot the character has (a Warlock's Pact Magic level). */
-export const highestSpellLevel = (s: Sheet) => (s.pact.slots ? s.pact.level : s.slots.reduce((h, n, i) => (n > 0 ? i + 1 : h), 0));
+/** The highest level of spell the character can prepare: by each class's own table (a
+ *  multiclass character may have higher slots than that: Multiclassing, Spellcasting). */
+export const highestSpellLevel = (s: Sheet) => Math.max(0, ...s.casters.map((c) => c.highest));
 
-/** How to choose spells and how spells change, for the class. */
+/** How a class changes its spells. */
+const SPELL_CHANGE: Record<string, string> = {
+  Bard: "When you gain a level you can swap one prepared spell (and one cantrip).",
+  Sorcerer: "When you gain a level you can swap one prepared spell (and one cantrip).",
+  Warlock: "When you gain a level you can swap one prepared spell (and one cantrip).",
+  Paladin: "After a Long Rest you can swap one prepared spell; on a level up you can swap a cantrip if you have any.",
+  Ranger: "After a Long Rest you can swap one prepared spell; on a level up you can swap a cantrip if you have any.",
+  Wizard: "After a Long Rest you can change any prepared spells, choosing from your spellbook.",
+};
+
+/** How to choose spells and how spells change, for each class that casts. */
 export function spellGuide(b: Build, s: Sheet): string[] {
-  if (!s.spell) return [
-    `${b.class ? `${b.class}s don't` : "This class doesn't"} cast spells. If a feat such as Magic Initiate gives you spells, add them below and note where they came from.`,
+  if (!s.casters.length) return [
+    `${b.classes.length > 1 ? "None of your classes cast" : b.class ? `${b.class}s don't cast` : "This class doesn't cast"} spells. If a feat such as Magic Initiate gives you spells, add them below and note where they came from.`,
     "Magic Initiate: 2 cantrips + 1 level 1 spell from that list; the level 1 spell is always prepared and can be cast once per Long Rest without a slot.",
   ];
-  const highest = highestSpellLevel(s);
-  const change = ["Bard", "Sorcerer", "Warlock"].includes(b.class) ? "When you gain a level you can swap one prepared spell (and one cantrip)."
-    : ["Paladin", "Ranger"].includes(b.class) ? "After a Long Rest you can swap one prepared spell; on a level up you can swap a cantrip if you have any."
-    : b.class === "Wizard" ? "After a Long Rest you can change any prepared spells, choosing from your spellbook."
-    : "After a Long Rest you can change any of your prepared spells.";
-  const always = [
-    b.class === "Druid" ? "Speak with Animals" : "",
-    b.class === "Paladin" && b.level >= 2 ? `Divine Smite${b.level >= 5 ? ", Find Steed" : ""}` : "",
-    b.class === "Ranger" ? "Hunter's Mark" : "",
-    b.class === "Warlock" && b.level >= 9 ? "Contact Other Plane" : "",
-  ].filter(Boolean);
-  return [
-    s.cantrips ? `Cantrips: pick ${s.cantrips} level 0 spells from the ${b.class} list. Casting them costs nothing.` : "",
-    `Prepared spells: pick ${s.prepared} spells of level 1${highest > 1 ? `–${highest}` : ""} from the ${b.class} list and mark them prepared. ${change}`,
-    b.class === "Wizard" ? "Wizard: list every spell in your spellbook (6 level 1 spells at level 1, +2 each level); only the ones marked prepared count." : "",
-    `Casting a level 1+ spell uses a slot of that level or higher; slots come back on a Long Rest${b.class === "Warlock" ? " (Pact slots also on a Short Rest)" : ""}.`,
-    always.length ? `Always prepared (they don't count toward your number): ${always.join(", ")}.` : "",
-  ].filter(Boolean);
+  const several = s.casters.length > 1;
+  const lines: string[] = [];
+  for (const c of s.casters) {
+    const change = SPELL_CHANGE[c.name] ?? "After a Long Rest you can change any of your prepared spells.";
+    const always = [
+      c.name === "Druid" ? "Speak with Animals" : "",
+      c.name === "Paladin" && c.level >= 2 ? `Divine Smite${c.level >= 5 ? ", Find Steed" : ""}` : "",
+      c.name === "Ranger" ? "Hunter's Mark" : "",
+      c.name === "Warlock" && c.level >= 9 ? "Contact Other Plane" : "",
+    ].filter(Boolean);
+    lines.push(
+      c.cantrips ? `Cantrips: pick ${c.cantrips} level 0 spells from the ${c.name} list. Casting them costs nothing.` : "",
+      `${several ? `${c.name}: p` : "P"}repared spells: pick ${c.prepared} spells of level 1${c.highest > 1 ? `–${c.highest}` : ""} from the ${c.name} list and mark them prepared${several ? `; they use ${ABILITY_NAMES[c.ability]} (DC ${c.dc}, attack ${signed(c.attack)})` : ""}. ${change}`,
+      c.name === "Wizard" ? "Wizard: list every spell in your spellbook (6 level 1 spells at level 1, +2 each level); only the ones marked prepared count." : "",
+      always.length ? `Always prepared${several ? ` (${c.name})` : ""} (they don't count toward your number): ${always.join(", ")}.` : "",
+    );
+  }
+  const pact = s.casters.some((c) => c.name === "Warlock");
+  const slotsToo = s.slots.some((n) => n > 0);
+  lines.push(
+    several ? "Write which class each spell is from in its notes (\"Wizard\"), as it uses that class's ability." : "",
+    slotsToo ? `Casting a level 1+ spell uses a slot of that level or higher; slots come back on a Long Rest${pact && !several ? " (Pact slots also on a Short Rest)" : ""}.` : "",
+    pact && slotsToo && several ? "Pact Magic slots are a resource that comes back on a Short Rest; they can cast your other classes' spells too, and your spell slots can cast Warlock spells." : "",
+    pact && !slotsToo ? "Pact Magic: casting a level 1+ spell uses a Pact slot; they all come back on a Short or Long Rest." : "",
+    s.slotHow && several ? s.slotHow : "",
+  );
+  return lines.filter(Boolean);
 }
 
 /**
