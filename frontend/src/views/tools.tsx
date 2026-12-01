@@ -5,7 +5,7 @@ import { NumInput, Select } from "../components/ui";
 import { useApp } from "../context/app";
 import { DIE_SIDES, HistoryItem, useDice } from "../context/dice";
 import { useDialogs } from "../context/ui";
-import { modOf, profBonus, signed } from "../lib/util";
+import { focusUnlessTouch, modOf, profBonus, signed } from "../lib/util";
 import { Icon } from "../components/icons";
 
 export function Tools() {
@@ -186,7 +186,7 @@ function Calculator() {
     } else if (k === "back") setDisplay((d) => d.slice(0, -1));
     else if (k === "=") return void evaluate();
     else setDisplay((d) => d + k);
-    input.current?.focus();
+    focusUnlessTouch(input.current);
   };
 
   return (
@@ -215,7 +215,7 @@ function Calculator() {
       <ul className="calc-tape">
         {tape.map((t, i) => (
           <li key={i}>
-            <button type="button" className="link" onClick={() => { setDisplay(String(t.total)); input.current?.focus(); }}>{t.expr} = {t.total}</button>
+            <button type="button" className="link" onClick={() => { setDisplay(String(t.total)); focusUnlessTouch(input.current); }}>{t.expr} = {t.total}</button>
             {t.dice && <span className="muted small"> (dice)</span>}
           </li>
         ))}
