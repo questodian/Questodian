@@ -178,7 +178,10 @@ export interface Build {
 export interface Made { features: string[]; attacks: string[]; resources: string[] }
 
 /** Whether the character has builder choices (worked out unless `manual`, or its class is missing). */
-export const isBuilt = (ch: Character) => !!(ch.build as Partial<Build> | undefined)?.class;
+export const isBuilt = (ch: Character) => {
+  const b = ch.build as Partial<Build> | undefined;
+  return !!(b?.class || (Array.isArray(b?.classes) && b.classes[0]?.name));
+};
 
 /** A character's build with anything missing filled in. */
 export function buildOf(ch: Character): Build {
@@ -186,10 +189,18 @@ export function buildOf(ch: Character): Build {
   const zero = () => Object.fromEntries(ABILITIES.map((a) => [a, 0])) as Record<Ability, number>;
   const clampLevel = (n: unknown) => Math.min(20, Math.max(1, Number(n) || 1));
   // Builds from before multiclassing have only class, level and subclass.
-  const saved = Array.isArray(b.classes) ? b.classes.filter((c) => c && typeof c.name === "string") : [];
-  const classes: ClassPick[] = saved.length
-    ? saved.map((c) => ({ name: c.name, level: clampLevel(c.level), subclass: String(c.subclass ?? "") }))
-    : [{ name: b.class ?? "", level: clampLevel(b.level), subclass: b.subclass ?? "" }];
+  // A saved list is tidied: each class once, and 20 levels at most (an imported or hand-edited
+  // build could have more).
+  const saved = Array.isArray(b.classes) ? b.classes.filter((c) => c && typeof c.name === "string" && c.name) : [];
+  let room = 20;
+  const classes: ClassPick[] = [];
+  for (const c of saved) {
+    if (classes.some((x) => x.name === c.name) || room <= 0) continue;
+    const level = Math.min(room, clampLevel(c.level));
+    room -= level;
+    classes.push({ name: c.name, level, subclass: String(c.subclass ?? "") });
+  }
+  if (!classes.length) classes.push({ name: b.class ?? "", level: clampLevel(b.level), subclass: b.subclass ?? "" });
   return withClasses({
     method: b.method ?? "point_buy",
     base: { ...Object.fromEntries(ABILITIES.map((a) => [a, 8])), ...b.base } as Record<Ability, number>,
@@ -603,6 +614,33 @@ export interface CasterClass {
   how: string;
 }
 
+/**
+ * Matching choices to the places they can go (skill picks to the classes that give them, each
+ * from its own list; Expertise to the classes that give it). `slots` are the places, each with the
+ * choices it takes (null: any). Returns, for each slot, the choice put there ("" if none), filling
+ * as many slots as can be (augmenting paths: the lists are short).
+ */
+export function matchSlots(choices: string[], slots: (string[] | null)[]): string[] {
+  const owner = new Map<string, number>(); // choice → slot
+  const fits = (slot: number, choice: string) => slots[slot] === null || slots[slot]!.includes(choice);
+  const place = (slot: number, seen: Set<string>): boolean => {
+    for (const choice of choices) {
+      if (!fits(slot, choice) || seen.has(choice)) continue;
+      seen.add(choice);
+      const held = owner.get(choice);
+      if (held === undefined || place(held, seen)) {
+        owner.set(choice, slot);
+        return true;
+      }
+    }
+    return false;
+  };
+  slots.forEach((_, i) => place(i, new Set()));
+  const out = slots.map(() => "");
+  for (const [choice, slot] of owner) out[slot] = choice;
+  return out;
+}
+
 /** Whether a character's scores let it multiclass: 13 in each class's primary ability. */
 export function primaryShort(cls: ClassRules, sc: Record<Ability, number>): string {
   const need = cls.primary_abilities ?? [];
@@ -652,16 +690,25 @@ export function work(b: Build, rules: Rules): Sheet {
   const classPicks = (cls?.skill_picks ?? 0) + mcListed.reduce((n, x) => n + x.picks, 0);
   const allowed = classPicks + mcAny + (species?.extra_skill_picks ?? 0) + (skilled ? 3 : 0);
   const picks = b.skill_picks.filter((k) => !bgSkills.includes(k));
-  const options = cls?.skill_options === "any" ? null
-    : [...new Set([...(cls?.skill_options ?? []), ...mcListed.flatMap((x) => x.options as string[])].map(skillKey))];
-  const outsideClass = options ? picks.filter((k) => !options.includes(k)).length : 0;
-  const freePicks = allowed - classPicks;
+  // Each class's picks come from its own list: the starting class's, then each later class's.
+  // Matched pick by pick, so the starting class's can't all be taken from a later class's list.
+  const listOf = (o: string[] | "any") => (o === "any" ? null : o.map(skillKey));
+  const classSlots: { from: string; list: string[] | null }[] = [
+    ...Array.from({ length: cls?.skill_picks ?? 0 }, () => ({ from: cls!.name, list: listOf(cls!.skill_options) })),
+    ...mcSkills.flatMap((x) => Array.from({ length: x.picks }, () => ({ from: x.t.pick.name, list: listOf(x.options) }))),
+  ];
+  const freePicks = allowed - classSlots.length;
+  const placed = matchSlots(picks, [...classSlots.map((x) => x.list), ...Array.from({ length: Math.max(0, freePicks) }, () => null)]);
+  const unplaced = classSlots.filter((_, i) => !placed[i] && classSlots[i].list).map((x) => x.from);
+  // Picks that went nowhere because they're on no list that has room.
+  const outsideClass = picks.length - placed.filter(Boolean).length;
   // The Elf's extra skill (Keen Senses) is one of a few: one of them must be among the skills.
   const speciesOptions = species?.extra_skill_options?.map(skillKey);
   const keenMissing = !!speciesOptions && ![...picks, ...bgSkills].some((k) => speciesOptions.includes(k));
   // Skilled gives three skills or tools: tools aren't picked here, so up to three fewer is fine.
   const enough = skilled ? picks.length <= allowed && picks.length >= allowed - 3 : picks.length === allowed;
-  const pickOK = enough && outsideClass <= freePicks && !keenMissing;
+  const shortLists = enough && picks.length >= classSlots.length ? [...new Set(unplaced)] : [];
+  const pickOK = enough && outsideClass === 0 && !shortLists.length && !keenMissing;
 
   // Expertise: Rogue (2 at 1, 4 at 6), Bard (2 at 2, 4 at 9), Ranger (1 at 2, 3 at 9), Wizard (1
   // at 2), each by its own class level, added up across classes.
@@ -671,12 +718,15 @@ export function work(b: Build, rules: Rules): Sheet {
     return { t, n };
   }).filter((x) => x.n > 0);
   const expertiseAllowed = expertiseFrom.reduce((n, x) => n + x.n, 0);
-  // Limited to some skills only when every class giving it limits it (the Wizard's Scholar).
+  // Each class's Expertise goes where that class allows (the Wizard's Scholar: a few skills).
   const limits = expertiseFrom.map((x) => x.t.cls?.expertise_options ?? null);
   const limitNames = limits.length && limits.every(Boolean) ? [...new Set(limits.flat() as string[])] : null;
   const expertiseOptions = limitNames?.map(skillKey) ?? null;
-  const expertiseUsed = Object.values(skills).filter((k) => k.prof === "expertise").length;
-  const badExpertise = Object.entries(skills).filter(([k, v]) => v.prof === "expertise" && expertiseOptions && !expertiseOptions.includes(k)).length;
+  const expertSkills = Object.entries(skills).filter(([, v]) => v.prof === "expertise").map(([k]) => k);
+  const expertiseUsed = expertSkills.length;
+  const expertiseSlots = expertiseFrom.flatMap((x) => Array.from({ length: x.n }, () => x.t.cls?.expertise_options?.map(skillKey) ?? null));
+  const badExpertise = expertiseUsed <= expertiseAllowed ? expertiseUsed - matchSlots(expertSkills, expertiseSlots).filter(Boolean).length : 0;
+  const limitedBy = expertiseFrom.filter((x) => x.t.cls?.expertise_options).map((x) => `${x.t.pick.name}'s on ${x.t.cls!.expertise_options!.join(", ")}`);
   const expertiseOK = expertiseUsed <= expertiseAllowed && badExpertise === 0;
   const someLater = taken.some((t) => t.pick.level < 20 && t.cls?.expertise && Object.keys(t.cls.expertise).length);
   const expertiseText = expertiseAllowed
@@ -685,8 +735,9 @@ export function work(b: Build, rules: Rules): Sheet {
   const pickText = `Used ${picks.length} of ${allowed} (class ${cls?.skill_picks ?? 0}`
     + mcSkills.map((x) => `, ${x.t.pick.name} ${x.picks}`).join("")
     + (species?.extra_skill_picks ? `, ${species.name} ${species.extra_skill_picks}` : "") + (skilled ? ", Skilled feat 3 skills or tools" : "") + ")."
-    + (options && outsideClass > freePicks ? ` ${outsideClass - freePicks} of your picks aren't on the ${[cls?.name, ...mcListed.map((x) => x.t.pick.name)].join(" or ")} list.`
-      : options ? ` Class picks come from the ${[cls?.name, ...mcListed.map((x) => x.t.pick.name)].join(" or ")} list.` : "")
+    + (outsideClass > 0 ? ` ${outsideClass} of your picks ${outsideClass > 1 ? "aren't" : "isn't"} on a list with room for ${outsideClass > 1 ? "them" : "it"}.` : "")
+    + (shortLists.length ? ` Still to pick from the ${shortLists.join(" and ")} list${shortLists.length > 1 ? "s" : ""}.` : "")
+    + (!outsideClass && !shortLists.length && classSlots.some((x) => x.list) ? ` Class picks come from ${[...new Set(classSlots.filter((x) => x.list).map((x) => `the ${x.from}`))].join(" and ")} list.` : "")
     + (keenMissing ? ` The ${species!.name}'s skill must be one of ${species!.extra_skill_options!.join(", ")}.` : "");
 
   // Training: the starting class's, plus what each later class gives (Multiclassing).
@@ -839,19 +890,23 @@ export function work(b: Build, rules: Rules): Sheet {
     damageHow: `Damage ${uaDamage}${monkOK ? " (Martial Arts die + modifier)" : " (1 + Str)"}. Grapple or Shove instead: the target makes a Str or Dex save (its choice) against DC ${grappleDC} = 8 + ${ABILITY_NAMES[grappleAbility].slice(0, 3)} ${S(mods[grappleAbility])} + Prof ${S(pb)}.`,
   };
 
-  // Resources, each by its class's level. Two classes with the same one (Channel Divinity) don't
-  // add up: the larger counts.
+  // Resources, each by its class's level. Two classes with one of the same name keep their own
+  // (2024: each class's Channel Divinity is "this class's", used for its own effects), so each
+  // is named with its class.
   const resources: BuiltResource[] = [];
-  const add = (r: { name: string; max: ResourceMax; short_rest: ShortRest }, level: number, row: LevelRow | undefined, owner: ClassRules | undefined) => {
-    const max = resourceMax(r.max, level, row, mods, pb);
-    if (max <= 0) return;
-    const built = { name: r.name, max, reset: resetOf(r.short_rest, level), how: resourceHow(r.max, r.name, max, level, owner, pb, mods) };
-    const same = resources.findIndex((x) => x.name === r.name);
-    if (same < 0) resources.push(built);
-    else if (max > resources[same].max) resources[same] = built;
-  };
-  for (const t of taken) for (const r of t.cls?.resources ?? []) add(r, t.pick.level, t.row, t.cls);
-  if (species?.resource) add(species.resource, b.level, undefined, undefined);
+  const fromClasses = taken.flatMap((t) => (t.cls?.resources ?? []).map((r) => ({ r, t })));
+  for (const { r, t } of fromClasses) {
+    const max = resourceMax(r.max, t.pick.level, t.row, mods, pb);
+    if (max <= 0) continue;
+    const shared = fromClasses.filter((x) => x.r.name === r.name && resourceMax(x.r.max, x.t.pick.level, x.t.row, mods, pb) > 0).length > 1;
+    const name = shared ? `${r.name} (${t.pick.name})` : r.name;
+    resources.push({ name, max, reset: resetOf(r.short_rest, t.pick.level), how: resourceHow(r.max, name, max, t.pick.level, t.cls, pb, mods) });
+  }
+  if (species?.resource) {
+    const r = species.resource;
+    const max = resourceMax(r.max, b.level, undefined, mods, pb);
+    if (max > 0) resources.push({ name: r.name, max, reset: resetOf(r.short_rest, b.level), how: resourceHow(r.max, r.name, max, b.level, undefined, pb, mods) });
+  }
 
   const carryMult = species?.carry_multiplier ?? 1;
   const carry = sc.str * 15 * carryMult;
@@ -928,7 +983,7 @@ export function work(b: Build, rules: Rules): Sheet {
   if (!expertiseOK) {
     warnings.push(!expertiseAllowed ? expertiseText
       : expertiseUsed > expertiseAllowed ? `Too much Expertise: ${expertiseUsed} of ${expertiseAllowed} at ${multi ? classText : `level ${b.level}`}.`
-      : `Expertise can only go on ${limitNames!.join(", ")}.`);
+      : limitedBy.length ? `Expertise is limited: ${limitedBy.join("; ")}.` : `Expertise can only go on ${limitNames!.join(", ")}.`);
   }
   for (const w of weapons) if (!w.proficient) warnings.push(`Not proficient with the ${w.name}: no Proficiency Bonus on its attack.`);
 
@@ -1041,7 +1096,9 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
   const resourceNames = new Set([...before.resources, ...builtResources.map((r) => r.name)]);
   out.resources = [
     ...builtResources.map((r) => {
-      const old = ch.resources.find((x) => x.name === r.name);
+      // "Pact Magic slots (level 2)" becomes "(level 3)" on a level up: the same resource.
+      const stem = (name: string) => name.replace(/ \(level \d+\)$/, "");
+      const old = ch.resources.find((x) => x.name === r.name) ?? ch.resources.find((x) => before.resources.includes(x.name) && stem(x.name) === stem(r.name));
       return { name: r.name, max: r.max, reset: r.reset, current: old ? Math.min(old.current, r.max) : r.max };
     }),
     ...ch.resources.filter((r) => !resourceNames.has(r.name)),
@@ -1053,7 +1110,10 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
     ...ch.features.filter((f) => !featureKeys.has(key(f))),
   ];
   const made: Made = { features: s.features.map(key), attacks: attacks.map((a) => a.name), resources: builtResources.map((r) => r.name) };
-  out.build = { ...b, made } as unknown as Record<string, unknown>;
+  // With several classes, `class` is saved empty: versions from before multiclassing then leave
+  // the character alone (as a sheet filled in by hand) instead of rewriting it as one class.
+  const saved = b.classes.length > 1 ? { ...b, class: "", subclass: "" } : b;
+  out.build = { ...saved, made } as unknown as Record<string, unknown>;
   return out;
 }
 

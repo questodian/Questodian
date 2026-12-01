@@ -131,6 +131,31 @@ async fn resources_come_back_on_the_right_rest() {
 }
 
 #[tokio::test]
+async fn pact_magic_slots_come_back_on_a_short_rest_beside_a_class_without_spells() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let slots = json!({"2": {"max": 2, "used": 2}});
+    for (classes, back) in [
+        (json!([{"name": "Warlock", "level": 3}, {"name": "Fighter", "level": 2}]), 0),
+        (json!([{"name": "Warlock", "level": 3}, {"name": "Wizard", "level": 2}]), 2),
+    ] {
+        let body = json!({"name": "Caster", "classes": classes, "hp": {"max": 20, "current": 20, "temp": 0},
+            "spellcasting": {"ability": "cha", "slots": slots, "spells": []}});
+        let (status, ch) = call(&router, Method::POST, "/api/characters", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{ch}");
+        let id = ch["id"].as_str().unwrap();
+        let (_, ch) =
+            call(&router, Method::POST, &format!("/api/characters/{id}/rest"), Some(json!({"type": "short"}))).await;
+        assert_eq!(ch["spellcasting"]["slots"]["2"]["used"], back, "{classes}");
+    }
+    // And their number is by Warlock level, not the whole character's.
+    let body =
+        json!({"classes": [{"name": "Warlock", "level": 3}, {"name": "Fighter", "level": 2}], "edition": "2024"});
+    let (_, out) = call(&router, Method::POST, "/api/slots", Some(body)).await;
+    assert_eq!(out["slots"], json!([0, 2]), "{out}");
+}
+
+#[tokio::test]
 async fn reimporting_a_backup_doesnt_leave_old_images_behind() {
     let dir = tempfile::tempdir().unwrap();
     let router = app(dir.path()).await;

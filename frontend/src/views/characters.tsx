@@ -226,7 +226,10 @@ function Sheet({ initial, campaigns }: { initial: Character; campaigns: Campaign
       // Not saved (it said why): resting now would replace the edit.
       if (!(await flush())) return;
       setDoc(await api.rest(id, type));
-      const pact = ch.classes.length > 0 && ch.classes.every((c) => c.name.toLowerCase() === "warlock") ? " and Pact Magic slots" : "";
+      // Pact Magic slots are the sheet's slots when no other class has Spellcasting (rules.rs:
+      // slots_are_pact_magic); beside one, the builder keeps them as a short-rest resource.
+      const casters = ["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "wizard"];
+      const pact = ch.classes.some((c) => c.name.toLowerCase() === "warlock") && !ch.classes.some((c) => casters.includes(c.name.toLowerCase())) ? " and Pact Magic slots" : "";
       toast(type === "long" ? "Long rest: HP, slots and resources restored" : `Short rest: short-rest resources${pact} restored`);
     } catch (e) {
       toast((e as Error).message, "error");

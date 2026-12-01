@@ -320,15 +320,16 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
     else if (sign > 0 && dead) toast("This character has 3 failed death saves; clear them if revival magic brought them back");
     setAmount("");
   };
-  const spendHitDie = () => {
-    const m = String(ch.hit_dice.total).match(/d(\d+)/);
-    if (!m) return toast("Set your hit dice first (e.g. 3d10)", "error");
+  // The die sizes in "3d10 + 2d6" (a multiclass character's are kept apart by size).
+  const dieSizes = [...new Set((String(ch.hit_dice.total).match(/d(\d+)/g) ?? []).map((x) => Number(x.slice(1))))];
+  const spendHitDie = (size = dieSizes[0]) => {
+    if (!size) return toast("Set your hit dice first (e.g. 3d10)", "error");
     if (ch.hit_dice.remaining < 1) return toast("No hit dice left", "error");
     // Hit dice are spent during a short rest, which needs 1 HP in 2024 (rules-glossary-short-rest).
     if (d.edition === "2024" && ch.hp.current < 1) return toast("A short rest needs at least 1 HP", "error");
     edit((x) => void (x.hit_dice.remaining -= 1));
     // 2024 rules: regain at least 1 HP (rules-glossary-short-rest). 2014 has no minimum.
-    roll(d.edition === "2024" ? `max(1, d${m[1]}${signed(d.mods.con)})` : `d${m[1]}${signed(d.mods.con)}`, "Hit die");
+    roll(d.edition === "2024" ? `max(1, d${size}${signed(d.mods.con)})` : `d${size}${signed(d.mods.con)}`, "Hit die");
   };
   const deathBoxes = (key: "successes" | "failures") => (
     <span className="row gap-sm">
@@ -380,7 +381,11 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
             ? <div className="field"><span>Hit dice</span><strong className="readout">{ch.hit_dice.total}</strong></div>
             : <label className="field"><span>Hit dice</span><TextInput placeholder="e.g. 5d10" aria-label="Hit dice total" value={ch.hit_dice.total} onChange={(v) => edit((x) => void (x.hit_dice.total = v))} /></label>}
           <label className="field"><span>Remaining</span><NumInput min={0} aria-label="Hit dice remaining" value={ch.hit_dice.remaining} onChange={(v) => edit((x) => void (x.hit_dice.remaining = v))} /></label>
-          <div className="field"><span>Spend</span><button type="button" className="btn small" onClick={spendHitDie}><Icon name="d20" /> Roll hit die</button></div>
+          <div className="field"><span>Spend</span>
+            {dieSizes.length > 1 ? (
+              <div className="row gap-sm">{dieSizes.map((size) => <button type="button" key={size} className="btn small" onClick={() => spendHitDie(size)}><Icon name="d20" /> Roll d{size}</button>)}</div>
+            ) : <button type="button" className="btn small" onClick={() => spendHitDie()}><Icon name="d20" /> Roll hit die</button>}
+          </div>
           <label className="field">
             <span>Exhaustion</span>
             <Select value={String(ch.exhaustion)} options={["0", "1", "2", "3", "4", "5", "6"]} onChange={(v) => edit((x) => void (x.exhaustion = Number(v)))} />

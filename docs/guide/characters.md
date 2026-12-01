@@ -50,6 +50,10 @@ out, and **warnings** list anything still to choose.
 
   Multiclassing needs 13 in the primary ability of each of your classes. The builder warns when a
   score is short, and lets you go ahead if your DM allows it.
+
+  Versions of Questodian before multiclassing (0.3.2 and earlier) show a character with several
+  classes as a sheet filled in by hand, and don't change it. If you sync, update every device before
+  you use the builder on such a character there.
 - **Fill starting gear** (in the Inventory panel) fills the inventory with the class and
   background's starting equipment and gold.
 - **Spells:** choose and prepare spells only up to what your level can cast. **+ From SRD** adds

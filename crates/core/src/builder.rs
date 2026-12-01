@@ -163,11 +163,19 @@ fn fits(value: &Value, examples: &[&Value], field: &str) -> std::result::Result<
 /// Whether the character builder works out this character: it has a class from the rules data
 /// (with the edits) and isn't edited by hand. Such a character follows the 2024 rules.
 pub fn builds(build: &indexmap::IndexMap<String, Value>, overrides: &[Override]) -> bool {
-    let Some(class) = build.get("class").and_then(Value::as_str).filter(|c| !c.is_empty()) else { return false };
+    let Some(class) = starting_class(build) else { return false };
     if build.get("manual").and_then(Value::as_bool) == Some(true) {
         return false;
     }
     merged(overrides)["classes"].as_array().into_iter().flatten().any(|c| name_of(c) == class)
+}
+
+/// The class a build starts with: the first of `classes`, or `class` in builds with one class.
+/// A build with several leaves `class` empty, so versions before multiclassing don't rewrite it
+/// as one class (they show it as a sheet filled in by hand instead).
+fn starting_class(build: &indexmap::IndexMap<String, Value>) -> Option<&str> {
+    let first = build.get("classes").and_then(Value::as_array).and_then(|c| c.first()).and_then(|c| c.get("name"));
+    first.or_else(|| build.get("class")).and_then(Value::as_str).filter(|c| !c.is_empty())
 }
 
 /// Whether two values are the same kind: both objects, lists, numbers, text or true/false.
@@ -210,7 +218,19 @@ pub fn merged(overrides: &[Override]) -> Value {
                 }
                 (None, None) => {}
                 (Some(data), Some(i)) => {
-                    entries[i] = data.clone();
+                    let mut entry = data.clone();
+                    // A class edited before multiclassing came in (here or on another device) gets
+                    // the bundled class's multiclassing facts.
+                    if kind == "classes" {
+                        for field in ["primary_abilities", "primary_any", "multiclass"] {
+                            if entry.get(field).is_none()
+                                && let Some(value) = entries[i].get(field)
+                            {
+                                entry[field] = value.clone();
+                            }
+                        }
+                    }
+                    entries[i] = entry;
                     entries[i]["source"] = json!("edited");
                 }
                 (Some(data), None) => {
@@ -309,6 +329,17 @@ mod tests {
     }
 
     #[test]
+    fn a_build_with_several_classes_is_built_by_its_first() {
+        let build =
+            |v: Value| v.as_object().unwrap().clone().into_iter().collect::<indexmap::IndexMap<String, Value>>();
+        assert!(builds(&build(json!({"class": "Fighter", "level": 3})), &[]), "from before multiclassing");
+        let several = json!({"class": "", "level": 5, "classes": [{"name": "Fighter", "level": 3}, {"name": "Wizard", "level": 2}]});
+        assert!(builds(&build(several), &[]));
+        assert!(!builds(&build(json!({"class": "", "classes": []})), &[]));
+        assert!(!builds(&build(json!({"class": "Fighter", "manual": true})), &[]));
+    }
+
+    #[test]
     fn edits_replace_add_and_hide() {
         let merged = merged(&[
             edit("classes", "Fighter", Some(json!({"name": "Fighter", "hit_die": 12}))),
@@ -318,7 +349,12 @@ mod tests {
         ]);
         let classes = merged["classes"].as_array().unwrap();
         let find = |name: &str| classes.iter().find(|c| c["name"] == name).cloned();
-        assert_eq!(find("Fighter").unwrap(), json!({"name": "Fighter", "hit_die": 12, "source": "edited"}));
+        let fighter = find("Fighter").unwrap();
+        assert_eq!((fighter["hit_die"].clone(), fighter["source"].clone()), (json!(12), json!("edited")));
+        // An edit from before multiclassing gets the bundled class's multiclassing facts.
+        assert_eq!(fighter["primary_abilities"], json!(["str", "dex"]));
+        assert_eq!(fighter["multiclass"]["martial_weapons"], json!(true));
+        assert!(find("Gunslinger").unwrap().get("multiclass").is_none(), "nothing to fill an added class from");
         assert_eq!(find("Gunslinger").unwrap()["source"], "added");
         assert_eq!(find("Bard").unwrap()["source"], "bundled");
         assert!(find("Wizard").is_none());

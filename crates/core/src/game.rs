@@ -517,8 +517,9 @@ pub async fn rest(repo: &mut Repo<'_>, character_id: &str, kind: RestKind) -> Re
         ch.death_saves.failures = 0;
         ch.exhaustion = ch.exhaustion.saturating_sub(1).max(0);
     }
-    // Every caster's slots return on a long rest; a warlock's Pact Magic slots on a short one too.
-    if long || rules::is_warlock_only(&ch.classes) {
+    // Every caster's slots return on a long rest; Pact Magic slots on a short one too. (With
+    // another class that has Spellcasting, the builder keeps Pact Magic as a short-rest resource.)
+    if long || rules::slots_are_pact_magic(&ch.classes, edition) {
         for slot in ch.spellcasting.slots.values_mut() {
             slot.used = 0;
         }

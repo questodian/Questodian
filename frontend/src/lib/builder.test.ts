@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  apply, buildOf, canStep, highestSpellLevel, levelUp, pickBackground, resetScores, spellCounts, startBuild, startingGear, step, withClasses, work, type Build,
+  apply, buildOf, canStep, highestSpellLevel, isBuilt, levelUp, pickBackground, resetScores, spellCounts, startBuild, startingGear, step, withClasses, work, type Build,
 } from "./builder";
 
 const blank = {
@@ -177,6 +177,49 @@ describe("multiclassing", () => {
     const ch = apply(blank, multi(scholar, ["Warlock", 1], ["Sorcerer", 1]), rules);
     expect(ch.spellcasting.slots[1]).toEqual({ max: 2, used: 0 });
     expect(ch.resources.find((r) => r.name.startsWith("Pact Magic"))).toMatchObject({ name: "Pact Magic slots (level 1)", max: 1, reset: "short" });
+  });
+
+  it("saves several classes so older versions leave them alone, and reads them back", () => {
+    const ch = apply(blank, multi(fighter, ["Fighter", 3], ["Wizard", 2]), rules);
+    expect(ch.build).toMatchObject({ class: "", subclass: "", level: 5 }); // versions before multiclassing need a class to rewrite it
+    expect(isBuilt(ch)).toBe(true);
+    expect(buildOf(ch).classes.map((c) => [c.name, c.level])).toEqual([["Fighter", 3], ["Wizard", 2]]);
+    expect(buildOf(ch).class).toBe("Fighter");
+    expect(JSON.stringify(apply(ch, buildOf(ch), rules))).toBe(JSON.stringify(ch)); // nothing changes on reopening
+    expect(apply(blank, fighter, rules).build).toMatchObject({ class: "Fighter" }); // one class: as before
+  });
+
+  it("tidies a saved list: each class once, 20 levels at most", () => {
+    const b = buildOf({ ...blank, build: { classes: [{ name: "Fighter", level: 15 }, { name: "Fighter", level: 2 }, { name: "Wizard", level: 10 }] } });
+    expect(b.classes.map((c) => [c.name, c.level])).toEqual([["Fighter", 15], ["Wizard", 5]]);
+    expect(b.level).toBe(20);
+  });
+
+  it("takes each class's skill picks from its own list", () => {
+    const fr = (skill_picks: string[]) => work({ ...multi(fighter, ["Fighter", 1], ["Ranger", 1]), skill_picks }, rules).skillPicks;
+    // Fighter 2 from the Fighter list, Ranger 1 from the Ranger list, the Human's 1 from any.
+    expect(fr(["perception", "insight", "stealth", "arcana"]).ok).toBe(true);
+    const rangerOnly = fr(["investigation", "nature", "stealth", "arcana"]);
+    expect(rangerOnly.ok).toBe(false);
+    expect(rangerOnly.text).toContain("Fighter");
+  });
+
+  it("puts each class's Expertise where that class allows", () => {
+    const rw = (expertise: string[]) => work({ ...multi(fighter, ["Rogue", 1], ["Wizard", 2]), skill_picks: ["stealth", "acrobatics", "perception", "arcana"], expertise }, rules).expertise;
+    expect(rw(["stealth", "acrobatics", "arcana"]).ok).toBe(true); // Rogue 2 anywhere, Wizard 1 on Arcana
+    expect(rw(["stealth", "acrobatics", "perception"]).ok).toBe(false); // nothing on the Wizard's list
+  });
+
+  it("keeps each class's Channel Divinity apart", () => {
+    const s = work(multi(scholar, ["Cleric", 2], ["Paladin", 3]), rules);
+    expect(s.resources.filter((r) => r.name.startsWith("Channel Divinity")).map((r) => r.name)).toEqual(["Channel Divinity (Cleric)", "Channel Divinity (Paladin)"]);
+  });
+
+  it("keeps spent Pact Magic slots when their level goes up", () => {
+    let ch = apply(blank, multi(scholar, ["Warlock", 2], ["Sorcerer", 1]), rules);
+    ch.resources.find((r) => r.name.startsWith("Pact Magic"))!.current = 0;
+    ch = apply(ch, levelUp(buildOf(ch), rules, null, "Warlock")!.build, rules);
+    expect(ch.resources.filter((r) => r.name.startsWith("Pact Magic"))).toEqual([expect.objectContaining({ name: "Pact Magic slots (level 2)", current: 0 })]);
   });
 
   it("keeps both classes when starting from a hand-made multiclass sheet", () => {
