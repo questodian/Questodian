@@ -42,10 +42,16 @@ out, and **warnings** list anything still to choose.
     skill);
   - hit points: your first class's full Hit Die at level 1 only, then each class's average for
     each of its levels; Hit Point Dice are kept by size ("3d10 + 1d6");
-  - spell slots come from the Multiclass Spellcaster table once two classes cast spells, while each
-    class prepares spells as it would alone, with its own ability: **+ Wizard spell**, **+ Cleric
-    spell** and so on add from each list. A Warlock's Pact Magic slots stay separate (a resource
-    that comes back on a Short Rest);
+  - spell slots come from the Multiclass Spellcaster table once two classes cast spells, but each
+    class picks and prepares spells as if it were your only class: from its own list, up to the
+    spell level it reaches on its own (even when the slots go higher), and only as many as its own
+    numbers allow; one class can't use another's room. **+ Wizard spell**, **+ Cleric spell** and so
+    on add from each list, and each spell's **Class** says which class it's for. The sheet holds to
+    this: a spell above its class's level, past its class's number, or with no class can't be
+    prepared, and one changed by hand is unprepared. An SRD spell's name, level and class are fixed
+    (remove it and add it again to change them). A Warlock's Pact Magic slots stay separate (a
+    resource that comes back on a Short Rest);
+  - each class that gives a Fighting Style gives its own, and you can't take the same one twice;
   - Extra Attack, Unarmored Defense and the same resource from two classes don't add up.
 
   Multiclassing needs 13 in the primary ability of each of your classes. The builder warns when a

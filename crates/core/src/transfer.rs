@@ -20,9 +20,10 @@ use crate::schemas::{Character, Edition, Session};
 
 pub const FORMAT: &str = "questodian";
 /// The bundle format. 1: a session holds its encounter. 2: DM screen records, encounters on
-/// their own. 3: characters' builder choices, rules data edits and drawn maps (older versions
-/// refuse these files rather than import them without those).
-pub const VERSION: i64 = 3;
+/// their own. 3: characters' builder choices, rules data edits and drawn maps. 4: the class each
+/// spell is for (multiclassing). Older versions refuse newer files rather than import them
+/// without what's new.
+pub const VERSION: i64 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  apply, buildOf, canStep, highestSpellLevel, isBuilt, levelUp, pickBackground, resetScores, spellCounts, startBuild, startingGear, step, withClasses, work, type Build,
+  FEATURE, apply, buildOf, canStep, cantPrepare, highestSpellLevel, isBuilt, levelUp, parts, setStyle, spellProblems, styleOf, tidySpells, pickBackground, resetScores, spellCounts, startBuild, startingGear, step, withClasses, work, type Build,
 } from "./builder";
 
 const blank = {
@@ -220,6 +220,67 @@ describe("multiclassing", () => {
     ch.resources.find((r) => r.name.startsWith("Pact Magic"))!.current = 0;
     ch = apply(ch, levelUp(buildOf(ch), rules, null, "Warlock")!.build, rules);
     expect(ch.resources.filter((r) => r.name.startsWith("Pact Magic"))).toEqual([expect.objectContaining({ name: "Pact Magic slots (level 2)", current: 0 })]);
+  });
+
+  it("gives each class its own Fighting Style, never the same one twice", () => {
+    const pf = multi({ ...fighter, fighting_style: "", fighting_styles: {} }, ["Paladin", 2], ["Fighter", 1]);
+    expect(work(pf, rules).warnings.join(" ")).toContain("Pick your Fighting Style (Paladin, Fighter)");
+    let b = setStyle(setStyle(pf, rules, "Paladin", "Defense"), rules, "Fighter", "Archery");
+    const s = work(b, rules);
+    expect(s.features.filter((f) => f.name.startsWith("Fighting Style:")).map((f) => `${f.name} · ${f.source}`))
+      .toEqual(["Fighting Style: Defense · Paladin", "Fighting Style: Archery · Fighter"]);
+    expect(s.ac.value).toBe(19); // chain mail 16 + shield 2 + Defense 1, once
+    b = setStyle(b, rules, "Fighter", "Defense");
+    expect(work(b, rules).warnings.join(" ")).toContain("Defense is taken twice");
+    // A build from before: its one style is the first class's.
+    expect(styleOf(pf, parts({ ...pf, fighting_style: "Dueling" }, rules), "Paladin")).toBe("");
+    const old = { ...pf, fighting_style: "Dueling" };
+    expect(styleOf(old, parts(old, rules), "Paladin")).toBe("Dueling");
+    expect(styleOf(old, parts(old, rules), "Fighter")).toBe("");
+  });
+
+  describe("spells, class by class", () => {
+    const rs = multi(scholar, ["Ranger", 4], ["Sorcerer", 3]);
+    const s = work(rs, rules);
+    const spell = (name: string, level: number, cls: string, prepared = true) => ({ name, level, prepared, notes: "", srd_id: "", class: cls });
+
+    it("holds each class to its own number: no borrowing another's", () => {
+      const ranger = Array.from({ length: 6 }, (_, i) => spell(`R${i}`, 1, "Ranger"));
+      const kept = tidySpells(ranger, s);
+      expect(kept.filter((x) => x.prepared)).toHaveLength(5); // Ranger 4 prepares 5, though Sorcerer has room
+      expect(cantPrepare(spell("R6", 1, "Ranger", false), kept, s)).toContain("You've prepared 5 Ranger spells");
+      expect(cantPrepare(spell("S1", 1, "Sorcerer", false), kept, s)).toBe("");
+    });
+
+    it("holds each class to the spell levels it reaches alone, whatever the slots", () => {
+      expect(s.slots[2]).toBe(2); // level 3 slots from the multiclass table
+      expect(tidySpells([spell("Homebrew", 2, "Ranger")], s)[0].prepared).toBe(false); // Ranger 4: level 1 only
+      expect(tidySpells([spell("Homebrew", 3, "Sorcerer")], s)[0].prepared).toBe(false); // Sorcerer 3: up to 2
+      expect(tidySpells([spell("Homebrew", 2, "Sorcerer")], s)[0].prepared).toBe(true);
+      expect(spellProblems([spell("Fireball", 3, "Sorcerer", false)], s)).toEqual(["Sorcerer can only have spells up to level 2: Fireball (3)."]);
+    });
+
+    it("needs a class for every spell, and a feature's spells don't count", () => {
+      expect(tidySpells([spell("Shield", 1, "")], s)[0].prepared).toBe(false);
+      expect(spellProblems([spell("Shield", 1, "")], s)[0]).toContain("Choose the class for Shield");
+      const fromFeat = { ...spell("Bless", 1, FEATURE), notes: "" };
+      expect(tidySpells([fromFeat], s)[0].prepared).toBe(true);
+      // Notes can't exempt a spell that has a class.
+      expect(tidySpells([{ ...spell("Bless", 2, "Ranger"), notes: "feat" }], s)[0].prepared).toBe(false);
+    });
+
+    it("counts cantrips per class", () => {
+      const cantrips = Array.from({ length: 5 }, (_, i) => spell(`C${i}`, 0, "Sorcerer", false));
+      expect(spellProblems(cantrips, s)).toEqual(["Sorcerer: 5 cantrips, but Sorcerer knows 4."]);
+    });
+
+    it("keeps a caster's spells when a second casting class comes in", () => {
+      let ch = apply(blank, as(scholar, "Sorcerer", 3), rules);
+      ch.spellcasting.spells = [spell("Magic Missile", 1, ""), spell("Mirror Image", 2, "")];
+      ch = apply(ch, buildOf(ch), rules);
+      ch = apply(ch, levelUp(buildOf(ch), rules, null, "Cleric")!.build, rules);
+      expect(ch.spellcasting.spells.map((x) => [x.name, x.class, x.prepared])).toEqual([["Magic Missile", "Sorcerer", true], ["Mirror Image", "Sorcerer", true]]);
+    });
   });
 
   it("keeps both classes when starting from a hand-made multiclass sheet", () => {

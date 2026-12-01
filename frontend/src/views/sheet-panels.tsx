@@ -10,7 +10,7 @@ import {
 import { useApp } from "../context/app";
 import { Modal, useToast } from "../context/ui";
 import {
-  extraSpell, highestSpellLevel, itemWeight, resetText, spellCounts, type Build, type Rules, type Sheet as Built,
+  FEATURE, cantPrepare, classSpells, highestSpellLevel, itemWeight, resetText, spellClassOf, spellCounts, tidySpells, type Build, type Rules, type Sheet as Built,
 } from "../lib/builder";
 import { type Derived } from "../lib/derive";
 import { useLoad } from "../lib/hooks";
@@ -453,19 +453,30 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
   // (A class without spells can still take Magic Initiate: cantrips and level 1.)
   const highest = built ? (built.spell ? highestSpellLevel(built) : 1) : 9;
   const counts = spellCounts(sc.spells);
-  const refuseSpell = (e: SrdEntry) => {
+  // With the builder, each class's spells are held to that class's own limits (as if
+  // single-classed: Multiclassing, Spellcasting), and the sheet can't be talked past them.
+  const perClass = built ? classSpells(sc.spells, built) : [];
+  const several = !!built && built.casters.length > 1;
+  const refuseSpell = (cls: string) => (e: SrdEntry) => {
     if (!built || !built.spell) return null;
-    if (sc.spells.some((sp) => sp.srd_id === e.id)) return `${e.name} is already on your list`;
-    if (e.data.level === 0 && counts.cantrips >= built.cantrips) return `You know ${built.cantrips} cantrips already: remove one first (or note a feat's as "Magic Initiate")`;
+    if (sc.spells.some((sp) => sp.srd_id === e.id && spellClassOf(sp, built) === cls)) return `${e.name} is already on your ${several ? `${cls} ` : ""}list`;
+    const mine = perClass.find((c) => c.name === cls);
+    // Only the class's own list (the picker's "Only … spells" can be turned off to browse).
+    const lists = (e.data.classes ?? []) as string[];
+    if (mine && lists.length && !lists.includes(cls)) return `${e.name} isn't on the ${cls} list (${lists.join(", ")})`;
+    if (mine && e.data.level === 0 && mine.cantrips >= mine.maxCantrips) return `${cls} knows ${mine.maxCantrips} cantrips already: remove one first`;
+    if (mine && e.data.level > mine.highest) return `${cls} can only have spells up to level ${mine.highest}`;
     return null;
   };
   const prepareLimit = (sp: Character["spellcasting"]["spells"][number]) => {
-    if (!built || sp.prepared || extraSpell(sp)) return {};
-    if (sp.level === 0) return { disabled: true, title: "Cantrips are always ready: no need to prepare them" };
-    if (sp.level > highest) return { disabled: true, title: `You can cast up to level ${highest} spells` };
-    if (built.spell && counts.prepared >= built.prepared) return { disabled: true, title: `You've prepared ${built.prepared}, your limit: unprepare one first` };
-    return {};
+    if (!built || sp.prepared) return {};
+    const why = cantPrepare(sp, sc.spells, built);
+    return why ? { disabled: true, title: why } : {};
   };
+  const setSpells = (v: Character["spellcasting"]["spells"]) => edit((x) => {
+    const sorted = [...v].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+    x.spellcasting.spells = built ? tidySpells(sorted, built) : sorted;
+  });
   const setSlot = (lvl: number, next: { max: number; used: number }) => edit((x) => void (x.spellcasting.slots[lvl] = next));
   const autoFill = async () => {
     try {
@@ -527,9 +538,9 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
       <ListSection
         title="Spells"
         items={sc.spells}
-        onChange={(v) => edit((x) => void (x.spellcasting.spells = [...v].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))))}
-        blank={() => ({ name: "", level: 0, prepared: false, notes: "", srd_id: "" })}
-        head={["Lvl", "Name", "Prep", "Notes", ""]}
+        onChange={setSpells}
+        blank={() => ({ name: "", level: 0, prepared: false, notes: "", srd_id: "", class: built?.casters.length === 1 ? built.casters[0].name : "" })}
+        head={several ? ["Lvl", "Name", "Class", "Prep", "Notes", ""] : ["Lvl", "Name", "Prep", "Notes", ""]}
         extra={
           <>
             {built && built.casters.length > 1
@@ -539,34 +550,58 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
               title="Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): they don't count toward your class's numbers">+ From a feature</button>}
           </>
         }
-        row={(sp, set) => [
-          <NumInput className="num-input tiny" min={0} max={9} aria-label="Spell level" value={sp.level} onChange={(v) => set({ level: v })} />,
-          <div className="row gap-sm">
-            <TextInput value={sp.name} onChange={(v) => set({ name: v })} placeholder="Spell name" aria-label="Spell name" />
-            {sp.srd_id && <button type="button" className="btn small" title="Read spell" aria-label="Read spell" onClick={() => showStatblock(sp.srd_id, sp.name)}><Icon name="book" /></button>}
-          </div>,
-          <Checkbox aria-label="Prepared" checked={sp.prepared} onChange={(v) => set({ prepared: v })} {...prepareLimit(sp)} />,
-          <TextInput value={sp.notes} onChange={(v) => set({ notes: v })} aria-label="Notes" />,
-        ]}
+        row={(sp, set) => {
+          // An SRD spell's name and level are the SRD's, and its class the list it came from: to
+          // change them, remove it and add it again (so none can be typed past the rules).
+          const locked = !!built && !!sp.srd_id;
+          const cells = [
+            <NumInput className="num-input tiny" min={0} max={9} aria-label="Spell level" value={sp.level} onChange={(v) => set({ level: v })}
+              disabled={locked} title={locked ? "The SRD's level for this spell" : undefined} />,
+            <div className="row gap-sm">
+              <TextInput value={sp.name} onChange={(v) => set({ name: v })} placeholder="Spell name" aria-label="Spell name"
+                disabled={locked} title={locked ? "From the SRD: its name, level and list are the SRD's" : undefined} />
+              {sp.srd_id && <button type="button" className="btn small" title="Read spell" aria-label="Read spell" onClick={() => showStatblock(sp.srd_id, sp.name)}><Icon name="book" /></button>}
+            </div>,
+          ];
+          if (several) {
+            const current = spellClassOf(sp, built!);
+            cells.push(
+              <Select aria-label="Spell's class" value={current} disabled={locked && !!current}
+                title={locked && current ? "The list it was added from: remove it and add it from another class's list to change" : undefined}
+                options={[["", "— choose —"], ...built!.casters.map((c): Option => [c.name, c.name]), [FEATURE, "From a feature"]]}
+                onChange={(v) => set({ class: v, prepared: false })} />,
+            );
+          }
+          cells.push(
+            <Checkbox aria-label="Prepared" checked={sp.prepared} onChange={(v) => set({ prepared: v })} {...prepareLimit(sp)} />,
+            <TextInput value={sp.notes} onChange={(v) => set({ notes: v })} aria-label="Notes" />,
+          );
+          return cells;
+        }}
       />
       {picking && (
         picking === "feature" ? (
           <SrdPicker category="spells" onClose={() => setPicking("")} edition="2024"
             note={'Spells from a feature, feat or species, from any list. They\'re noted "From a feature" and don\'t count toward your class\'s numbers; add where each comes from to its notes.'}
-            onPick={(e) => edit((x) => void x.spellcasting.spells.push({ name: e.name, level: e.data.level, prepared: e.data.level > 0, notes: `From a feature. ${e.summary}`, srd_id: e.id }))} />
+            onPick={(e) => edit((x) => void x.spellcasting.spells.push({ name: e.name, level: e.data.level, prepared: e.data.level > 0, notes: `From a feature. ${e.summary}`, srd_id: e.id, class: built ? FEATURE : "" }))} />
         ) : (
           (() => {
             // One class's list, up to the highest level it can prepare on its own (Multiclassing).
-            const caster = built?.casters.find((c) => c.name === listClass);
+            const caster = built?.casters.find((c) => c.name === listClass) ?? (built?.casters.length === 1 ? built.casters[0] : undefined);
             const top = caster ? caster.highest : highest;
             const ofClass = caster ? `${caster.name} ` : "";
             return (
               <SrdPicker category="spells" className={caster?.name ?? b?.class ?? ch.classes[0]?.name} onClose={() => setPicking("")}
-                maxLevel={built ? top : undefined} edition={built ? "2024" : undefined} refuse={built ? refuseSpell : undefined}
+                maxLevel={built ? top : undefined} edition={built ? "2024" : undefined} refuse={built && caster ? refuseSpell(caster.name) : undefined}
                 note={built ? (built.spell
-                  ? `Showing ${ofClass}cantrips${top ? ` and ${ofClass}spells up to level ${top}` : ""}: what you can cast at ${caster ? `${caster.name} level ${caster.level}` : `level ${b?.level}`}. Cantrips ${counts.cantrips} of ${built.cantrips}; prepare up to ${built.prepared}${caster ? " across your classes" : ""}. Spells from a feature: use "+ From a feature".`
+                  ? (() => {
+                    const mine = perClass.find((c) => c.name === caster?.name);
+                    return `Showing ${ofClass}cantrips${top ? ` and ${ofClass}spells up to level ${top}` : ""}: what ${caster ? `${caster.name} ${caster.level}` : `level ${b?.level}`} can have on its own.`
+                      + (mine ? ` Cantrips ${mine.cantrips} of ${mine.maxCantrips}; prepare up to ${mine.maxPrepared}.` : ` Cantrips ${counts.cantrips} of ${built.cantrips}; prepare up to ${built.prepared}.`)
+                      + ' Spells from a feature: use "+ From a feature".';
+                  })()
                   : "Your class doesn't cast spells; this is for spells from a feat such as Magic Initiate (cantrips and level 1).") : undefined}
-                onPick={(e) => edit((x) => void x.spellcasting.spells.push({ name: e.name, level: e.data.level, prepared: false, notes: caster ? `${caster.name}. ${e.summary}` : e.summary, srd_id: e.id }))} />
+                onPick={(e) => edit((x) => void x.spellcasting.spells.push({ name: e.name, level: e.data.level, prepared: false, notes: e.summary, srd_id: e.id, class: caster?.name ?? (built ? FEATURE : "") }))} />
             );
           })()
         )

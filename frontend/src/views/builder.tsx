@@ -7,7 +7,7 @@ import { api } from "../api";
 import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../components/ui";
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
-  METHODS, canStep, changeClass, extraSpell, hitDieOf, primaryShort, spellCounts, standardArrayOK, fightingStyleAllowed, highestSpellLevel, levelUp, needsLineage, ordinal,
+  METHODS, canStep, changeClass, classSpells, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
   parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, withClasses, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
 } from "../lib/builder";
 import { ABILITIES, ABILITY_NAMES, signed, d20 } from "../lib/util";
@@ -143,9 +143,21 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
           <Select value={b.human_feat} disabled={!p.species?.extra_origin_feat}
             options={[dash, ...rules.feats.filter((f) => f.type === "Origin").map((f): Option => [f.name, label(f)])]} onChange={(v) => set("human_feat", v)} />
         </Field>
-        <Field label="Fighting style" hint={fightingStyleAllowed(b, p) ? undefined : "Fighters from level 1, Paladins and Rangers from level 2"}>
-          <Select value={b.fighting_style} disabled={!fightingStyleAllowed(b, p)} options={[dash, ...rules.fighting_styles]} onChange={(v) => set("fighting_style", v)} />
-        </Field>
+        {styleClasses(p).length <= 1 ? (
+          <Field label="Fighting style" hint={styleClasses(p).length ? undefined : "Fighters from level 1, Paladins and Rangers from level 2"}>
+            <Select value={styleClasses(p)[0] ? styleOf(b, p, styleClasses(p)[0].pick.name) : ""} disabled={!styleClasses(p).length} options={[dash, ...rules.fighting_styles]}
+              onChange={(v) => editBuild((x) => setStyle(x, rules, styleClasses(p)[0].pick.name, v))} />
+          </Field>
+        ) : styleClasses(p).map((t) => {
+          // One per class, and never the same one twice: the others' are greyed out here.
+          const others = styleClasses(p).filter((o) => o !== t).map((o) => styleOf(b, p, o.pick.name)).filter(Boolean);
+          return (
+            <Field key={t.pick.name} label={`Fighting style (${t.pick.name})`} hint={others.length ? `Not ${others.join(" or ")}: taken already` : undefined}>
+              <Select value={styleOf(b, p, t.pick.name)} options={[dash, ...rules.fighting_styles.map((f): Option => [f, f, others.includes(f)])]}
+                onChange={(v) => editBuild((x) => setStyle(x, rules, t.pick.name, v))} />
+            </Field>
+          );
+        })}
         <Field label="Alignment"><Select value={ch.alignment} options={[dash, ...rules.alignments]} onChange={(v) => edit((x) => void (x.alignment = v))} /></Field>
         <Field label="Size"><span className="readout">{p.species?.size ?? "—"}</span></Field>
         <Field label="Campaign">
@@ -489,20 +501,24 @@ export function BuilderHow({ b, s, rules }: { b: Build; s: Sheet; rules: Rules }
 
 export function BuilderSpellNotes({ b, s, ch }: { b: Build; s: Sheet; ch: Character }) {
   const spells = ch.spellcasting.spells;
-  const { cantrips, prepared } = spellCounts(spells);
-  const highest = highestSpellLevel(s);
-  const tooHigh = spells.filter((x) => x.level > highest && x.level > 0 && !extraSpell(x));
-  const status = cantrips <= s.cantrips && prepared <= s.prepared ? (cantrips === s.cantrips && prepared === s.prepared ? "all chosen" : "room for more") : "too many";
+  // Each class on its own: its cantrips, its prepared spells, its highest level. No sharing.
+  const perClass = classSpells(spells, s);
+  const problems = spellProblems(spells, s);
   return (
     <div className="spell-notes">
-      {s.spell && (
-        <p className={`check-result ${status === "too many" ? "bad" : "ok"}`}>
-          Cantrips {cantrips} of {s.cantrips} · prepared {prepared} of {s.prepared}{s.pact.slots ? ` · ${s.pact.slots} pact slots, ${ordinal(s.pact.level)} level` : ""} · {status}
-        </p>
-      )}
-      {tooHigh.length > 0 && <p className="check-result bad">Above the highest level you can cast ({highest}): {tooHigh.map((x) => x.name).join(", ")}</p>}
+      {perClass.map((c) => {
+        const over = c.cantrips > c.maxCantrips || c.prepared > c.maxPrepared;
+        const full = c.cantrips === c.maxCantrips && c.prepared === c.maxPrepared;
+        return (
+          <p key={c.name} className={`check-result ${over ? "bad" : "ok"}`}>
+            {perClass.length > 1 ? `${c.name}: c` : "C"}antrips {c.cantrips} of {c.maxCantrips} · prepared {c.prepared} of {c.maxPrepared} · up to level {c.highest} · {over ? "too many" : full ? "all chosen" : "room for more"}
+          </p>
+        );
+      })}
+      {s.pact.slots > 0 && <p className="muted small">{s.pact.slots} Pact Magic slot{s.pact.slots > 1 ? "s" : ""}, {ordinal(s.pact.level)} level</p>}
+      {problems.map((x) => <p key={x} className="check-result bad">{x}</p>)}
       <ul className="small muted">{spellGuide(b, s).map((line) => <li key={line}>{line}</li>)}</ul>
-      <p className="small muted">Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): add them with "+ From a feature", or note "feature", "feat", "species" or "Mystic Arcanum" on them, and they don't count. Always-prepared spells: note "Always".</p>
+      <p className="small muted">Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): add them with "+ From a feature", and they don't count toward a class.</p>
     </div>
   );
 }

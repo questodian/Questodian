@@ -73,7 +73,8 @@ export function TextArea({ value, onChange, rows = 4, ...rest }: Omit<TextareaHT
   return <textarea rows={rows} {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;
 }
 
-export type Option = string | [value: string, label: string];
+/** A value, or [value, label], or [value, label, disabled] (shown but can't be picked). */
+export type Option = string | [value: string, label: string] | [value: string, label: string, disabled: boolean];
 
 export function Select({ value, options, onChange, ...rest }: Omit<InputHTMLAttributes<HTMLSelectElement>, "value" | "onChange"> & {
   value: string;
@@ -83,8 +84,8 @@ export function Select({ value, options, onChange, ...rest }: Omit<InputHTMLAttr
   return (
     <select {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
       {options.map((o) => {
-        const [v, label] = Array.isArray(o) ? o : [o, o];
-        return <option key={v} value={v}>{label}</option>;
+        const [v, label, disabled] = Array.isArray(o) ? o : [o, o, false];
+        return <option key={v} value={v} disabled={!!disabled}>{label}</option>;
       })}
     </select>
   );

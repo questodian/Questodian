@@ -113,6 +113,8 @@ export interface Spell {
   prepared: boolean;
   notes: string;
   srd_id: string;
+  /** The class it's prepared for, or "feature" (see schemas.rs). Missing in older records. */
+  class?: string;
 }
 
 export interface Resource {
