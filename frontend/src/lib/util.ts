@@ -57,6 +57,13 @@ export function zoomAround<V extends { zoom: number; x: number; y: number }>(
   return { ...view, zoom, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k };
 }
 
+/** Put the cursor in a text field, except on a touch screen, where that opens the on-screen
+ *  keyboard over the buttons (the calculator's keypad, say). There, the keyboard opens only when
+ *  the field itself is tapped. */
+export function focusUnlessTouch(field: HTMLElement | null) {
+  if (field && !(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches)) field.focus();
+}
+
 /** Share files rather than download them: in the web version on a touch screen, where the Share
  *  sheet offers Save to Files (a download goes to Safari's Downloads, easily missed). */
 export function sharesFiles(): boolean {

@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { usePref } from "../lib/hooks";
-import { fmtDate } from "../lib/util";
+import { fmtDate, focusUnlessTouch } from "../lib/util";
 import type { RollEntry, RollResult } from "../types";
 import { useApp } from "./app";
 import { useToast } from "./ui";
@@ -162,7 +162,7 @@ function Tray({ open, setOpen }: { open: boolean; setOpen: (fn: (o: boolean) => 
   const recent = useMemo(() => history.slice(1, 30), [history]);
 
   useEffect(() => {
-    if (open) input.current?.focus();
+    if (open) focusUnlessTouch(input.current);
   }, [open]);
 
   useEffect(() => {
