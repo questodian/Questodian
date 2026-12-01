@@ -31,12 +31,29 @@ out, and **warnings** list anything still to choose.
 
 ![Further down the same sheet: skills with the class's picks and the background's, hit dice and death saves, and attacks worked out from the weapon](../images/builder-sheet.webp)
 
-- **Level up** walks through the new level: hit points (roll, or take the fixed value), new
-  features and choices. Each level is kept in the **level log** at the bottom of the sheet.
+- **Level up** walks through the new level: which class it's in, hit points (roll, or take the
+  fixed value), new features and choices. Each level is kept in the **level log** at the bottom of
+  the sheet.
+- **Multiclassing:** when you level up, pick **Add a class** to take a level in a new one. The sheet
+  then lists each class with its level and subclass (the first is the class you started with), and
+  the × beside a later class removes it and its levels. It follows the SRD's multiclassing rules:
+  - saving throws, skill choices and full proficiencies come from your first class; a later class
+    gives only what its "As a Multiclass Character" list says (Martial weapons, armor training, a
+    skill);
+  - hit points: your first class's full Hit Die at level 1 only, then each class's average for
+    each of its levels; Hit Point Dice are kept by size ("3d10 + 1d6");
+  - spell slots come from the Multiclass Spellcaster table once two classes cast spells, while each
+    class prepares spells as it would alone, with its own ability: **+ Wizard spell**, **+ Cleric
+    spell** and so on add from each list. A Warlock's Pact Magic slots stay separate (a resource
+    that comes back on a Short Rest);
+  - Extra Attack, Unarmored Defense and the same resource from two classes don't add up.
+
+  Multiclassing needs 13 in the primary ability of each of your classes. The builder warns when a
+  score is short, and lets you go ahead if your DM allows it.
 - **Fill starting gear** (in the Inventory panel) fills the inventory with the class and
   background's starting equipment and gold.
 - **Spells:** choose and prepare spells only up to what your level can cast. **+ From SRD** adds
-  spells from the class's list; **+ From a feature** adds ones a feat or feature grants, such as
+  spells from the class's list (one button per class when you have several); **+ From a feature** adds ones a feat or feature grants, such as
   Magic Initiate.
 
 **Edit by hand** (top of the sheet) turns the builder off for that sheet, so you can type anything.

@@ -32,6 +32,10 @@ python3 scripts/build_srd.py path/to/5e-database
 python3 scripts/build_srd_2024.py path/to/5e-database path/to/SRD-5.2.1.md
 ```
 
+Sections neither source has, such as Multiclassing, are transcribed from the official SRD PDFs
+into `scripts/srd_sections/` (its README lists them and where they're from), and both scripts add
+them as rules entries.
+
 Each file is a list of entries (category, name, summary, tags, a Markdown body, and a `data` object
 with the numbers features need, such as a monster's AC or a spell's level), plus the licence
 attribution.
@@ -53,6 +57,11 @@ privately:
 ```bash
 python3 scripts/build_rules_2024.py path/to/character-sheet
 ```
+
+Each class also has its multiclassing facts from SRD 5.2.1: `primary_abilities` (with
+`primary_any` for the Fighter's Strength or Dexterity) and `multiclass`, what it gives as a later
+class. They're in `scripts/build_rules_2024.py` (`MULTICLASS`). A class edited in the app before
+they existed may leave them out; the builder then just doesn't check that class's prerequisite.
 
 Anyone can change it in the app instead (**Characters → Rules data**). Those edits are stored in
 the database (`rule_overrides`), included in backups, and checked against the shape of the bundled

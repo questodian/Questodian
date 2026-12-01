@@ -439,7 +439,9 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
   const showStatblock = useStatblock();
   // "class": the class's own spells, within its limits. "feature": spells a feature, feat or
   // species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum), which don't count.
+  // With several casting classes, "class" is the class whose list is open.
   const [picking, setPicking] = useState<"" | "class" | "feature">("");
+  const [listClass, setListClass] = useState("");
   const sc = ch.spellcasting;
   const slot = (lvl: number) => sc.slots[lvl] || { max: 0, used: 0 };
   // With the builder: only spells you can cast, and only as many as the class lets you know or prepare.
@@ -492,6 +494,9 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
         </StatBox>
         {!built && <button type="button" className="btn small" onClick={autoFill}>Auto-fill slots</button>}
       </div>
+      {built && built.casters.length > 1 && (
+        <p className="small muted">{built.casters.map((c) => `${c.name}: ${ABILITY_NAMES[c.ability]}, save DC ${c.dc}, attack ${signed(c.attack)}`).join(" · ")}. Each spell uses the ability of the class it's from.</p>
+      )}
       {built && b && <BuilderSpellNotes b={b} s={built} ch={ch} />}
       <h3>Spell slots</h3>
       <div className="slots">
@@ -522,7 +527,9 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
         head={["Lvl", "Name", "Prep", "Notes", ""]}
         extra={
           <>
-            <button type="button" className="btn small" onClick={() => setPicking("class")}>+ From SRD</button>
+            {built && built.casters.length > 1
+              ? built.casters.map((c) => <button type="button" key={c.name} className="btn small" onClick={() => { setListClass(c.name); setPicking("class"); }}>+ {c.name} spell</button>)
+              : <button type="button" className="btn small" onClick={() => { setListClass(""); setPicking("class"); }}>+ From SRD</button>}
             {built && <button type="button" className="btn small" onClick={() => setPicking("feature")}
               title="Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): they don't count toward your class's numbers">+ From a feature</button>}
           </>
@@ -543,12 +550,20 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
             note={'Spells from a feature, feat or species, from any list. They\'re noted "From a feature" and don\'t count toward your class\'s numbers; add where each comes from to its notes.'}
             onPick={(e) => edit((x) => void x.spellcasting.spells.push({ name: e.name, level: e.data.level, prepared: e.data.level > 0, notes: `From a feature. ${e.summary}`, srd_id: e.id }))} />
         ) : (
-          <SrdPicker category="spells" className={b?.class ?? ch.classes[0]?.name} onClose={() => setPicking("")}
-            maxLevel={built ? highest : undefined} edition={built ? "2024" : undefined} refuse={built ? refuseSpell : undefined}
-            note={built ? (built.spell
-              ? `Showing cantrips${highest ? ` and spells up to level ${highest}` : ""}: what you can cast at level ${b?.level}. Cantrips ${counts.cantrips} of ${built.cantrips}; prepare up to ${built.prepared}. Spells from a feature: use "+ From a feature".`
-              : "Your class doesn't cast spells; this is for spells from a feat such as Magic Initiate (cantrips and level 1).") : undefined}
-            onPick={(e) => edit((x) => void x.spellcasting.spells.push({ name: e.name, level: e.data.level, prepared: false, notes: e.summary, srd_id: e.id }))} />
+          (() => {
+            // One class's list, up to the highest level it can prepare on its own (Multiclassing).
+            const caster = built?.casters.find((c) => c.name === listClass);
+            const top = caster ? caster.highest : highest;
+            const ofClass = caster ? `${caster.name} ` : "";
+            return (
+              <SrdPicker category="spells" className={caster?.name ?? b?.class ?? ch.classes[0]?.name} onClose={() => setPicking("")}
+                maxLevel={built ? top : undefined} edition={built ? "2024" : undefined} refuse={built ? refuseSpell : undefined}
+                note={built ? (built.spell
+                  ? `Showing ${ofClass}cantrips${top ? ` and ${ofClass}spells up to level ${top}` : ""}: what you can cast at ${caster ? `${caster.name} level ${caster.level}` : `level ${b?.level}`}. Cantrips ${counts.cantrips} of ${built.cantrips}; prepare up to ${built.prepared}${caster ? " across your classes" : ""}. Spells from a feature: use "+ From a feature".`
+                  : "Your class doesn't cast spells; this is for spells from a feat such as Magic Initiate (cantrips and level 1).") : undefined}
+                onPick={(e) => edit((x) => void x.spellcasting.spells.push({ name: e.name, level: e.data.level, prepared: false, notes: caster ? `${caster.name}. ${e.summary}` : e.summary, srd_id: e.id }))} />
+            );
+          })()
         )
       )}
     </section>

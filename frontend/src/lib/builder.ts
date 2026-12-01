@@ -859,7 +859,7 @@ export function work(b: Build, rules: Rules): Sheet {
 
   const features: Feature[] = [];
   for (const t of taken) {
-    if (!t.first && t.cls?.multiclass) features.push({ name: `Multiclassing: ${t.cls.name}`, source: `${t.cls.name} 1`, description: `From the ${t.cls.name} table: ${t.cls.multiclass.text}` });
+    if (!t.first && t.cls?.multiclass) features.push({ name: `Multiclassing: ${t.cls.name}`, source: `${t.cls.name} 1`, description: `Gained as a later class: ${t.cls.multiclass.text}` });
     for (const r of t.cls?.levels ?? []) {
       if (r.level > t.pick.level) break;
       for (const f of r.features) features.push({ name: f, source: `${t.cls!.name} ${r.level}`, description: "" });
@@ -1089,7 +1089,7 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
   const feats = taken?.row?.features ?? [];
   const hp = after.hp.value - before.hp.value;
   const gained: string[] = [];
-  if (isNew) gained.push(`A new class: ${className} 1${cls?.multiclass ? `. From the ${className} table you gain ${cls.multiclass.text}` : ""}`);
+  if (isNew) gained.push(`A new class: ${className} 1${cls?.multiclass ? `. Gained as a later class: ${cls.multiclass.text}` : ""}`);
   gained.push(`New features: ${feats.join(", ") || "none"}`, `Hit Point maximum: ${before.hp.value} → ${after.hp.value} (+${hp}${rolled !== null ? `, you rolled ${rolled}` : ""})`);
   if (after.pb !== before.pb) gained.push(`Proficiency Bonus is now ${signed(after.pb)} (every proficient roll goes up)`);
   if (after.attacksPerAction.value !== before.attacksPerAction.value) gained.push(`Attacks per Attack action: ${after.attacksPerAction.value}`);
