@@ -148,6 +148,11 @@ def main():
             page.goto(url + "data")
             return page.locator("section.panel", has_text="Sync").first
 
+        # A toast by its whole text: get_by_text alone also matches any element whose text merely
+        # contains it, ignoring case ("Restore" then "Dec 1" in the backup list reads "RestoreDec").
+        def toast(page, text):
+            return page.locator("#toasts").get_by_text(text, exact=True)
+
         def synced(page, timeout=30000):
             page.get_by_text(re.compile(r"Synced (just now|a minute ago)")).wait_for(timeout=timeout)
 
@@ -268,7 +273,7 @@ def main():
         sync_panel(b)
         b.locator(".backup-list li").last.get_by_role("button", name="Restore").click()
         b.get_by_role("dialog").get_by_role("button", name="Restore").click()
-        b.get_by_text("Restored").first.wait_for(timeout=30000)
+        toast(b, "Restored").wait_for(timeout=30000)
         titles = lambda page: [n["title"] for n in api(page, "GET", "notes")["body"]["notes"]]
         check("restoring the oldest backup on B removes the notes made since, waiting ones too",
               not {"Made after the backup", "Sent by A just before"} & set(titles(b)), titles(b))
@@ -289,7 +294,7 @@ def main():
         entry.wait_for(timeout=10000)
         check("A lists the note B's restore deleted, as deleted", "deleted" in entry.inner_text(), entry.inner_text())
         entry.get_by_role("button", name="Restore").click()
-        a.get_by_text("Restored").first.wait_for(timeout=10000)
+        toast(a, "Restored").wait_for(timeout=10000)
         check("... restores it", "Sent by A just before" in titles(a), titles(a))
         a.get_by_role("button", name="Sync now").click()
         synced(a)
