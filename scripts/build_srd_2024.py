@@ -22,7 +22,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_srd import ABILITIES, entry, fmt_cr, mod, names, ordinal  # noqa: E402
+from build_srd import ABILITIES, build_sections, entry, fmt_cr, mod, names, ordinal  # noqa: E402
 
 OUT = Path(__file__).resolve().parent.parent / "data" / "srd-2024.json.gz"
 
@@ -498,6 +498,7 @@ def main(argv):
     md = Path(argv[2])
     entries = []
     entries += build_rules(md)
+    entries += build_sections("5.2.1", slug_prefix="Character Creation")
     entries += build_simple(src, "Conditions", "conditions")
     entries += build_simple(src, "Ability-Scores", "abilities", lambda a: a["name"], lambda a: a["full_name"])
     entries += build_skills(src)

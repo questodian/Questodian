@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -62,6 +63,22 @@ def entry(category, index, name, body, summary="", tags=(), data=None):
         "body": body.strip(),
         "data": data or {},
     }
+
+
+SECTIONS = Path(__file__).resolve().parent / "srd_sections"
+
+
+def build_sections(edition: str, slug_prefix: str = "", heading: bool = False):
+    """Rules sections transcribed from the SRD PDF (srd_sections/README.md), for `edition`
+    ("5.1" or "5.2.1"). `heading` puts the name at the top of the body, as the 2014 entries have."""
+    out = []
+    for path in sorted(SECTIONS.glob(f"{edition}-*.md")):
+        head, body = path.read_text(encoding="utf-8").split("\n\n", 1)
+        meta = dict(line.split(": ", 1) for line in head.splitlines())
+        slug = re.sub(r"[^a-z0-9]+", "-", f"{slug_prefix} {meta['name']}".lower()).strip("-")
+        text = f"## {meta['name']}\n\n{body}" if heading else body
+        out.append(entry("rules", slug, meta["name"], text, meta["chapter"], [meta["chapter"]]))
+    return out
 
 
 def load(src: Path, name: str):
@@ -532,6 +549,7 @@ def main(argv):
     src = Path(argv[1]) / "src" / "2014" / "en"
     entries = []
     entries += build_rules(src)
+    entries += build_sections("5.1", heading=True)
     entries += build_simple(src, "Conditions", "conditions")
     entries += build_simple(src, "Ability-Scores", "abilities", lambda a: a["name"])
     entries += build_skills(src)

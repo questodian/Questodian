@@ -255,6 +255,23 @@ mod tests {
         }
     }
 
+    /// Sections transcribed from the SRD PDFs (scripts/srd_sections), with their tables.
+    #[test]
+    fn multiclassing_rules_in_both_editions() {
+        for (edition, id, rounding) in [
+            (Edition::E2014, "rules/multiclassing", "half your levels (rounded down)"),
+            (Edition::E2024, "rules/character-creation-multiclassing", "Half your levels (round up)"),
+        ] {
+            let body = get(edition, id).and_then(|e| e.body).unwrap_or_default();
+            assert!(body.contains(rounding), "{id}");
+            assert!(
+                body.contains("| 20 | 4 | 3 | 3 | 3 | 3 | 2 | 2 | 1 | 1 |")
+                    || body.contains("| 20th | 4 | 3 | 3 | 3 | 3 | 2 | 2 | 1 | 1 |"),
+                "{id}"
+            );
+        }
+    }
+
     #[test]
     fn exact_name_ranks_first() {
         let found = search(Edition::E2014, "Fireball", "", &[], 5, 0);
