@@ -7,7 +7,7 @@ import { api } from "../api";
 import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../components/ui";
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
-  METHODS, canStep, changeClass, classSpells, laterClassText, noneOf, removeClass, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
+  METHODS, canStep, changeClass, classSpells, laterClassText, noneOf, overlapNotes, removeClass, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
   parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
 } from "../lib/builder";
 import { ABILITIES, ABILITY_NAMES, damageRoll, signed, d20 } from "../lib/util";
@@ -446,12 +446,14 @@ export function BuilderResources({ ch, s, edit }: { ch: Character; s: Sheet; edi
 
 // ------------------------------------------------------------------ warnings and explanations
 
-export function BuilderWarnings({ s }: { s: Sheet }) {
-  if (!s.warnings.length) return <p className="check-result ok panel"><Icon name="check" /> Nothing to fix: every choice is made and adds up.</p>;
+export function BuilderWarnings({ s, ch }: { s: Sheet; ch: Character }) {
+  // Features the player added that overlap the build's (Thirsting Blade beside Extra Attack).
+  const notes = overlapNotes(ch.features, s);
+  if (!s.warnings.length && !notes.length) return <p className="check-result ok panel"><Icon name="check" /> Nothing to fix: every choice is made and adds up.</p>;
   return (
     <section className="panel warnings">
       <h2>Warnings and notes</h2>
-      <ul>{s.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+      <ul>{[...s.warnings, ...notes].map((w) => <li key={w}>{w}</li>)}</ul>
     </section>
   );
 }

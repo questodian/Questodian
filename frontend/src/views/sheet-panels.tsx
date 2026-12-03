@@ -478,6 +478,14 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
     x.spellcasting.spells = built ? enforceSpells(sc.spells, sorted, built) : sorted;
   });
   const setSlot = (lvl: number, next: { max: number; used: number }) => edit((x) => void (x.spellcasting.slots[lvl] = next));
+  // Pact Magic beside another class's spell slots: kept as a resource (it comes back on a Short
+  // Rest), shown here as slots of its level.
+  const pact = ch.resources.find((r) => /^Pact Magic slots \(level \d+\)$/.test(r.name));
+  const pactLevel = Number(pact?.name.match(/\d+/)?.[0] ?? 0);
+  const setPactUsed = (used: number) => edit((x) => {
+    const r = x.resources.find((y) => y.name === pact!.name);
+    if (r) r.current = Math.max(0, Math.min(r.max, r.max - used));
+  });
   const autoFill = async () => {
     try {
       const slots = await api.slots(ch.classes, d.edition);
@@ -544,6 +552,19 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
             </div>
           );
         })}
+        {pact && (
+          <div className="slot pact-slot" title="Pact Magic: these come back on a Short or Long Rest, and can cast spells of any of your classes">
+            <span className="slot-level">Pact L{pactLevel}</span>
+            <strong className="slot-max">{pact.max}</strong>
+            <div className="pips">
+              {Array.from({ length: pact.max }, (_, i) => {
+                const used = pact.max - pact.current;
+                return <button type="button" key={i} className={`pip ${i < used ? "used" : ""}`} aria-label={`Pact Magic slot ${i + 1}, level ${pactLevel}${i < used ? " (used)" : ""}`}
+                  onClick={() => setPactUsed(i < used ? i : i + 1)} />;
+              })}
+            </div>
+          </div>
+        )}
       </div>
       <ListSection
         title="Spells"

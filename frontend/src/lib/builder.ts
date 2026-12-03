@@ -349,6 +349,12 @@ export function parts(b: Build, rules: Rules): Parts {
 const hasFeat = (p: Parts, name: string) => p.feats.includes(name);
 /** A class among the character's, with its level. */
 const takenOf = (p: Parts, name: string) => p.taken.find((t) => t.pick.name === name && t.cls);
+/** The class whose Unarmored Defense the character has: the first that gave it. */
+const unarmoredDefense = (p: Parts) => p.taken.find((t) => t.cls?.unarmored_defense);
+/** A Draconic Sorcerer of level 3 or more, with Draconic Resilience (SRD 5.2.1 classes/sorcerer,
+ *  Draconic Sorcery): the subclass is typed, so any name with "Draconic" counts. */
+const draconicSorcerer = (p: Parts) => p.taken.find((t) => t.pick.name === "Sorcerer" && t.pick.level >= 3 && /draconic/i.test(t.pick.subclass));
+
 /** The classes whose Fighting Style the character has by now, the first one first. */
 export const styleClasses = (p: Parts) => p.taken.filter((t) => t.cls?.fighting_style_level != null && t.pick.level >= t.cls.fighting_style_level);
 /** A class's Fighting Style. Builds saved before each class had its own have one style in
@@ -795,26 +801,26 @@ export function work(b: Build, rules: Rules): Sheet {
     shield: cls.armor_training.shield || added.some((t) => t.cls?.multiclass?.armor_training.shield),
   } : undefined;
 
-  // Armor Class. Unarmored Defense is another way to work it out; with it from two classes, the
-  // higher one counts (only one way at a time: Multiclassing, Armor Class).
+  // Armor Class. Unarmored ways to work it out: Unarmored Defense, from the first class that gave
+  // it (it can't be gained again from another class), and Draconic Resilience (a Draconic Sorcerer
+  // from level 3). Only one counts at a time (Multiclassing, Armor Class): each is worked out, and
+  // the highest is used.
   const armor = p.armor;
   const cat = armor?.category ?? "None";
   const unarmored = cat === "None";
+  const ud = unarmoredDefense(p);
+  const draconic = draconicSorcerer(p);
   let acValue: number;
   let acHow: string;
   if (unarmored) {
-    acValue = 10 + mods.dex;
-    acHow = `No armor: 10 + Dex ${S(mods.dex)}`;
-    const ways = new Set(taken.map((t) => t.cls?.unarmored_defense).filter(Boolean));
-    const barbarian = ways.has("Barbarian") && mods.con > 0 ? mods.con : 0;
-    const monk = ways.has("Monk") && !b.shield && mods.wis > 0 ? mods.wis : 0;
-    if (barbarian && barbarian >= monk) {
-      acValue += mods.con;
-      acHow = `Unarmored Defense (Barbarian): 10 + Dex ${S(mods.dex)} + Con ${S(mods.con)}`;
-    } else if (monk) {
-      acValue += mods.wis;
-      acHow = `Unarmored Defense (Monk): 10 + Dex ${S(mods.dex)} + Wis ${S(mods.wis)}`;
-    }
+    const ways: [number, string][] = [[10 + mods.dex, `No armor: 10 + Dex ${S(mods.dex)}`]];
+    if (ud?.cls?.unarmored_defense === "Barbarian")
+      ways.push([10 + mods.dex + mods.con, `Unarmored Defense (Barbarian): 10 + Dex ${S(mods.dex)} + Con ${S(mods.con)}`]);
+    if (ud?.cls?.unarmored_defense === "Monk" && !b.shield)
+      ways.push([10 + mods.dex + mods.wis, `Unarmored Defense (Monk): 10 + Dex ${S(mods.dex)} + Wis ${S(mods.wis)}`]);
+    if (draconic) ways.push([10 + mods.dex + mods.cha, `Draconic Resilience (Sorcerer): 10 + Dex ${S(mods.dex)} + Cha ${S(mods.cha)}`]);
+    [acValue, acHow] = ways.reduce((best, w) => (w[0] > best[0] ? w : best));
+    if (ways.length > 2) acHow += ` (the highest of ${ways.length - 1} ways: only one counts at a time)`;
   } else {
     const dex = Math.min(mods.dex, armor!.max_dex);
     acValue = armor!.base_ac + dex;
@@ -847,7 +853,10 @@ export function work(b: Build, rules: Rules): Sheet {
   const spHp = species?.hp_per_level ?? 0;
   const later = taken.map((t) => ({ t, die: t.cls?.hit_die ?? 8, levels: t.first ? t.pick.level - 1 : t.pick.level })).filter((x) => x.levels > 0);
   const laterHp = later.reduce((n, x) => n + x.levels * (x.die / 2 + 1 + mods.con), 0);
-  const hpValue = Math.max(1, die + mods.con + laterHp + spHp * b.level + (tough ? 2 * b.level : 0) + b.extra_hp);
+  // Draconic Resilience: +3 at Sorcerer level 3 and +1 for each Sorcerer level after, so the
+  // Sorcerer's level.
+  const draconicHp = draconic ? draconic.pick.level : 0;
+  const hpValue = Math.max(1, die + mods.con + laterHp + spHp * b.level + (tough ? 2 * b.level : 0) + draconicHp + b.extra_hp);
   const laterText = later.map((x) => multi
     ? `${x.t.pick.name} ${x.levels} level${x.levels > 1 ? "s" : ""}${x.t.first ? " after level 1" : ""}: ${x.die / 2 + 1} + Con ${S(mods.con)} each (average of d${x.die})`
     : `levels 2–${b.level}: ${x.die / 2 + 1} + Con ${S(mods.con)} each (average)`).join("; ");
@@ -855,6 +864,7 @@ export function work(b: Build, rules: Rules): Sheet {
     ? `HP max ${hpValue} = level 1: the full d${die} (${die}) + Con ${S(mods.con)}${multi ? ` (${cls.name}, your first class)` : ""}`
       + (laterText ? `; ${laterText}` : "")
       + (spHp > 0 ? `; ${species!.name} +${spHp * b.level}` : "") + (tough ? `; Tough feat +${2 * b.level}` : "")
+      + (draconicHp ? `; Draconic Resilience +${draconicHp} (Sorcerer level)` : "")
       + (b.extra_hp ? `; extra from rolling ${S(b.extra_hp)}` : "")
     : "Pick a class.";
   // Hit Point Dice: one per level, of each class's die; the same dice pool together.
@@ -967,6 +977,14 @@ export function work(b: Build, rules: Rules): Sheet {
       for (const f of r.features) features.push({ name: f, source: `${t.cls!.name} ${r.level}`, description: "" });
     }
   }
+  // Features from two classes that don't add up stay listed, marked: Extra Attack from a second
+  // class adds nothing, and Unarmored Defense isn't gained again.
+  const extraAttacks = features.filter((f) => f.name === "Extra Attack");
+  for (const f of extraAttacks.slice(1))
+    f.description = `Redundant: Extra Attack from two classes doesn't add up (you have it from ${extraAttacks[0].source}).`;
+  for (const f of features.filter((x) => x.name === "Unarmored Defense" && ud && !x.source.startsWith(`${ud.pick.name} `)))
+    f.description = `Not gained: you have Unarmored Defense from ${ud!.pick.name} already, and it can't be gained twice.`;
+  if (draconic) features.push({ name: "Draconic Resilience", source: "Sorcerer 3", description: "Hit Point maximum +3, and +1 for each Sorcerer level after 3. Without armor, base AC 10 + Dex + Cha (one unarmored way at a time: the highest is used)." });
   if (species) features.push({ name: `${species.name} traits`, source: "Species", description: species.traits + (lineage ? `\n${lineage.name}: ${lineage.text}` : "") });
   for (const name of p.feats) {
     const feat = find(rules.feats, name);
@@ -1016,7 +1034,8 @@ export function work(b: Build, rules: Rules): Sheet {
   if (multi) {
     const short = taken.filter((t) => t.cls).map((t) => [t.pick.name, primaryShort(t.cls!, sc)]).filter(([, need]) => need);
     if (short.length) warnings.push(`Multiclassing needs 13 in each class's primary ability: ${short.map(([n, need]) => `${n} needs ${need}`).join("; ")}. Fine if your DM allows it.`);
-    if (taken.filter((t) => t.cls?.unarmored_defense).length > 1) warnings.push("Unarmored Defense from two classes: only one counts at a time (the higher one is used).");
+    for (const t of taken.filter((x) => x.cls?.unarmored_defense && x !== ud))
+      warnings.push(`${t.pick.name} doesn't give you Unarmored Defense: you have it from ${ud!.pick.name} already, and it can't be gained twice.`);
   }
   if (trained && ((cat === "Light" && !trained.light) || (cat === "Medium" && !trained.medium) || (cat === "Heavy" && !trained.heavy)))
     warnings.push("Not trained in this armor: Disadvantage on Str and Dex rolls, and no spellcasting.");
@@ -1339,7 +1358,7 @@ export function spellGuide(b: Build, s: Sheet): string[] {
   lines.push(
     several ? "Each spell is for one class (its Class column): it counts toward that class's numbers and uses its ability. Each class prepares only from its own list, up to the level it reaches on its own." : "",
     slotsToo ? `Casting a level 1+ spell uses a slot of that level or higher; slots come back on a Long Rest${pact && !several ? " (Pact slots also on a Short Rest)" : ""}.` : "",
-    pact && slotsToo && several ? "Pact Magic slots are a resource that comes back on a Short Rest; they can cast your other classes' spells too, and your spell slots can cast Warlock spells." : "",
+    pact && slotsToo && several ? "Pact Magic slots (\"Pact\" with your spell slots) come back on a Short Rest; they can cast your other classes' spells too, and your spell slots can cast Warlock spells." : "",
     pact && !slotsToo ? "Pact Magic: casting a level 1+ spell uses a Pact slot; they all come back on a Short or Long Rest." : "",
     s.slotHow && several ? s.slotHow : "",
   );
@@ -1414,6 +1433,17 @@ export function enforceSpells(before: SheetSpell[], after: SheetSpell[], s: Shee
     if (checked(sp) && !cantPrepare(out[i], out, s)) out[i] = { ...out[i], prepared: true };
   });
   return out;
+}
+
+/** Notes on features the player added that overlap the build's: they're kept, but don't add up.
+ *  Thirsting Blade (a Warlock invocation) gives Extra Attack with a pact weapon, which adds nothing to
+ *  Extra Attack from a class (SRD 5.2.1 rules/character-creation-multiclassing). */
+export function overlapNotes(features: Feature[], s: Sheet): string[] {
+  const notes: string[] = [];
+  const blade = features.some((f) => /thirsting blade/i.test(f.name));
+  if (blade && s.attacksPerAction.value >= 2 && s.features.some((f) => f.name === "Extra Attack"))
+    notes.push(`Thirsting Blade gives Extra Attack with your pact weapon, but you have Extra Attack already: it doesn't add an attack (you make ${s.attacksPerAction.value}). Both stay on your sheet.`);
+  return notes;
 }
 
 /** What's wrong with the spell list, class by class (cantrips over a class's number, spells

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  FEATURE, MULTICLASS_SLOTS, apply, buildOf, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, parts, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build,
+  FEATURE, MULTICLASS_SLOTS, apply, buildOf, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, parts, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build,
 } from "./builder";
 
 const blank = {
@@ -342,6 +342,46 @@ describe("multiclassing", () => {
     const old = [{ name: "Too high", level: 2, prepared: true, notes: "", srd_id: "", class: "Ranger" }];
     const added = { name: "Also too high", level: 2, prepared: true, notes: "", srd_id: "", class: "Ranger" };
     expect(enforceSpells(old, [...old, added], s).map((x) => x.prepared)).toEqual([true, false]);
+  });
+
+  describe("Armor Class without armor, and features that don't add up", () => {
+    // Dex 14 (+2), Con 16 (+3), Wis 12 (+1), Cha 16 (+3).
+    const bare = { ...fighter, method: "rolled" as const, base: { str: 10, dex: 14, con: 16, int: 8, wis: 12, cha: 16 }, background_bonus: {},
+      armor: "None (unarmored)", shield: false, weapons: [], fighting_style: "", human_feat: "" };
+    const ac = (b: Build) => work(b, rules).ac;
+
+    it("gives Unarmored Defense from the first class only: a later class's isn't gained", () => {
+      const bm = multi(bare, ["Barbarian", 1], ["Monk", 1]);
+      expect(ac(bm).value).toBe(15); // Barbarian's: 10 + Dex 2 + Con 3 (the Monk's would be 13)
+      const mb = multi(bare, ["Monk", 1], ["Barbarian", 1]);
+      expect(ac(mb).value).toBe(13); // Monk's: 10 + Dex 2 + Wis 1; the Barbarian's isn't gained
+      const s = work(mb, rules);
+      expect(s.warnings.join(" ")).toContain("Barbarian doesn't give you Unarmored Defense: you have it from Monk already");
+      expect(s.features.find((f) => f.name === "Unarmored Defense" && f.source === "Barbarian 1")?.description).toContain("Not gained");
+    });
+
+    it("works out Draconic Resilience beside Unarmored Defense, and uses the highest", () => {
+      const draconic = (b: Build) => changeClass(b, b.classes.findIndex((c) => c.name === "Sorcerer"), { subclass: "Draconic Sorcery" });
+      // Monk 1 / Sorcerer 3: Monk 13, Draconic 10 + 2 + Cha 3 = 15.
+      const ms = draconic(multi(bare, ["Monk", 1], ["Sorcerer", 3]));
+      expect(ac(ms)).toMatchObject({ value: 15 });
+      expect(ac(ms).how).toContain("Draconic Resilience");
+      // Barbarian 1 / Sorcerer 3: Barbarian 15 and Draconic 15 tie; the Barbarian's (first) is kept.
+      expect(ac(draconic(multi(bare, ["Barbarian", 1], ["Sorcerer", 3])))).toMatchObject({ value: 15 });
+      // Not before Sorcerer level 3, and HP +1 per Sorcerer level from 3.
+      expect(ac(draconic(multi(bare, ["Monk", 1], ["Sorcerer", 2])))).toMatchObject({ value: 13 });
+      const plain = work(multi(bare, ["Monk", 1], ["Sorcerer", 3]), rules).hp.value;
+      expect(work(ms, rules).hp.value - plain).toBe(3);
+    });
+
+    it("marks Extra Attack from a second class as redundant, and Thirsting Blade beside it", () => {
+      const s = work(multi(fighter, ["Fighter", 5], ["Paladin", 5]), rules);
+      const extra = s.features.filter((f) => f.name === "Extra Attack");
+      expect(extra.map((f) => f.description)).toEqual(["", "Redundant: Extra Attack from two classes doesn't add up (you have it from Fighter 5)."]);
+      const blade = [{ name: "Thirsting Blade", source: "Warlock invocation", description: "" }];
+      expect(overlapNotes(blade, s)[0]).toContain("doesn't add an attack (you make 2)");
+      expect(overlapNotes(blade, work(multi(fighter, ["Fighter", 4], ["Warlock", 5]), rules))).toEqual([]);
+    });
   });
 
   it("keeps both classes when starting from a hand-made multiclass sheet", () => {

@@ -229,6 +229,7 @@ textarea.mono { font-family: var(--mono); font-size: 0.88rem; }
 /* The builder's classes: name, level, subclass, remove. */
 .class-rows { gap: 6px; }
 .form-grid .span-all { grid-column: 1 / -1; }
+.pact-slot .slot-level { white-space: nowrap; }
 /* Level up: the class line, and the list of classes to add (BG3-style "Add a class"). */
 .level-up-class { align-items: center; margin-bottom: 12px; }
 .push-right { margin-left: auto; }

@@ -322,7 +322,7 @@ function BuiltSheet({ ch, b, s, rules, d, edit, editBuild, campaigns, roll, roll
   return (
     <Board id="built-sheet" items={[
       { id: "who", title: "Who you are", width: "full", node: <BuilderHeader ch={ch} b={b} s={s} rules={rules} edit={edit} editBuild={editBuild} campaigns={campaigns} onLevelUp={() => openDialog("level")} /> },
-      { id: "warnings", title: "Warnings", width: "full", node: <BuilderWarnings s={s} /> },
+      { id: "warnings", title: "Warnings", width: "full", node: <BuilderWarnings s={s} ch={ch} /> },
       { id: "abilities", title: "Ability scores", node: <BuilderAbilities b={b} s={s} rules={rules} editBuild={editBuild} roll={roll} /> },
       { id: "combat", title: "Combat", node: <CombatPanel ch={ch} d={d} edit={edit} roll={roll} rest={rest} built={s} tiles={<BuilderTiles s={s} initiative={d.initiative} roll={rollPlain} />} /> },
       { id: "skills", title: "Skills", node: <BuilderSkills b={b} s={s} rules={rules} editBuild={editBuild} roll={roll} /> },

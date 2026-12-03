@@ -48,11 +48,17 @@ out, and **warnings** list anything still to choose.
     numbers allow; one class can't use another's room. **+ Wizard spell**, **+ Cleric spell** and so
     on add from each list, and each spell's **Class** says which class it's for. The sheet holds to
     this: a spell above its class's level, past its class's number, or with no class can't be
-    prepared, and one changed by hand is unprepared. An SRD spell's name, level and class are fixed
-    (remove it and add it again to change them). A Warlock's Pact Magic slots stay separate (a
-    resource that comes back on a Short Rest);
+    prepared, and one you change so it breaks them is unprepared. Opening a sheet changes nothing:
+    spells that already break the rules are listed for you to fix. An SRD spell's name, level and
+    class are fixed (remove it and add it again to change them). A Warlock's Pact Magic slots show
+    with the spell slots as **Pact**, with their level, and come back on a Short Rest;
   - each class that gives a Fighting Style gives its own, and you can't take the same one twice;
-  - Extra Attack, Unarmored Defense and the same resource from two classes don't add up.
+  - features that don't add up stay on the sheet, marked: Extra Attack from a second class is
+    redundant, and so is the Warlock's Thirsting Blade beside it (add the invocation yourself under
+    Features; the builder notes it). Each class keeps its own Channel Divinity;
+  - Armor Class without armor: Unarmored Defense comes from the first class that gave it (a later
+    class's isn't gained), and a Draconic Sorcerer from level 3 has Draconic Resilience (name the
+    subclass "Draconic Sorcery"). Each way is worked out and the highest is used.
 
   Multiclassing needs 13 in the primary ability of each of your classes. The builder warns when a
   score is short, and lets you go ahead if your DM allows it.
