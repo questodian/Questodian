@@ -51,13 +51,33 @@ The repository is `questodian/Questodian` on GitHub, in its own organisation so 
 
 ## Agents (`.claude/agents/`)
 
-Use these to check work independently before reporting it as done:
+Use these to plan work, check it, and audit it independently, so problems are caught before the user has to find them. Run several at once when they're independent.
+
+**Engineering**
+
+| Agent | Use it when |
+|---|---|
+| `architect` | Starting a feature or changing a data shape, file format or shared component: maps what it touches, older versions and sync, and the user's decisions |
+| `code-reviewer` | Before committing a non-trivial change |
+| `verifier` | Before saying anything works, and before every commit |
+| `test-engineer` | After a feature works, to lock it in with unit and browser tests; when CI is flaky |
+| `data-guardian` | Any change to the schema, migrations, data folder, backups or import/export |
+| `docs-checker` | Before relying on a library API, version or platform behaviour you haven't confirmed |
+
+**D&D rules and logic**
 
 | Agent | Use it when |
 |---|---|
 | `rules-lawyer` | Any D&D rule, number, stat block or encounter maths the code or content depends on |
-| `code-reviewer` | Before committing a non-trivial change |
-| `verifier` | Before saying anything works, and before every commit |
+| `rules-designer` | Designing or reviewing a rules-driven feature: every case and interaction, what the sheet must enforce, what to do where the SRD is silent |
+
+**Testing and audit**
+
+| Agent | Use it when |
+|---|---|
 | `ui-tester` | After any UI change, to see it working in a real browser |
-| `data-guardian` | Any change to the schema, migrations, data folder, backups or import/export |
-| `docs-checker` | Before relying on a library API, version or platform behaviour you haven't confirmed |
+| `ux-reviewer` | After a UI change works: usability, consistency, wording, accessibility, phone and tablet, both themes |
+| `security-auditor` | Changes to networking, sign-in, sync, rendering user content, CI or releases; and in each feature audit |
+| `consistency-auditor` | In each feature audit, and after folding in another branch: duplicated logic, parallel solutions, leftovers, drift |
+
+**When:** plan a feature with `architect` (and `rules-designer` when rules drive it); check as you build with `verifier`, `code-reviewer`, `rules-lawyer`, `data-guardian` and `ui-tester`. The **feature audit** (`consistency-auditor`, `security-auditor`, `ux-reviewer` for UI, `test-engineer`, and the reviewers again on what changed since they last looked) runs once per feature, after the user says they're satisfied with it, not mid-feature: it costs session credits.
