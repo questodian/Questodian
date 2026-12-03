@@ -212,7 +212,7 @@ function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
       <dl className="rules-fields">
         {fields.map((k) => (
           <div key={k}>
-            <dt>{k.replace(/_/g, " ")}</dt>
+            <dt>{FIELD_LABELS[k] ?? k.replace(/_/g, " ")}</dt>
             <dd>
               {editing ? (
                 <ValueEditor value={draft[k]} shape={entry[k]} name={k} onChange={(v) => setDraft((d) => ({ ...d, [k]: v }))}
@@ -225,6 +225,13 @@ function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
     </section>
   );
 }
+
+/** Names for fields whose key doesn't say what they're for; the rest show their key. */
+const FIELD_LABELS: Record<string, string> = {
+  primary_abilities: "primary abilities (multiclassing needs 13)",
+  primary_any: "either primary ability is enough",
+  multiclass: "as a later class (multiclassing)",
+};
 
 function ValueView({ value }: { value: unknown }) {
   if (value === null || value === undefined || value === "") return <span className="muted">—</span>;
