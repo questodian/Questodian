@@ -26,6 +26,11 @@ corner instead.
 Highlighted dice in the app roll when you click them. That includes attacks and damage in stat
 blocks, spells and notes (`+6`, `2d8+3`), and every number on a character sheet.
 
+Damage never comes out below 0, as the rules say: a damage roll with a penalty can deal 0, never
+less. That's every damage roll on a character sheet, and dice written as damage in stat blocks,
+spells and notes ("7 (2d6 + 6) Slashing damage", "takes 8d6 Fire damage"). Other dice roll as
+written.
+
 ## The Tools page roller
 
 - **Dice pool:** click a die to add it, right-click to remove one. Set a **Modifier**, and roll a d20

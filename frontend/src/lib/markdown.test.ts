@@ -31,4 +31,17 @@ describe("markdown", () => {
   it("only links web addresses", () => {
     expect(markdown("[x](javascript:alert(1))")).not.toContain("<a ");
   });
+
+  it("rolls damage dice at 0 or more, and other dice as written", () => {
+    const rolls = (text: string) => [...markdown(text).matchAll(/data-roll="([^"]+)"/g)].map((m) => m[1]);
+    // 2024 and 2014 stat blocks, and spell text.
+    expect(rolls("*Hit:* 1 (1d4 − 3) Piercing damage.")).toEqual(["max(0, 1d4-3)"]);
+    expect(rolls("Hit: 7 (2d6 + 6) slashing damage plus 9 (2d8) Fire damage.")).toEqual(["max(0, 2d6+6)", "max(0, 2d8)"]);
+    expect(rolls("each creature takes 8d6 Fire damage")).toEqual(["max(0, 8d6)"]);
+    expect(rolls("takes 3d6 damage")).toEqual(["max(0, 3d6)"]);
+    // Not damage: Hit Points, counts.
+    expect(rolls("**HP** 7 (2d6)")).toEqual(["2d6"]);
+    expect(rolls("regains 1d4 for each charge")).toEqual(["1d4"]);
+    expect(rolls("roll 1d20 expended charges")).toEqual(["1d20"]);
+  });
 });
