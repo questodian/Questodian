@@ -122,10 +122,10 @@ describe("multiclassing", () => {
   const multi = (b: Build, ...classes: [string, number][]) => withClasses(b, classes.map(([name, level]) => ({ name, level, subclass: "" })));
   const scholar = { ...fighter, base: { str: 8, dex: 14, con: 14, int: 8, wis: 14, cha: 15 }, background_bonus: { cha: 2, wis: 1 }, armor: "None (unarmored)", shield: false, weapons: [] };
 
-  it("reads a build saved before multiclassing as one class", () => {
-    const old = buildOf({ ...blank, build: { class: "Rogue", level: 3, subclass: "Thief" } });
-    expect(old.classes).toEqual([{ name: "Rogue", level: 3, subclass: "Thief" }]);
-    expect([old.class, old.level, old.subclass]).toEqual(["Rogue", 3, "Thief"]);
+  it("doesn't read the old one-class form: such a sheet is one filled in by hand", () => {
+    const old = { ...blank, build: { class: "Rogue", level: 3, subclass: "Thief" } };
+    expect(isBuilt(old)).toBe(false);
+    expect(buildOf(old).classes).toEqual([{ name: "", level: 1, subclass: "" }]);
   });
 
   it("uses the Multiclass Spellcaster table, but each class prepares by its own (the SRD's Ranger 4 / Sorcerer 3)", () => {
