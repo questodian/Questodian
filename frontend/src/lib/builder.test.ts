@@ -314,3 +314,12 @@ describe("proficiencies", () => {
     expect(work(rogue, rules).proficiencies.tools).toBe("Thieves' Tools");
   });
 });
+
+describe("unarmed strikes", () => {
+  it("deal 1 + Str, at least 0 (rules: Damage and Healing)", () => {
+    const weak = (str: number) => work(as({ ...fighter, method: "rolled", base: { ...fighter.base, str }, background_bonus: {} }, "Wizard"), rules).unarmed.damage;
+    expect(weak(8)).toBe("0 Bludgeoning");
+    expect(weak(3)).toBe("0 Bludgeoning");
+    expect(weak(12)).toBe("2 Bludgeoning");
+  });
+});

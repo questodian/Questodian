@@ -899,14 +899,15 @@ export function work(b: Build, rules: Rules): Sheet {
   const monkOK = martialArts(b, p);
   const uaAbility: Ability = monkOK && mods.dex > mods.str ? "dex" : "str";
   const uaMod = mods[uaAbility];
-  const uaDamage = monkOK ? `${monk?.row?.columns[0] ?? "1d6"}${uaMod === 0 ? "" : S(uaMod)} Bludgeoning` : `${1 + mods.str} Bludgeoning`;
+  // 1 + Str, which can be 0 but never negative (rules: Damage and Healing).
+  const uaDamage = monkOK ? `${monk?.row?.columns[0] ?? "1d6"}${uaMod === 0 ? "" : S(uaMod)} Bludgeoning` : `${Math.max(0, 1 + mods.str)} Bludgeoning`;
   const grappleAbility = uaAbility;
   const grappleDC = 8 + mods[grappleAbility] + pb;
   const unarmed: BuiltWeapon = {
     name: "Unarmed Strike", attack: uaMod + pb, damage: uaDamage, mastery: "", proficient: true,
     notes: `Uses ${ABILITY_NAMES[uaAbility].slice(0, 3)} · 5 ft reach · or Grapple / Shove (DC ${grappleDC})`,
     how: `Unarmed Strike: ${S(uaMod + pb)} = ${ABILITY_NAMES[uaAbility].slice(0, 3)} ${S(uaMod)}${monkOK ? " (Martial Arts: higher of Str or Dex)" : ""} + Prof ${S(pb)} (everyone is proficient).`,
-    damageHow: `Damage ${uaDamage}${monkOK ? " (Martial Arts die + modifier)" : " (1 + Str)"}. Grapple or Shove instead: the target makes a Str or Dex save (its choice) against DC ${grappleDC} = 8 + ${ABILITY_NAMES[grappleAbility].slice(0, 3)} ${S(mods[grappleAbility])} + Prof ${S(pb)}.`,
+    damageHow: `Damage ${uaDamage}${monkOK ? " (Martial Arts die + modifier)" : 1 + mods.str < 0 ? " (1 + Str, but never below 0)" : " (1 + Str)"}. Grapple or Shove instead: the target makes a Str or Dex save (its choice) against DC ${grappleDC} = 8 + ${ABILITY_NAMES[grappleAbility].slice(0, 3)} ${S(mods[grappleAbility])} + Prof ${S(pb)}.`,
   };
 
   // Resources, each by its class's level. Two classes with one of the same name keep their own
