@@ -74,8 +74,11 @@ export function zoomAround<V extends { zoom: number; x: number; y: number }>(
  *  keyboard over the buttons (the calculator's keypad, say). There, the keyboard opens only when
  *  the field itself is tapped. */
 export function focusUnlessTouch(field: HTMLElement | null) {
-  if (field && !(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches)) field.focus();
+  if (field && !touchScreen()) field.focus();
 }
+
+/** Whether the device's main pointer is a finger (a phone or tablet). */
+export const touchScreen = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
 /** Share files rather than download them: in the web version on a touch screen, where the Share
  *  sheet offers Save to Files (a download goes to Safari's Downloads, easily missed). */

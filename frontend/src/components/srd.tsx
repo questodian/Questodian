@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useApp } from "../context/app";
 import { Modal, useDrawer, useToast } from "../context/ui";
 import { useDebounced } from "../lib/hooks";
+import { touchScreen } from "../lib/util";
 import type { Edition, SrdEntry } from "../types";
 import { Checkbox, Markdown } from "./ui";
 
@@ -30,7 +31,7 @@ export function useStatblock() {
 }
 
 /** Search an SRD category in a modal; each click hands an entry back. */
-export function SrdPicker({ category, className = "", onPick, onClose, maxLevel, edition: forEdition, refuse, note }: {
+export function SrdPicker({ category, className = "", onPick, onClose, maxLevel, edition: forEdition, refuse, note, title = "Add from SRD", onlyClassFixed = false }: {
   category: string;
   className?: string;
   onPick: (e: SrdEntry) => void;
@@ -42,6 +43,9 @@ export function SrdPicker({ category, className = "", onPick, onClose, maxLevel,
   /** Why an entry can't be added right now, or null if it can. */
   refuse?: (e: SrdEntry) => string | null;
   note?: string;
+  title?: string;
+  /** Spells: only the class's list, with no switch to show others (the builder allows no others). */
+  onlyClassFixed?: boolean;
 }) {
   const toast = useToast();
   const app = useApp();
@@ -57,10 +61,11 @@ export function SrdPicker({ category, className = "", onPick, onClose, maxLevel,
   useEffect(() => search(q, onlyClass), [q, onlyClass, search]);
 
   return (
-    <Modal title="Add from SRD" onClose={onClose} actions={[{ label: "Done", primary: true }]}>
+    <Modal title={title} onClose={onClose} actions={[{ label: "Done", primary: true }]}>
       <div className="stack">
-        <input type="search" className="wide" data-autofocus placeholder={`Search ${category.replace("-", " ")}…`} value={q} onChange={(e) => setQ(e.target.value)} />
-        {category === "spells" && className && (
+        {/* Not focused on a touch screen: the keyboard would cover the list before anyone types. */}
+        <input type="search" className="wide" {...(touchScreen() ? {} : { "data-autofocus": true })} placeholder={`Search ${category.replace("-", " ")}…`} value={q} onChange={(e) => setQ(e.target.value)} />
+        {category === "spells" && className && !onlyClassFixed && (
           <label className="check small"><Checkbox checked={onlyClass} onChange={setOnlyClass} /> Only {className} spells</label>
         )}
         <ul className="list pick-list">

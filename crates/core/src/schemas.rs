@@ -390,8 +390,8 @@ schema! {
         prepared: bool = false,
         notes: String = String::new(),
         srd_id: String = String::new(),
-        /// The class it's prepared for (the builder, with several casting classes), or "feature":
-        /// given by a feat, feature or species, so it doesn't count toward a class.
+        /// The class it's for (set by the character builder), or "feature": given by a feat,
+        /// feature or species, so it doesn't count toward a class.
         class: String = String::new(),
     }
 }

@@ -62,7 +62,10 @@ python3 scripts/build_rules_2024.py path/to/character-sheet
 Each class also has its multiclassing facts from SRD 5.2.1: `primary_abilities` (with
 `primary_any` for the Fighter's Strength or Dexterity) and `multiclass`, what it gives as a later
 class. They're in `scripts/build_rules_2024.py` (`MULTICLASS`). A class edited in the app before
-they existed may leave them out; the builder then just doesn't check that class's prerequisite.
+they existed gets them from the bundled class of the same name; only a class added in the app can
+lack them, and the builder then doesn't check its prerequisite or give it multiclass proficiencies.
+A test (`builder.rs`) checks every class's against the SRD's own words. Edits that arrive from
+another device without the shape the builder reads are passed over.
 
 Anyone can change it in the app instead (**Characters → Rules data**). Those edits are stored in
 the database (`rule_overrides`), included in backups, and checked against the shape of the bundled

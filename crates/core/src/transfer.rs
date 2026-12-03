@@ -790,6 +790,9 @@ pub fn character_markdown(c: &Character, edition: Edition) -> String {
         let casters: Vec<(&str, String)> = c
             .classes
             .iter()
+            // Classes that cast at their level: Spellcasting (a 2014 Paladin or Ranger from 2nd
+            // level), or Pact Magic.
+            .filter(|k| crate::rules::has_spellcasting(k, edition) || k.name.eq_ignore_ascii_case("warlock"))
             .filter_map(|k| {
                 let entry = crate::srd::srd(edition).get(&format!("classes/{}", k.name.to_lowercase()))?;
                 Some((k.name.as_str(), entry.data.get("spellcasting_ability")?.as_str()?.to_string()))

@@ -215,7 +215,7 @@ function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
             <dt>{FIELD_LABELS[k] ?? k.replace(/_/g, " ")}</dt>
             <dd>
               {editing ? (
-                <ValueEditor value={draft[k]} shape={entry[k]} name={k} onChange={(v) => setDraft((d) => ({ ...d, [k]: v }))}
+                <ValueEditor value={draft[k]} shape={entry[k]} name={FIELD_LABELS[k] ?? k.replace(/_/g, " ")} onChange={(v) => setDraft((d) => ({ ...d, [k]: v }))}
                   onBroken={(bad) => setBroken((s) => { const n = new Set(s); if (bad) n.add(k); else n.delete(k); return n; })} />
               ) : <ValueView value={entry[k]} />}
             </dd>

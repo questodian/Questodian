@@ -21,8 +21,10 @@ export function Field({ label, hint, className = "", group = false, children }: 
   children: ReactNode;
 }) {
   const Tag = group ? "div" : "label";
+  // A group names itself after its label for screen readers, as a <label> does its control.
+  const groupProps = group ? { role: "group", "aria-label": typeof label === "string" ? label : undefined } : {};
   return (
-    <Tag className={`field ${className}`}>
+    <Tag className={`field ${className}`} {...groupProps}>
       <span>{label}</span>
       {children}
       {hint && <small>{hint}</small>}

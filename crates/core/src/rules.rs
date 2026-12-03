@@ -270,7 +270,7 @@ pub fn spell_slots_for(classes: &[ClassLevel], edition: Edition) -> Vec<i64> {
     if level <= 0 { Vec::new() } else { SPELL_SLOTS[level.min(20) as usize].to_vec() }
 }
 
-/// Pact Magic slots for a single-class warlock of `level`, from the SRD's Warlock table
+/// Pact Magic slots at a Warlock level (`warlock_level` for a multiclass character), from the SRD's Warlock table
 /// (index 0 is 1st-level slots; trailing levels without slots are left off).
 pub fn pact_slots(level: i64, edition: Edition) -> Vec<i64> {
     let level = level.clamp(1, 20).to_string();
@@ -285,7 +285,7 @@ pub fn pact_slots(level: i64, edition: Edition) -> Vec<i64> {
 
 /// Whether a class has the Spellcasting feature at its level: a 2014 Paladin or Ranger only from
 /// 2nd level (classes/paladin, classes/ranger in SRD 5.1). Pact Magic isn't Spellcasting.
-fn has_spellcasting(class: &ClassLevel, edition: Edition) -> bool {
+pub fn has_spellcasting(class: &ClassLevel, edition: Edition) -> bool {
     match caster_kind(&class.name) {
         Some(Caster::Half) => class.level >= 2 || edition == Edition::E2024,
         Some(Caster::Full) => true,

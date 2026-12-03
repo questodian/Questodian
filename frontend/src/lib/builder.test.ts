@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  FEATURE, apply, buildOf, spellClassOf, canStep, cantPrepare, highestSpellLevel, isBuilt, levelUp, parts, setStyle, spellProblems, styleOf, tidySpells, pickBackground, resetScores, spellCounts, startBuild, startingGear, step, withClasses, work, type Build,
+  FEATURE, MULTICLASS_SLOTS, apply, buildOf, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, parts, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build,
 } from "./builder";
 
 const blank = {
@@ -104,13 +105,15 @@ describe("the character", () => {
   });
 
   it("counts spells that aren't a feature's, by their tag alone", () => {
+    const s = work(as(fighter, "Wizard", 1, { fighting_style: "" }), rules);
     const spells = [
-      { level: 0, prepared: false, notes: "" }, { level: 0, prepared: false, notes: "", class: "feature" },
-      { level: 1, prepared: true, notes: "" }, { level: 1, prepared: true, notes: "Always", class: "feature" },
-      { level: 1, prepared: true, notes: "Magic Initiate" }, // notes alone don't make it a feature's
+      { name: "a", level: 0, prepared: false, notes: "", srd_id: "", class: "Wizard" }, { name: "b", level: 0, prepared: false, notes: "", srd_id: "", class: "feature" },
+      { name: "c", level: 1, prepared: true, notes: "", srd_id: "", class: "Wizard" }, { name: "d", level: 1, prepared: true, notes: "Always", srd_id: "", class: "feature" },
+      { name: "e", level: 1, prepared: true, notes: "Magic Initiate", srd_id: "", class: "Wizard" }, // notes alone don't make it a feature's
     ];
-    expect(spellCounts(spells)).toEqual({ cantrips: 1, prepared: 2 });
+    expect(classSpells(spells, s).map((c) => [c.cantrips, c.prepared])).toEqual([[1, 2]]);
   });
+
 
   it("tags spells marked as a feature's by their notes (saved before spells had a class) once", () => {
     let ch = apply(blank, as(fighter, "Wizard", 1, { fighting_style: "" }), rules);
@@ -138,7 +141,7 @@ describe("multiclassing", () => {
     const s = work(multi(scholar, ["Ranger", 4], ["Sorcerer", 3]), rules);
     expect(s.slots.slice(0, 4)).toEqual([4, 3, 2, 0]);
     expect(s.casters.map((c) => [c.name, c.prepared, c.cantrips, c.highest])).toEqual([["Ranger", 5, 0, 1], ["Sorcerer", 6, 4, 2]]);
-    expect(highestSpellLevel(s)).toBe(2);
+    expect(Math.max(...s.casters.map((c) => c.highest))).toBe(2);
   });
 
   it("uses a class's own slots when it's the only one with Spellcasting", () => {
@@ -235,7 +238,7 @@ describe("multiclassing", () => {
 
   it("gives each class its own Fighting Style, never the same one twice", () => {
     const pf = multi({ ...fighter, fighting_style: "", fighting_styles: {} }, ["Paladin", 2], ["Fighter", 1]);
-    expect(work(pf, rules).warnings.join(" ")).toContain("Pick your Fighting Style (Paladin, Fighter)");
+    expect(work(pf, rules).warnings.join(" ")).toContain("Pick a Fighting Style for each of Paladin and Fighter");
     let b = setStyle(setStyle(pf, rules, "Paladin", "Defense"), rules, "Fighter", "Archery");
     const s = work(b, rules);
     expect(s.features.filter((f) => f.name.startsWith("Fighting Style:")).map((f) => `${f.name} · ${f.source}`))
@@ -254,10 +257,12 @@ describe("multiclassing", () => {
     const rs = multi(scholar, ["Ranger", 4], ["Sorcerer", 3]);
     const s = work(rs, rules);
     const spell = (name: string, level: number, cls: string, prepared = true) => ({ name, level, prepared, notes: "", srd_id: "", class: cls });
+    /** The spells as the player's edit: all of them new, so all of them checked. */
+    const edited = (spells: ReturnType<typeof spell>[]) => enforceSpells([], spells, s);
 
     it("holds each class to its own number: no borrowing another's", () => {
       const ranger = Array.from({ length: 6 }, (_, i) => spell(`R${i}`, 1, "Ranger"));
-      const kept = tidySpells(ranger, s);
+      const kept = edited(ranger);
       expect(kept.filter((x) => x.prepared)).toHaveLength(5); // Ranger 4 prepares 5, though Sorcerer has room
       expect(cantPrepare(spell("R6", 1, "Ranger", false), kept, s)).toContain("You've prepared 5 Ranger spells");
       expect(cantPrepare(spell("S1", 1, "Sorcerer", false), kept, s)).toBe("");
@@ -265,9 +270,9 @@ describe("multiclassing", () => {
 
     it("holds each class to the spell levels it reaches alone, whatever the slots", () => {
       expect(s.slots[2]).toBe(2); // level 3 slots from the multiclass table
-      expect(tidySpells([spell("Homebrew", 2, "Ranger")], s)[0].prepared).toBe(false); // Ranger 4: level 1 only
-      expect(tidySpells([spell("Homebrew", 3, "Sorcerer")], s)[0].prepared).toBe(false); // Sorcerer 3: up to 2
-      expect(tidySpells([spell("Homebrew", 2, "Sorcerer")], s)[0].prepared).toBe(true);
+      expect(edited([spell("Homebrew", 2, "Ranger")])[0].prepared).toBe(false); // Ranger 4: level 1 only
+      expect(edited([spell("Homebrew", 3, "Sorcerer")])[0].prepared).toBe(false); // Sorcerer 3: up to 2
+      expect(edited([spell("Homebrew", 2, "Sorcerer")])[0].prepared).toBe(true);
       expect(spellProblems([spell("Fireball", 3, "Sorcerer", false)], s)).toEqual(["Sorcerer can only have spells up to level 2: Fireball (3)."]);
     });
 
@@ -276,16 +281,16 @@ describe("multiclassing", () => {
       // doesn't make it a feature's.
       const sneaky = { ...spell("Shield", 1, ""), notes: "from a feat, honest" };
       expect(spellClassOf(sneaky, s)).toBe("");
-      expect(tidySpells([sneaky], s)[0].prepared).toBe(false);
+      expect(edited([sneaky])[0].prepared).toBe(false);
     });
 
     it("needs a class for every spell, and a feature's spells don't count", () => {
-      expect(tidySpells([spell("Shield", 1, "")], s)[0].prepared).toBe(false);
+      expect(edited([spell("Shield", 1, "")])[0].prepared).toBe(false);
       expect(spellProblems([spell("Shield", 1, "")], s)[0]).toContain("Choose the class for Shield");
       const fromFeat = { ...spell("Bless", 1, FEATURE), notes: "" };
-      expect(tidySpells([fromFeat], s)[0].prepared).toBe(true);
+      expect(edited([fromFeat])[0].prepared).toBe(true);
       // Notes can't exempt a spell that has a class.
-      expect(tidySpells([{ ...spell("Bless", 2, "Ranger"), notes: "feat" }], s)[0].prepared).toBe(false);
+      expect(edited([{ ...spell("Bless", 2, "Ranger"), notes: "feat" }])[0].prepared).toBe(false);
     });
 
     it("counts cantrips per class", () => {
@@ -300,6 +305,43 @@ describe("multiclassing", () => {
       ch = apply(ch, levelUp(buildOf(ch), rules, null, "Cleric")!.build, rules);
       expect(ch.spellcasting.spells.map((x) => [x.name, x.class, x.prepared])).toEqual([["Magic Missile", "Sorcerer", true], ["Mirror Image", "Sorcerer", true]]);
     });
+  });
+
+  it("doesn't pass one class's Fighting Style to another, and removing a class takes its style", () => {
+    // Paladin 1 / Fighter 1: only the Fighter has a style yet. Its Dueling stays the Fighter's
+    // when the Paladin reaches level 2 and gets one of its own.
+    let b = setStyle(multi({ ...fighter, fighting_style: "", fighting_styles: {} }, ["Paladin", 1], ["Fighter", 1]), rules, "Fighter", "Dueling");
+    b = levelUp(b, rules, null, "Paladin")!.build;
+    const p = parts(b, rules);
+    expect([styleOf(b, p, "Paladin"), styleOf(b, p, "Fighter")]).toEqual(["", "Dueling"]);
+    expect(work(b, rules).warnings.join(" ")).toContain("Pick a Fighting Style for Paladin");
+    b = setStyle(b, rules, "Paladin", "Defense");
+    const gone = removeClass(b, rules, 1);
+    expect([gone.fighting_styles, gone.fighting_style]).toEqual([{ Paladin: "Defense" }, "Defense"]);
+  });
+
+  it("shows what a score lacks to multiclass, and what it is now", () => {
+    expect(work(multi(fighter, ["Fighter", 1], ["Wizard", 1]), rules).warnings.join(" ")).toContain("Wizard needs Intelligence 13 (you have 8)");
+  });
+
+  it("leaves prepared spells alone when a sheet opens, and shows what breaks the rules", () => {
+    // A hand-made Wizard / Cleric switched to the builder: its spells have no class yet.
+    const hand = { ...blank, classes: [{ name: "Wizard", subclass: "", level: 3 }, { name: "Cleric", subclass: "", level: 2 }],
+      spellcasting: { ability: "int", slots: {}, spells: [
+        { name: "Shield", level: 1, prepared: true, notes: "", srd_id: "" },
+        { name: "Bless", level: 1, prepared: true, notes: "Cleric. Level 1 enchantment", srd_id: "" },
+        { name: "Sleep", level: 1, prepared: true, notes: "Cast it to defeat the guards", srd_id: "" },
+      ] } } as unknown as Character;
+    const ch = apply(hand, startBuild(hand, rules), rules);
+    expect(ch.spellcasting.spells.map((x) => [x.name, x.class ?? "", x.prepared])).toEqual([["Shield", "", true], ["Bless", "Cleric", true], ["Sleep", "", true]]);
+    expect(spellProblems(ch.spellcasting.spells, work(buildOf(ch), rules)).join(" ")).toContain("Choose the class for Shield, Sleep");
+  });
+
+  it("checks only the spells an edit changes", () => {
+    const s = work(multi(scholar, ["Ranger", 4], ["Sorcerer", 3]), rules);
+    const old = [{ name: "Too high", level: 2, prepared: true, notes: "", srd_id: "", class: "Ranger" }];
+    const added = { name: "Also too high", level: 2, prepared: true, notes: "", srd_id: "", class: "Ranger" };
+    expect(enforceSpells(old, [...old, added], s).map((x) => x.prepared)).toEqual([true, false]);
   });
 
   it("keeps both classes when starting from a hand-made multiclass sheet", () => {
@@ -321,5 +363,15 @@ describe("unarmed strikes", () => {
     expect(weak(8)).toBe("0 Bludgeoning");
     expect(weak(3)).toBe("0 Bludgeoning");
     expect(weak(12)).toBe("2 Bludgeoning");
+  });
+});
+
+describe("the Multiclass Spellcaster table", () => {
+  it("matches the SRD's, as transcribed in scripts/srd_sections", () => {
+    const md = readFileSync(new URL("../../../scripts/srd_sections/5.2.1-multiclassing.md", import.meta.url), "utf8");
+    const rows = [...md.matchAll(/^\| (\d+) \|((?: [\d—]+ \|){9})$/gm)].map((m) => m[2].split("|").map((x) => x.trim()).filter(Boolean)
+      .map((x) => (x === "—" ? 0 : Number(x))));
+    expect(rows).toHaveLength(20);
+    expect(MULTICLASS_SLOTS.map((r) => Array.from({ length: 9 }, (_, i) => r[i] ?? 0))).toEqual(rows);
   });
 });

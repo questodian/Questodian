@@ -349,22 +349,38 @@ export function parts(b: Build, rules: Rules): Parts {
 const hasFeat = (p: Parts, name: string) => p.feats.includes(name);
 /** A class among the character's, with its level. */
 const takenOf = (p: Parts, name: string) => p.taken.find((t) => t.pick.name === name && t.cls);
-/** The class whose Fighting Style the character has (the first that gives one by now). */
 /** The classes whose Fighting Style the character has by now, the first one first. */
 export const styleClasses = (p: Parts) => p.taken.filter((t) => t.cls?.fighting_style_level != null && t.pick.level >= t.cls.fighting_style_level);
-export const fightingStyleAllowed = (_b: Build, p: Parts) => styleClasses(p).length > 0;
-/** A class's Fighting Style: its own, or for the first class, the one saved before multiclassing. */
+/** A class's Fighting Style. Builds saved before each class had its own have one style in
+ *  `fighting_style`, the first style class's; once any class has its own, only those count, so
+ *  one class's choice never passes to another. */
 export const styleOf = (b: Build, p: Parts, cls: string) =>
-  b.fighting_styles[cls] ?? (styleClasses(p)[0]?.pick.name === cls ? b.fighting_style : "");
+  Object.keys(b.fighting_styles).length ? b.fighting_styles[cls] ?? "" : styleClasses(p)[0]?.pick.name === cls ? b.fighting_style : "";
 /** Every Fighting Style the character has. */
 export const chosenStyles = (b: Build, p: Parts) => styleClasses(p).map((t) => styleOf(b, p, t.pick.name)).filter(Boolean);
 
-/** The build with a class's Fighting Style set (and the old single field kept in step). */
+/** The build with each style class's Fighting Style written out, and the old single field the
+ *  first one's (for versions from before multiclassing). */
+function withStyles(b: Build, rules: Rules, styles: Record<string, string>): Build {
+  const first = styleClasses(parts(b, rules))[0]?.pick.name;
+  return { ...b, fighting_styles: styles, fighting_style: first ? styles[first] ?? "" : "" };
+}
+
+/** The build with a class's Fighting Style set. */
 export function setStyle(b: Build, rules: Rules, cls: string, style: string): Build {
   const p = parts(b, rules);
-  const styles = { ...b.fighting_styles, [cls]: style };
-  const first = styleClasses(p)[0]?.pick.name;
-  return { ...b, fighting_styles: styles, fighting_style: first === cls || !first ? style : b.fighting_style };
+  // Carry over a style saved before each class had its own.
+  const styles = Object.fromEntries(styleClasses(p).map((t) => [t.pick.name, styleOf(b, p, t.pick.name)]).filter(([, v]) => v));
+  return withStyles(b, rules, { ...b.fighting_styles, ...styles, [cls]: style });
+}
+
+/** The build without one of its later classes: its levels come off, and its Fighting Style. */
+export function removeClass(b: Build, rules: Rules, i: number): Build {
+  if (i <= 0 || i >= b.classes.length) return b;
+  const p = parts(b, rules);
+  const gone = b.classes[i].name;
+  const styles = Object.fromEntries(styleClasses(p).filter((t) => t.pick.name !== gone).map((t) => [t.pick.name, styleOf(b, p, t.pick.name)]).filter(([, v]) => v));
+  return withStyles(withClasses(b, b.classes.filter((_, j) => j !== i)), rules, styles);
 }
 export const needsLineage = (p: Parts) => (p.species?.choices?.length ?? 0) > 1;
 
@@ -511,8 +527,6 @@ export interface Sheet {
   weapons: BuiltWeapon[];
   unarmed: BuiltWeapon;
   resources: BuiltResource[];
-  cantrips: number;
-  prepared: number;
   slots: number[];
   slotHow: string;
   pact: { slots: number; level: number };
@@ -558,7 +572,7 @@ const martialArts = (b: Build, p: Parts) => !!takenOf(p, "Monk") && p.armor?.cat
 
 /** Multiclass Spellcaster: Spell Slots per Spell Level (SRD 5.2.1, Multiclassing), by combined
  *  caster level 1–20. */
-const MULTICLASS_SLOTS = [
+export const MULTICLASS_SLOTS = [
   [2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2],
   [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1],
   [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1],
@@ -577,11 +591,23 @@ function casterShare(t: Taken): number {
 }
 const castsSpells = (t: Taken) => !!t.cls?.levels.some((r) => r.slots.some((n) => n > 0));
 
+/** Classes whose Extra Attack (2 attacks) comes at their level 5; the Fighter's goes further. */
+const EXTRA_ATTACK_AT_5 = ["Barbarian", "Monk", "Paladin", "Ranger"];
+
+/** "None of your classes cast spells" / "Wizards don't…": a build that can't do something. */
+export const noneOf = (b: Build, verb: string) =>
+  b.classes.length > 1 ? `None of your classes ${verb}` : b.class ? `${b.class}s don't ${verb}` : `This class doesn't ${verb}`;
+
+/** What a class gives as a later class, in words: "only its Hit Point Die", or its list. */
+export const laterClassText = (cls: ClassRules) => (/^Hit Point Die\.?$/.test(cls.multiclass?.text ?? "")
+  ? `As a later class, ${cls.name} gives only its Hit Point Die: no saving throws or other proficiencies.`
+  : `As a later class, ${cls.name} gives: ${cls.multiclass?.text ?? "its Hit Point Die."} Not its saving throws or its other proficiencies: those come only with the class you start with.`);
+
 /** Extra Attack and its Fighter improvements, for one class at its level. They don't add up. */
 function attacksFrom(t: Taken): number {
   const n = t.pick.name, lvl = t.pick.level;
   if (n === "Fighter") return lvl >= 20 ? 4 : lvl >= 11 ? 3 : lvl >= 5 ? 2 : 1;
-  return ["Barbarian", "Monk", "Paladin", "Ranger"].includes(n) && lvl >= 5 ? 2 : 1;
+  return EXTRA_ATTACK_AT_5.includes(n) && lvl >= 5 ? 2 : 1;
 }
 
 function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number>, sc: Record<Ability, number>, pb: number, rules: Rules, masteries: number): BuiltWeapon {
@@ -660,12 +686,14 @@ export function matchSlots(choices: string[], slots: (string[] | null)[]): strin
   return out;
 }
 
-/** Whether a character's scores let it multiclass: 13 in each class's primary ability. */
+/** What a character's scores lack to multiclass into or out of a class (13 in its primary
+ *  ability: "Strength 13 (you have 10)"), or "" if nothing. */
 export function primaryShort(cls: ClassRules, sc: Record<Ability, number>): string {
-  const need = cls.primary_abilities ?? [];
+  // Rules data from another device or an edit could have any shape: only a list of abilities counts.
+  const need = (Array.isArray(cls.primary_abilities) ? cls.primary_abilities : []).filter((a) => a in sc);
   if (!need.length) return "";
   const ok = cls.primary_any ? need.some((a) => sc[a] >= 13) : need.every((a) => sc[a] >= 13);
-  return ok ? "" : need.map((a) => `${ABILITY_NAMES[a]} 13`).join(cls.primary_any ? " or " : " and ");
+  return ok ? "" : need.filter((a) => sc[a] < 13 || cls.primary_any).map((a) => `${ABILITY_NAMES[a]} 13 (you have ${sc[a]})`).join(cls.primary_any ? " or " : " and ");
 }
 
 export function work(b: Build, rules: Rules): Sheet {
@@ -884,11 +912,10 @@ export function work(b: Build, rules: Rules): Sheet {
   // Extra Attack from two classes doesn't add up: the best one counts.
   const apa = Math.max(1, ...taken.map(attacksFrom));
   const bestAttacks = taken.find((t) => attacksFrom(t) === apa && apa > 1);
-  const extraClasses = ["Barbarian", "Monk", "Paladin", "Ranger"];
   const apaHow = `Attacks per Attack action: ${apa}` + (multi
     ? bestAttacks ? ` (from ${bestAttacks.pick.name}; Extra Attack from two classes doesn't add up).` : ". None of your classes gives Extra Attack yet."
     : b.class === "Fighter" ? ". Fighters get Extra Attack at 5, two extra at 11, three at 20."
-    : extraClasses.includes(b.class) ? `. ${b.class}s get Extra Attack (2 attacks) at level 5.`
+    : EXTRA_ATTACK_AT_5.includes(b.class) ? `. ${b.class}s get Extra Attack (2 attacks) at level 5.`
     : `. ${b.class ? `${b.class}s don't` : "This class doesn't"} get Extra Attack.`);
   const masteries = Math.max(0, ...taken.map((t) => t.row?.masteries ?? 0));
   const masteryHow = masteries > 0 ? `Weapon Mastery: you can use the mastery property of ${masteries} kinds of weapon you're proficient with. You can swap one after a Long Rest.`
@@ -934,7 +961,7 @@ export function work(b: Build, rules: Rules): Sheet {
 
   const features: Feature[] = [];
   for (const t of taken) {
-    if (!t.first && t.cls?.multiclass) features.push({ name: `Multiclassing: ${t.cls.name}`, source: `${t.cls.name} 1`, description: `Gained as a later class: ${t.cls.multiclass.text}` });
+    if (!t.first && t.cls?.multiclass) features.push({ name: `Multiclassing: ${t.cls.name}`, source: `${t.cls.name} 1`, description: laterClassText(t.cls) });
     for (const r of t.cls?.levels ?? []) {
       if (r.level > t.pick.level) break;
       for (const f of r.features) features.push({ name: f, source: `${t.cls!.name} ${r.level}`, description: "" });
@@ -999,7 +1026,7 @@ export function work(b: Build, rules: Rules): Sheet {
   if (monk && !monkOK) warnings.push("Monks lose Unarmored Defense, Unarmored Movement and Martial Arts in armor or with a shield.");
   // One Fighting Style per class that gives one, never the same one twice.
   const unstyled = styleClasses(p).filter((t) => !styleOf(b, p, t.pick.name)).map((t) => t.pick.name);
-  if (unstyled.length) warnings.push(`Pick your Fighting Style${multi ? ` (${unstyled.join(", ")})` : ""}.`);
+  if (unstyled.length) warnings.push(multi ? `Pick a Fighting Style for ${unstyled.length > 1 ? `each of ${unstyled.slice(0, -1).join(", ")} and ${unstyled.at(-1)}` : unstyled[0]}.` : "Pick your Fighting Style.");
   const twice = styles.filter((x, i) => styles.indexOf(x) !== i);
   if (twice.length) warnings.push(`${[...new Set(twice)].join(", ")} is taken twice: each class's Fighting Style must be a different one.`);
   if (species?.extra_origin_feat && !b.human_feat) warnings.push(`Pick the ${species.name}'s extra Origin feat.`);
@@ -1039,8 +1066,6 @@ export function work(b: Build, rules: Rules): Sheet {
     weapons,
     unarmed,
     resources,
-    cantrips: casters.reduce((n, c) => n + c.cantrips, 0),
-    prepared: casters.reduce((n, c) => n + c.prepared, 0),
     slots,
     slotHow,
     pact,
@@ -1110,17 +1135,20 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
   const attackNames = new Set([...before.attacks, ...attacks.map((a) => a.name)]);
   out.attacks = [...attacks, ...ch.attacks.filter((a) => !attackNames.has(a.name))];
   out.spellcasting.ability = s.spell?.ability ?? "";
-  // Spells from before they had a class belong to the one class that cast then (so adding a
-  // second casting class doesn't strand them); then every prepared one is checked against its
-  // class's own limits.
+  // Spells from before they had a class get one where it's clear: a feature's by their notes,
+  // the class their notes start with ("Wizard. …"), or the one class that cast then (so adding a
+  // second casting class doesn't strand them). Nothing is unprepared here: opening a sheet or
+  // changing the build only shows what breaks the rules (spellProblems); enforcement is on the
+  // spells the player changes (enforceSpells).
   const castBefore = isBuilt(ch) ? work(buildOf(ch), rules).casters : [];
   const oneBefore = castBefore.length === 1 ? castBefore[0].name : s.casters.length === 1 ? s.casters[0].name : "";
-  const tagged = ch.spellcasting.spells.map((sp) => {
+  out.spellcasting.spells = ch.spellcasting.spells.map((sp) => {
     if (sp.class) return sp;
     if (featureByOldNotes(sp)) return { ...sp, class: FEATURE };
+    const named = s.casters.find((c) => new RegExp(`^${c.name}\\b`, "i").test(sp.notes.trim()));
+    if (named) return { ...sp, class: named.name };
     return oneBefore && s.casters.some((c) => c.name === oneBefore) ? { ...sp, class: oneBefore } : sp;
   });
-  out.spellcasting.spells = tidySpells(tagged, s);
   // A Warlock's Pact Magic slots are its spell slots, unless another class has Spellcasting too:
   // then they're a resource that comes back on a Short Rest (the sheet has one set of slots).
   const spellcasting = s.slots.some((n) => n > 0);
@@ -1189,7 +1217,7 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
   const feats = taken?.row?.features ?? [];
   const hp = after.hp.value - before.hp.value;
   const gained: string[] = [];
-  if (isNew) gained.push(`A new class: ${className} 1${cls?.multiclass ? `. Gained as a later class: ${cls.multiclass.text}` : ""}`);
+  if (isNew) gained.push(`A new class: ${className} 1${cls?.multiclass ? `. ${laterClassText(cls)}` : ""}`);
   gained.push(`New features: ${feats.join(", ") || "none"}`, `Hit Point maximum: ${before.hp.value} → ${after.hp.value} (+${hp}${rolled !== null ? `, you rolled ${rolled}` : ""})`);
   if (after.pb !== before.pb) gained.push(`Proficiency Bonus is now ${signed(after.pb)} (every proficient roll goes up)`);
   if (after.attacksPerAction.value !== before.attacksPerAction.value) gained.push(`Attacks per Attack action: ${after.attacksPerAction.value}`);
@@ -1273,24 +1301,20 @@ export function itemWeight(rules: Rules, name: string): number | null {
 
 // ------------------------------------------------------------------ spells
 
-/** The highest level of spell the character can prepare: by each class's own table (a
- *  multiclass character may have higher slots than that: Multiclassing, Spellcasting). */
-export const highestSpellLevel = (s: Sheet) => Math.max(0, ...s.casters.map((c) => c.highest));
-
 /** How a class changes its spells. */
 const SPELL_CHANGE: Record<string, string> = {
   Bard: "When you gain a level you can swap one prepared spell (and one cantrip).",
   Sorcerer: "When you gain a level you can swap one prepared spell (and one cantrip).",
   Warlock: "When you gain a level you can swap one prepared spell (and one cantrip).",
-  Paladin: "After a Long Rest you can swap one prepared spell; on a level up you can swap a cantrip if you have any.",
-  Ranger: "After a Long Rest you can swap one prepared spell; on a level up you can swap a cantrip if you have any.",
+  Paladin: "After a Long Rest you can swap one prepared spell.",
+  Ranger: "After a Long Rest you can swap one prepared spell.",
   Wizard: "After a Long Rest you can change any prepared spells, choosing from your spellbook.",
 };
 
 /** How to choose spells and how spells change, for each class that casts. */
 export function spellGuide(b: Build, s: Sheet): string[] {
   if (!s.casters.length) return [
-    `${b.classes.length > 1 ? "None of your classes cast" : b.class ? `${b.class}s don't cast` : "This class doesn't cast"} spells. If a feat such as Magic Initiate gives you spells, add them below and note where they came from.`,
+    `${noneOf(b, "cast")} spells. If a feat such as Magic Initiate gives you spells, add them with "+ From a feature": they don't count toward a class.`,
     "Magic Initiate: 2 cantrips + 1 level 1 spell from that list; the level 1 spell is always prepared and can be cast once per Long Rest without a slot.",
   ];
   const several = s.casters.length > 1;
@@ -1307,7 +1331,7 @@ export function spellGuide(b: Build, s: Sheet): string[] {
       c.cantrips ? `Cantrips: pick ${c.cantrips} level 0 spells from the ${c.name} list. Casting them costs nothing.` : "",
       `${several ? `${c.name}: p` : "P"}repared spells: pick ${c.prepared} spells of level 1${c.highest > 1 ? `–${c.highest}` : ""} from the ${c.name} list and mark them prepared${several ? `; they use ${ABILITY_NAMES[c.ability]} (DC ${c.dc}, attack ${signed(c.attack)})` : ""}. ${change}`,
       c.name === "Wizard" ? "Wizard: list every spell in your spellbook (6 level 1 spells at level 1, +2 each level); only the ones marked prepared count." : "",
-      always.length ? `Always prepared${several ? ` (${c.name})` : ""} (they don't count toward your number): ${always.join(", ")}.` : "",
+      always.length ? `Always prepared${several ? ` for the ${c.name}` : ""}, not counted: ${always.join(", ")}.` : "",
     );
   }
   const pact = s.casters.some((c) => c.name === "Warlock");
@@ -1331,13 +1355,7 @@ export const extraSpell = (sp: { class?: string }) => sp.class === FEATURE;
  *  as Magic Initiate, a class feature such as Mystic Arcanum, a species or lineage, or always
  *  prepared). `apply()` tags those with FEATURE once; nothing else reads notes. */
 const featureByOldNotes = (sp: { notes: string; class?: string }) =>
-  !sp.class && /magic initiate|feat|feature|species|lineage|arcanum|always/i.test(sp.notes);
-
-/** Cantrips known and spells prepared, as they count toward the class's numbers. */
-export function spellCounts(spells: { level: number; prepared: boolean; class?: string }[]) {
-  const counted = spells.filter((sp) => !extraSpell(sp));
-  return { cantrips: counted.filter((sp) => sp.level === 0).length, prepared: counted.filter((sp) => sp.level > 0 && sp.prepared).length };
-}
+  !sp.class && /\b(magic initiate|feat|feature|species|lineage|arcanum|always)\b/i.test(sp.notes);
 
 type SheetSpell = Character["spellcasting"]["spells"][number];
 
@@ -1380,20 +1398,22 @@ export function cantPrepare(sp: SheetSpell, spells: SheetSpell[], s: Sheet): str
 }
 
 /**
- * The spells with every prepared one checked against its class's own limits, in list order:
- * any that couldn't be prepared now (above the level its class can prepare, over the class's
- * number, or with no class chosen when there are several) are unprepared. Edits by hand or a
- * build change can't leave a sheet with more than the rules allow.
+ * The player's edit to the spell list, held to the rules: each spell they added or changed that
+ * is marked prepared but couldn't be prepared now (above the level its class can prepare, over
+ * the class's number, or with no class chosen when there are several) is unprepared. Spells they
+ * didn't touch are left as they are (what's wrong with those is shown, not changed), so an edit
+ * can't sneak past a limit and nothing changes behind the player's back.
  */
-export function tidySpells(spells: SheetSpell[], s: Sheet): SheetSpell[] {
-  const kept: SheetSpell[] = [];
-  return spells.map((sp) => {
-    if (!sp.prepared || spellClassOf(sp, s) === FEATURE) return sp;
-    const why = cantPrepare(sp, [...kept, sp], s);
-    if (why) return { ...sp, prepared: false };
-    kept.push(sp);
-    return sp;
+export function enforceSpells(before: SheetSpell[], after: SheetSpell[], s: Sheet): SheetSpell[] {
+  const untouched = new Set(before);
+  const checked = (sp: SheetSpell) => !untouched.has(sp) && sp.prepared && spellClassOf(sp, s) !== FEATURE;
+  // The changed ones start unprepared and are let in one at a time, in list order, so a batch of
+  // them can't each count the others and the first ones that fit are kept.
+  const out = after.map((sp) => (checked(sp) ? { ...sp, prepared: false } : sp));
+  after.forEach((sp, i) => {
+    if (checked(sp) && !cantPrepare(out[i], out, s)) out[i] = { ...out[i], prepared: true };
   });
+  return out;
 }
 
 /** What's wrong with the spell list, class by class (cantrips over a class's number, spells

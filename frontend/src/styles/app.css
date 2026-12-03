@@ -236,7 +236,6 @@ textarea.mono { font-family: var(--mono); font-size: 0.88rem; }
 .class-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; text-align: left;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: inherit; cursor: pointer; }
 .class-pick.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.class-pick .bad { color: var(--bad, var(--warn)); }
 .class-rows .class-row { display: grid; grid-template-columns: minmax(8rem, 14rem) 4.5rem minmax(0, 1fr) 2rem; gap: 6px; align-items: center; }
 .class-rows .class-row select, .class-rows .class-row input { width: 100%; min-width: 0; }
 .class-rows .class-row .tag { justify-self: start; }

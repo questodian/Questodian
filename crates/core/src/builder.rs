@@ -105,9 +105,12 @@ fn type_of(value: &Value) -> &'static str {
 /// Fields whose keys are data (point costs by score, uses by level, gear options, skill
 /// names, Expertise by level): any keys will do, as long as the values have the right shape.
 const LOOKUPS: [&str; 5] = ["costs", "by_level", "starting_gear", "skills", "expertise"];
-/// Fields an entry may leave out. The multiclassing ones came after the first release of the
-/// builder, so classes edited before them don't have them.
-const OPTIONAL: [&str; 5] = ["srd", "source", "primary_abilities", "primary_any", "multiclass"];
+/// A class's multiclassing fields. They came after the first release of the builder, so classes
+/// edited before them don't have them: they may be left out, and are filled from the bundled class.
+const MULTICLASS_FIELDS: [&str; 3] = ["primary_abilities", "primary_any", "multiclass"];
+
+/// Fields an entry may leave out (and the multiclassing ones).
+const OPTIONAL: [&str; 2] = ["srd", "source"];
 
 /// Whether an edited value has the shape of the bundled ones it stands in for, so the
 /// builder can read it: the same kinds of value, and every field the bundled ones all have.
@@ -139,7 +142,7 @@ fn fits(value: &Value, examples: &[&Value], field: &str) -> std::result::Result<
             let Some(first) = objects.first() else { return Ok(()) };
             for name in first.keys().filter(|k| objects.iter().all(|o| o.contains_key(*k))) {
                 let Some(item) = fields.get(name) else {
-                    if OPTIONAL.contains(&name.as_str()) {
+                    if OPTIONAL.contains(&name.as_str()) || MULTICLASS_FIELDS.contains(&name.as_str()) {
                         continue;
                     }
                     return Err(format!("{name} is missing"));
@@ -206,9 +209,13 @@ pub fn merged(overrides: &[Override]) -> Value {
             .collect();
         let mut hidden_here = Vec::new();
         for o in overrides.iter().filter(|o| o.kind == kind) {
-            // An entry that isn't an object (a damaged edit) can't be one: it's passed over.
-            if o.data.as_ref().is_some_and(|d| !d.is_object()) {
-                continue;
+            // An entry that isn't an object, or doesn't have the shape the builder reads (a damaged
+            // edit, or one from another device: sync stores them as they come), is passed over.
+            if let Some(data) = &o.data {
+                let examples: Vec<&Value> = bundled()[kind].as_array().into_iter().flatten().collect();
+                if !data.is_object() || fits(data, &examples, kind).is_err() {
+                    continue;
+                }
             }
             let at = entries.iter().position(|e| name_of(e) == o.key);
             match (&o.data, at) {
@@ -222,7 +229,7 @@ pub fn merged(overrides: &[Override]) -> Value {
                     // A class edited before multiclassing came in (here or on another device) gets
                     // the bundled class's multiclassing facts.
                     if kind == "classes" {
-                        for field in ["primary_abilities", "primary_any", "multiclass"] {
+                        for field in MULTICLASS_FIELDS {
                             if entry.get(field).is_none()
                                 && let Some(value) = entries[i].get(field)
                             {
@@ -386,9 +393,26 @@ mod tests {
 
     #[test]
     fn edits_replace_add_and_hide() {
+        let bundled_class =
+            |name: &str| bundled()["classes"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap().clone();
+        // A Fighter edited before multiclassing came in: a d12, and no multiclassing fields.
+        let mut fighter = bundled_class("Fighter");
+        fighter["hit_die"] = json!(12);
+        for field in MULTICLASS_FIELDS {
+            fighter.as_object_mut().unwrap().remove(field);
+        }
+        let mut gunslinger = bundled_class("Rogue");
+        gunslinger["name"] = json!("Gunslinger");
+        for field in MULTICLASS_FIELDS {
+            gunslinger.as_object_mut().unwrap().remove(field);
+        }
+        // From another device by sync (not checked as it's stored): not the shape the builder reads.
+        let mut broken = bundled_class("Barbarian");
+        broken["primary_abilities"] = json!("str");
         let merged = merged(&[
-            edit("classes", "Fighter", Some(json!({"name": "Fighter", "hit_die": 12}))),
-            edit("classes", "Gunslinger", Some(json!({"name": "Gunslinger", "hit_die": 8}))),
+            edit("classes", "Fighter", Some(fighter)),
+            edit("classes", "Gunslinger", Some(gunslinger)),
+            edit("classes", "Barbarian", Some(broken)),
             edit("classes", "Wizard", None),
             edit("settings", "score_cap", Some(json!(22))),
         ]);
@@ -401,6 +425,7 @@ mod tests {
         assert_eq!(fighter["multiclass"]["martial_weapons"], json!(true));
         assert!(find("Gunslinger").unwrap().get("multiclass").is_none(), "nothing to fill an added class from");
         assert_eq!(find("Gunslinger").unwrap()["source"], "added");
+        assert_eq!(find("Barbarian").unwrap()["source"], "bundled", "the broken edit is passed over");
         assert_eq!(find("Bard").unwrap()["source"], "bundled");
         assert!(find("Wizard").is_none());
         assert_eq!(merged["hidden"], json!({"classes": ["Wizard"]}));

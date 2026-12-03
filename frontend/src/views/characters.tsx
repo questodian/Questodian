@@ -175,7 +175,7 @@ function Sheet({ initial, campaigns }: { initial: Character; campaigns: Campaign
     const next = isBuilt(ch) ? { ...buildOf(ch), manual: false } : startBuild(ch, rules);
     const notes = isBuilt(ch) ? [] : startNotes(ch, next);
     const ok = await confirm(
-      "Switch this sheet to the builder? It works out ability scores, saves, skills, AC, HP, speed, attacks, resources, spell slots and features from your choices, replacing what's typed in those places now. Spells, inventory, coins, notes and anything you added yourself stay."
+      "Switch this sheet to the builder? It works out ability scores, saves, skills, AC, HP, speed, attacks, resources, spell slots and features from your choices, replacing what's typed in those places now. Spells, inventory, coins, notes and anything you added yourself stay; spells are checked against each class's limits, and anything that breaks them is listed for you to fix."
         + (notes.length ? ` Also: ${notes.join(" ")}` : ""),
       { label: "Use the builder", danger: false },
     );
@@ -225,12 +225,12 @@ function Sheet({ initial, campaigns }: { initial: Character; campaigns: Campaign
     try {
       // Not saved (it said why): resting now would replace the edit.
       if (!(await flush())) return;
-      setDoc(await api.rest(id, type));
-      // Pact Magic slots are the sheet's slots when no other class has Spellcasting (rules.rs:
-      // slots_are_pact_magic); beside one, the builder keeps them as a short-rest resource.
-      const casters = ["bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "wizard"];
-      const pact = ch.classes.some((c) => c.name.toLowerCase() === "warlock") && !ch.classes.some((c) => casters.includes(c.name.toLowerCase())) ? " and Pact Magic slots" : "";
-      toast(type === "long" ? "Long rest: HP, slots and resources restored" : `Short rest: short-rest resources${pact} restored`);
+      const after = await api.rest(id, type);
+      setDoc(after);
+      // The server decides which slots a short rest brings back (Pact Magic, rules.rs): say so if any did.
+      const used = (c: Character) => Object.values(c.spellcasting.slots).reduce((n, x) => n + (x.used || 0), 0);
+      const slotsBack = used(after) < used(ch) ? " and Pact Magic slots" : "";
+      toast(type === "long" ? "Long rest: HP, slots and resources restored" : `Short rest: short-rest resources${slotsBack} restored`);
     } catch (e) {
       toast((e as Error).message, "error");
     }

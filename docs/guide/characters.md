@@ -62,7 +62,7 @@ out, and **warnings** list anything still to choose.
   you use the builder on such a character there.
 - **Fill starting gear** (in the Inventory panel) fills the inventory with the class and
   background's starting equipment and gold.
-- **Spells:** choose and prepare spells only up to what your level can cast. **+ From SRD** adds
+- **Spells:** choose and prepare spells only up to what each class can cast at its own level. **+ From SRD** adds
   spells from the class's list (one button per class when you have several); **+ From a feature** adds ones a feat or feature grants, such as
   Magic Initiate.
 
