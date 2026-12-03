@@ -582,7 +582,7 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
       {picking && (
         picking === "feature" ? (
           <SrdPicker category="spells" onClose={() => setPicking("")} edition="2024"
-            note={'Spells from a feature, feat or species, from any list. They\'re noted "From a feature" and don\'t count toward your class\'s numbers; add where each comes from to its notes.'}
+            note={"Spells from a feature, feat or species, from any list. They're marked as a feature's and don't count toward any class's numbers; write where each comes from in its notes."}
             onPick={(e) => edit((x) => void x.spellcasting.spells.push({ name: e.name, level: e.data.level, prepared: e.data.level > 0, notes: `From a feature. ${e.summary}`, srd_id: e.id, class: built ? FEATURE : "" }))} />
         ) : (
           (() => {

@@ -1114,7 +1114,11 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
   // class's own limits.
   const castBefore = isBuilt(ch) ? work(buildOf(ch), rules).casters : [];
   const oneBefore = castBefore.length === 1 ? castBefore[0].name : s.casters.length === 1 ? s.casters[0].name : "";
-  const tagged = ch.spellcasting.spells.map((sp) => (sp.class || extraSpell(sp) || !oneBefore || !s.casters.some((c) => c.name === oneBefore) ? sp : { ...sp, class: oneBefore }));
+  const tagged = ch.spellcasting.spells.map((sp) => {
+    if (sp.class) return sp;
+    if (featureByOldNotes(sp)) return { ...sp, class: FEATURE };
+    return oneBefore && s.casters.some((c) => c.name === oneBefore) ? { ...sp, class: oneBefore } : sp;
+  });
   out.spellcasting.spells = tidySpells(tagged, s);
   // A Warlock's Pact Magic slots are its spell slots, unless another class has Spellcasting too:
   // then they're a resource that comes back on a Short Rest (the sheet has one set of slots).
@@ -1317,18 +1321,19 @@ export function spellGuide(b: Build, s: Sheet): string[] {
   return lines.filter(Boolean);
 }
 
-/**
- * Spells that don't count toward the class's numbers. New ones are marked "feature" (the "+ From
- * a feature" picker); older ones, saved before spells had a class, by what their notes say: from
- * a feat (Magic Initiate), a class feature (Thaumaturge, Blessed Warrior, Mystic Arcanum...), a
- * species or lineage, or always prepared.
- */
+/** A spell's class when a feat, feature or species gives it ("+ From a feature"): it doesn't count
+ *  toward any class's numbers. Only this tag says so: what the notes say never does. */
 export const FEATURE = "feature";
-export const extraSpell = (sp: { notes: string; class?: string }) =>
-  sp.class ? sp.class === FEATURE : /magic initiate|feat|feature|species|lineage|arcanum|always/i.test(sp.notes);
+export const extraSpell = (sp: { class?: string }) => sp.class === FEATURE;
+
+/** Spells saved before spells had a class were marked as a feature's by their notes (a feat such
+ *  as Magic Initiate, a class feature such as Mystic Arcanum, a species or lineage, or always
+ *  prepared). `apply()` tags those with FEATURE once; nothing else reads notes. */
+const featureByOldNotes = (sp: { notes: string; class?: string }) =>
+  !sp.class && /magic initiate|feat|feature|species|lineage|arcanum|always/i.test(sp.notes);
 
 /** Cantrips known and spells prepared, as they count toward the class's numbers. */
-export function spellCounts(spells: { level: number; prepared: boolean; notes: string; class?: string }[]) {
+export function spellCounts(spells: { level: number; prepared: boolean; class?: string }[]) {
   const counted = spells.filter((sp) => !extraSpell(sp));
   return { cantrips: counted.filter((sp) => sp.level === 0).length, prepared: counted.filter((sp) => sp.level > 0 && sp.prepared).length };
 }

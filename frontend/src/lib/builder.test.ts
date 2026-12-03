@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  FEATURE, apply, buildOf, canStep, cantPrepare, highestSpellLevel, isBuilt, levelUp, parts, setStyle, spellProblems, styleOf, tidySpells, pickBackground, resetScores, spellCounts, startBuild, startingGear, step, withClasses, work, type Build,
+  FEATURE, apply, buildOf, spellClassOf, canStep, cantPrepare, highestSpellLevel, isBuilt, levelUp, parts, setStyle, spellProblems, styleOf, tidySpells, pickBackground, resetScores, spellCounts, startBuild, startingGear, step, withClasses, work, type Build,
 } from "./builder";
 
 const blank = {
@@ -103,12 +103,23 @@ describe("the character", () => {
     expect(startingGear(fighter, rules, "A", "A")).toMatchObject({ armor: "Chain Mail", gp: 18 });
   });
 
-  it("counts spells that aren't from a feat", () => {
+  it("counts spells that aren't a feature's, by their tag alone", () => {
     const spells = [
-      { level: 0, prepared: false, notes: "" }, { level: 0, prepared: false, notes: "Magic Initiate" },
-      { level: 1, prepared: true, notes: "" }, { level: 1, prepared: true, notes: "Always" },
+      { level: 0, prepared: false, notes: "" }, { level: 0, prepared: false, notes: "", class: "feature" },
+      { level: 1, prepared: true, notes: "" }, { level: 1, prepared: true, notes: "Always", class: "feature" },
+      { level: 1, prepared: true, notes: "Magic Initiate" }, // notes alone don't make it a feature's
     ];
-    expect(spellCounts(spells)).toEqual({ cantrips: 1, prepared: 1 });
+    expect(spellCounts(spells)).toEqual({ cantrips: 1, prepared: 2 });
+  });
+
+  it("tags spells marked as a feature's by their notes (saved before spells had a class) once", () => {
+    let ch = apply(blank, as(fighter, "Wizard", 1, { fighting_style: "" }), rules);
+    ch.spellcasting.spells = [
+      { name: "Guidance", level: 0, prepared: false, notes: "Magic Initiate (Cleric)", srd_id: "" },
+      { name: "Magic Missile", level: 1, prepared: true, notes: "", srd_id: "" },
+    ];
+    ch = apply(ch, buildOf(ch), rules);
+    expect(ch.spellcasting.spells.map((x) => [x.name, x.class])).toEqual([["Guidance", "feature"], ["Magic Missile", "Wizard"]]);
   });
 });
 
@@ -258,6 +269,14 @@ describe("multiclassing", () => {
       expect(tidySpells([spell("Homebrew", 3, "Sorcerer")], s)[0].prepared).toBe(false); // Sorcerer 3: up to 2
       expect(tidySpells([spell("Homebrew", 2, "Sorcerer")], s)[0].prepared).toBe(true);
       expect(spellProblems([spell("Fireball", 3, "Sorcerer", false)], s)).toEqual(["Sorcerer can only have spells up to level 2: Fireball (3)."]);
+    });
+
+    it("can't be talked past its limits by a spell's notes", () => {
+      // A new row on a sheet with several casting classes has no class yet; "feat" in its notes
+      // doesn't make it a feature's.
+      const sneaky = { ...spell("Shield", 1, ""), notes: "from a feat, honest" };
+      expect(spellClassOf(sneaky, s)).toBe("");
+      expect(tidySpells([sneaky], s)[0].prepared).toBe(false);
     });
 
     it("needs a class for every spell, and a feature's spells don't count", () => {
