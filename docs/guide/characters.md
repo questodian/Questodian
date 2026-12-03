@@ -89,7 +89,9 @@ The sheet follows the rules edition of the character's campaign.
 
 ## On either kind of sheet
 
-- **Click any number to roll it:** a skill, a save, an attack, damage.
+- **Click any number to roll it:** a skill, a save, an attack, damage. **Crit** doubles the
+  damage dice, not the modifier. Damage can come to 0 but never below it, however low the
+  modifier.
 - **Short rest** and **Long rest** restore what each rest restores: hit points, spell slots,
   resources.
 - **To encounter** adds the character to the campaign's running encounter (or the one you last

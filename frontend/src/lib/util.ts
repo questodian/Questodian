@@ -28,6 +28,19 @@ export function hpLevel(pct: number) {
 
 export const d20 = (bonus: number) => `d20${signed(bonus)}`;
 
+/**
+ * The roll for a damage text ("1d8+3 Slashing"): its dice and modifiers, with the dice doubled for
+ * a critical hit, and never below 0 ("it's possible to deal 0 damage but not negative damage":
+ * SRD 5.2.1, Damage and Healing; the same in SRD 5.1). Null when it doesn't start with dice.
+ */
+export function damageRoll(damage: string, crit = false): string | null {
+  const m = String(damage).match(/^[\d\sd+\-*()]+/i);
+  let expr = m?.[0].trim().replace(/[+-]$/, "") ?? "";
+  if (!/\d/.test(expr)) return null;
+  if (crit) expr = expr.replace(/(\d*)d(\d+)/gi, (_, n, sides) => `${(Number(n) || 1) * 2}d${sides}`);
+  return `max(0, ${expr})`;
+}
+
 /** How far one wheel event scrolled, in pixels: Firefox counts some mice in lines. */
 function wheelPixels(wheel: { deltaY: number; deltaMode?: number }) {
   return wheel.deltaMode === 1 ? wheel.deltaY * 33 : wheel.deltaMode === 2 ? wheel.deltaY * 800 : wheel.deltaY;

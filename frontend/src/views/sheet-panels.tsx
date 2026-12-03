@@ -14,7 +14,7 @@ import {
 } from "../lib/builder";
 import { type Derived } from "../lib/derive";
 import { useLoad } from "../lib/hooks";
-import { ABILITIES, ABILITY_NAMES, d20, signed, titleCase } from "../lib/util";
+import { ABILITIES, ABILITY_NAMES, d20, damageRoll, signed, titleCase } from "../lib/util";
 import type { Ability, Campaign, Character, Edition, Resource, RollResult, SkillProficiency, SrdEntry } from "../types";
 import { BuilderSpellNotes } from "./builder";
 import { Icon, type IconName } from "../components/icons";
@@ -409,10 +409,8 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
 export function AttacksPanel({ ch, edit, roll, title = "Attacks & Actions" }: { ch: Character; edit: Edit; roll: Roll; title?: string }) {
   const toast = useToast();
   const rollDamage = (a: Character["attacks"][number], crit: boolean) => {
-    const m = String(a.damage).match(/^[\d\sd+\-*()]+/i);
-    if (!m) return toast("Damage should start with dice, e.g. 1d8+3", "error");
-    let expr = m[0].trim().replace(/[+-]$/, "");
-    if (crit) expr = expr.replace(/(\d*)d(\d+)/gi, (_, n, s) => `${(Number(n) || 1) * 2}d${s}`);
+    const expr = damageRoll(a.damage, crit);
+    if (!expr) return toast("Damage should start with dice, e.g. 1d8+3", "error");
     roll(expr, `${a.name || "Attack"} damage${crit ? " (crit)" : ""}`);
   };
   return (

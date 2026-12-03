@@ -10,7 +10,7 @@ import {
   METHODS, canStep, changeClass, classSpells, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
   parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, withClasses, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
 } from "../lib/builder";
-import { ABILITIES, ABILITY_NAMES, signed, d20 } from "../lib/util";
+import { ABILITIES, ABILITY_NAMES, damageRoll, signed, d20 } from "../lib/util";
 import type { Ability, Campaign, Character, Resource } from "../types";
 import type { Edit, Roll } from "./sheet-panels";
 import { Icon } from "../components/icons";
@@ -353,10 +353,8 @@ export function BuilderWeapons({ b, s, rules, editBuild, roll }: { b: Build; s: 
   const toast = useToast();
   const p = parts(b, rules);
   const rollDamage = (w: BuiltWeapon, crit: boolean) => {
-    const m = w.damage.match(/^[\d\sd+\-]+/i);
-    if (!m) return toast("No dice in this damage", "error");
-    let expr = m[0].trim().replace(/[+-]$/, "");
-    if (crit) expr = expr.replace(/(\d*)d(\d+)/gi, (_, n, sides) => `${(Number(n) || 1) * 2}d${sides}`);
+    const expr = damageRoll(w.damage, crit);
+    if (!expr) return toast("No dice in this damage", "error");
     roll(expr, `${w.name} damage${crit ? " (crit)" : ""}`);
   };
   const row = (w: BuiltWeapon, i: number | null) => (

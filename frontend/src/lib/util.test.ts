@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placed, zoomAround } from "./util";
+import { damageRoll, placed, zoomAround } from "./util";
 
 describe("arranging panels", () => {
   it("moves a panel past its visible neighbour, wherever hidden ones sit", () => {
@@ -42,5 +42,21 @@ describe("zooming with the wheel", () => {
     // The pointer is 100px right of centre: that point stays put on screen.
     expect(100 - moved.x).toBeCloseTo(100 * moved.zoom);
     expect(zoomAround({ zoom: 9.9, x: 0, y: 0 }, { clientX: 200, clientY: 150, deltaY: -100 }, box, [0.1, 10]).zoom).toBe(10);
+  });
+});
+
+describe("damageRoll", () => {
+  it("rolls the damage's dice, never below 0", () => {
+    expect(damageRoll("1d4-3 Piercing")).toBe("max(0, 1d4-3)");
+    expect(damageRoll("2d6 + 1d8 - 2 Fire")).toBe("max(0, 2d6 + 1d8 - 2)");
+    expect(damageRoll("0 Bludgeoning")).toBe("max(0, 0)");
+  });
+  it("doubles the dice, not the modifier, on a critical hit", () => {
+    expect(damageRoll("1d8+3 Slashing", true)).toBe("max(0, 2d8+3)");
+    expect(damageRoll("d6-1", true)).toBe("max(0, 2d6-1)");
+  });
+  it("refuses damage without a number to roll", () => {
+    expect(damageRoll("Fire")).toBeNull();
+    expect(damageRoll("")).toBeNull();
   });
 });
