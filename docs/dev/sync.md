@@ -14,6 +14,12 @@ whatever the cloud allows (Google Drive has no conditional writes: tried with th
   deletion), each with a stamp: when the change was made, in milliseconds.
 - `image-<sha256>.<ext>`: handout images, named by their content, sent once.
 
+Change files carry a format `version` (`VERSION` in `sync.rs`). A device refuses files newer than
+it knows ("update this one") and stops there, before sending its own, so an out-of-date device
+can't rewrite records it doesn't understand. Version 2 (multiclassing: several classes, spells'
+classes, Hit Dice by size) is what keeps devices on 0.3.2 and earlier out. Older files are still
+read.
+
 - `backup-<date>-<time>[-before-restore].json.gz`: cloud backups (`frontend/src/sync/backups.ts`):
   the full export, gzipped, with each handout's image as `sync_image` (an image file above)
   instead of `file_b64`. Made once a day when something changed, after a sync's sends; kept for

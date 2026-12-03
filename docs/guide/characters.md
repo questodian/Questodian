@@ -66,14 +66,10 @@ out, and **warnings** list anything still to choose.
   Multiclassing needs 13 in the primary ability of each of your classes. The builder warns when a
   score is short, and lets you go ahead if your DM allows it.
 
-  Versions of Questodian before multiclassing (0.3.2 and earlier) show a character with several
-  classes as a sheet filled in by hand, and don't change it. If you sync, update every device before
-  you use the builder on such a character there.
-- **Fill starting gear** (in the Inventory panel) fills the inventory with the class and
-  background's starting equipment and gold.
-- **Spells:** choose and prepare spells only up to what each class can cast at its own level. **+ From SRD** adds
-  spells from the class's list (one button per class when you have several); **+ From a feature** adds ones a feat or feature grants, such as
-  Magic Initiate.
+  Every device has to run this version or newer to sync: an older one stops syncing and asks to be
+  updated, so it can't rewrite characters it doesn't understand. Characters from before keep
+  their class; give each of their spells a class (the Class column shows until each has one) and
+  pick their Fighting Style again.
 
 **Edit by hand** (top of the sheet) turns the builder off for that sheet, so you can type anything.
 **Back to the builder** turns it on again and works everything out from your choices once more.

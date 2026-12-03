@@ -80,7 +80,7 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
   const remove = async (i: number) => {
     const c = b.classes[i];
     const ok = await confirm(`Remove ${c.name} ${c.level}? Its levels and its Fighting Style come off: level ${b.level} becomes ${b.level - c.level}, and the sheet is worked out again. If you rolled its Hit Points at level up, the difference from the average stays in your maximum.`, { label: "Remove", danger: true });
-    if (ok) editBuild((x) => removeClass(x, rules, i));
+    if (ok) editBuild((x) => removeClass(x, i));
   };
   return (
     <section className="panel sheet-header">
@@ -143,16 +143,16 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
         </Field>
         {styleClasses(p).length <= 1 ? (
           <Field label={multi && styleClasses(p)[0] ? `Fighting style (${styleClasses(p)[0].pick.name})` : "Fighting style"} hint={styleClasses(p).length ? undefined : "Fighters from level 1, Paladins and Rangers from level 2"}>
-            <Select value={styleClasses(p)[0] ? styleOf(b, p, styleClasses(p)[0].pick.name) : ""} disabled={!styleClasses(p).length} options={[dash, ...rules.fighting_styles]}
-              onChange={(v) => editBuild((x) => setStyle(x, rules, styleClasses(p)[0].pick.name, v))} />
+            <Select value={styleClasses(p)[0] ? styleOf(b, styleClasses(p)[0].pick.name) : ""} disabled={!styleClasses(p).length} options={[dash, ...rules.fighting_styles]}
+              onChange={(v) => editBuild((x) => setStyle(x, styleClasses(p)[0].pick.name, v))} />
           </Field>
         ) : styleClasses(p).map((t) => {
           // One per class, and never the same one twice: the others' are greyed out here.
-          const others = styleClasses(p).filter((o) => o !== t).map((o) => styleOf(b, p, o.pick.name)).filter(Boolean);
+          const others = styleClasses(p).filter((o) => o !== t).map((o) => styleOf(b, o.pick.name)).filter(Boolean);
           return (
             <Field key={t.pick.name} label={`Fighting style (${t.pick.name})`} hint={others.length ? `Not ${others.join(" or ")}: taken already` : undefined}>
-              <Select value={styleOf(b, p, t.pick.name)} options={[dash, ...rules.fighting_styles.map((f): Option => [f, f, others.includes(f)])]}
-                onChange={(v) => editBuild((x) => setStyle(x, rules, t.pick.name, v))} />
+              <Select value={styleOf(b, t.pick.name)} options={[dash, ...rules.fighting_styles.map((f): Option => [f, f, others.includes(f)])]}
+                onChange={(v) => editBuild((x) => setStyle(x, t.pick.name, v))} />
             </Field>
           );
         })}

@@ -475,10 +475,11 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
   // cantrips and level 1).
   const perClass = built ? classSpells(sc.spells, built) : [];
   const several = !!built && built.casters.length > 1;
-  // The Class column: with several casting classes, or a spell for a class the character no
-  // longer has (so it can be moved to one it has).
-  const stale = !!built && sc.spells.some((sp) => sp.class && sp.class !== FEATURE && !built.casters.some((c) => c.name === sp.class));
-  const classColumn = several || stale;
+  // The Class column: with several casting classes, or a spell with no class or one the character
+  // no longer has (so it can be given one).
+  const unplaced = !!built && built.casters.length > 0
+    && sc.spells.some((sp) => !sp.class || (sp.class !== FEATURE && !built.casters.some((c) => c.name === sp.class)));
+  const classColumn = several || unplaced;
   const refuseSpell = (cls: string) => (e: SrdEntry) => {
     if (!built || !built.spell) return null;
     if (sc.spells.some((sp) => sp.srd_id === e.id && spellClassOf(sp, built) === cls)) return `${e.name} is already one of your ${several ? `${cls} ` : ""}spells`;
