@@ -721,7 +721,7 @@ async fn export_one(
     let text = match kind {
         Kind::Characters => {
             let character: Character = serde_json::from_value(doc).expect("normalized records fit their schema");
-            let edition = game::edition_of(&mut repo, &character.campaign_id).await?;
+            let edition = game::character_edition(&mut repo, &character).await?;
             transfer::character_markdown(&character, edition)
         }
         Kind::Sessions => {

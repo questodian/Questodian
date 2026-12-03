@@ -786,7 +786,26 @@ pub fn character_markdown(c: &Character, edition: Edition) -> String {
     let sc = &c.spellcasting;
     if !sc.ability.is_empty() || !sc.spells.is_empty() {
         out.extend(["", "## Spellcasting", ""].map(String::from));
-        if let Some(spell) = &d.spell {
+        // Each casting class has its own ability, DC and attack (Multiclassing: Spellcasting).
+        let casters: Vec<(&str, String)> = c
+            .classes
+            .iter()
+            .filter_map(|k| {
+                let entry = crate::srd::srd(edition).get(&format!("classes/{}", k.name.to_lowercase()))?;
+                Some((k.name.as_str(), entry.data.get("spellcasting_ability")?.as_str()?.to_string()))
+            })
+            .collect();
+        if casters.len() > 1 {
+            for (class, ability) in &casters {
+                let m = d.modifiers.get(ability.as_str()).copied().unwrap_or(0);
+                out.push(format!(
+                    "**{class}:** {} · **Save DC** {} · **Attack** {}  ",
+                    name_of(ability),
+                    8 + d.proficiency_bonus + m,
+                    signed(d.proficiency_bonus + m)
+                ));
+            }
+        } else if let Some(spell) = &d.spell {
             out.push(format!(
                 "**Ability** {} · **Save DC** {} · **Attack** {}",
                 name_of(&sc.ability),
@@ -808,7 +827,14 @@ pub fn character_markdown(c: &Character, edition: Edition) -> String {
         let mut by_level: std::collections::BTreeMap<i64, Vec<String>> = Default::default();
         for spell in &sc.spells {
             let mark = if spell.prepared { " ◆" } else { "" };
-            by_level.entry(spell.level).or_default().push(format!("{}{mark}", spell.name));
+            // With several casting classes, which one each spell is for.
+            let class = match spell.class.as_str() {
+                _ if casters.len() < 2 => String::new(),
+                "" => String::new(),
+                "feature" => " (from a feature)".to_string(),
+                other => format!(" ({other})"),
+            };
+            by_level.entry(spell.level).or_default().push(format!("{}{mark}{class}", spell.name));
         }
         for (level, names) in by_level {
             let label = if level == 0 { "Cantrips".to_string() } else { format!("Level {level}") };
@@ -912,5 +938,30 @@ mod tests {
         assert_eq!(markdown_to_handbook("#\nNext line\nbody", "")["title"], "Next line");
         assert_eq!(title_case("sleight of hand"), "Sleight Of Hand");
         assert_eq!(title_case("o'brien"), "O'Brien");
+    }
+
+    #[test]
+    fn a_multiclass_caster_exports_each_class_spellcasting() {
+        use crate::schemas::Lenient;
+        let ch = Character::from_json(serde_json::json!({
+            "name": "Mixed", "classes": [{"name": "Wizard", "level": 3}, {"name": "Cleric", "level": 2}],
+            "abilities": {"int": 16, "wis": 14},
+            "spellcasting": {"ability": "int", "spells": [
+                {"name": "Magic Missile", "level": 1, "prepared": true, "class": "Wizard"},
+                {"name": "Bless", "level": 1, "prepared": true, "class": "Cleric"},
+                {"name": "Guidance", "level": 0, "class": "feature"},
+            ]},
+        }))
+        .unwrap();
+        let md = character_markdown(&ch, Edition::E2024);
+        // Level 5: Proficiency +3. Int +3, Wis +2.
+        assert!(md.contains("**Wizard:** Intelligence · **Save DC** 14 · **Attack** +6"), "{md}");
+        assert!(md.contains("**Cleric:** Wisdom · **Save DC** 13 · **Attack** +5"), "{md}");
+        assert!(
+            md.contains("Magic Missile ◆ (Wizard)")
+                && md.contains("Bless ◆ (Cleric)")
+                && md.contains("Guidance (from a feature)"),
+            "{md}"
+        );
     }
 }
