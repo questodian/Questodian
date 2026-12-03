@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::schemas::{Character, ClassLevel, Edition, SkillProficiency};
+use crate::schemas::{Character, ClassLevel, Edition, HitDice, SkillProficiency};
 
 pub const ABILITIES: [&str; 6] = ["str", "dex", "con", "int", "wis", "cha"];
 
@@ -227,6 +227,46 @@ pub fn cr_xp(cr: &str) -> i64 {
 pub fn hit_die(class: &str) -> Option<i64> {
     let class = class.to_lowercase();
     HIT_DICE.iter().find(|(c, _)| *c == class).map(|(_, die)| *die)
+}
+
+/// A character's Hit Point Dice by size, biggest first: (sides, how many, how many are left).
+/// `total` is "3d10 + 2d6"; what's left is `by_die` where it covers every size, else `remaining`
+/// shared out biggest dice first (a record from before `by_die`, or one a version without it saved).
+pub fn hit_dice_pools(hd: &HitDice) -> Vec<(i64, i64, i64)> {
+    let mut pools: Vec<(i64, i64)> = Vec::new();
+    for part in hd.total.split('+') {
+        let Some((count, sides)) = part.trim().split_once(['d', 'D']) else { continue };
+        let (Ok(count), Ok(sides)) = (count.trim().parse::<i64>(), sides.trim().parse::<i64>()) else { continue };
+        if count <= 0 || sides <= 0 {
+            continue;
+        }
+        match pools.iter_mut().find(|(s, _)| *s == sides) {
+            Some(pool) => pool.1 += count,
+            None => pools.push((sides, count)),
+        }
+    }
+    pools.sort_by_key(|pool| std::cmp::Reverse(pool.0));
+    let known = pools.iter().all(|(sides, _)| hd.by_die.contains_key(&format!("d{sides}")));
+    let mut left = hd.remaining.max(0);
+    pools
+        .into_iter()
+        .map(|(sides, count)| {
+            let here = if known {
+                hd.by_die[&format!("d{sides}")].clamp(0, count)
+            } else {
+                let take = left.min(count);
+                left -= take;
+                take
+            };
+            (sides, count, here)
+        })
+        .collect()
+}
+
+/// The Hit Dice with what's left of each size set, and `remaining` their sum.
+pub fn set_hit_dice_left(hd: &mut HitDice, left: &[(i64, i64, i64)]) {
+    hd.by_die = left.iter().map(|(sides, _, here)| (format!("d{sides}"), *here)).collect();
+    hd.remaining = left.iter().map(|(_, _, here)| here).sum();
 }
 
 /// Total of all class levels; a total of 0 counts as level 1.
@@ -576,6 +616,24 @@ mod tests {
         assert_eq!(spell_slots_for(&classes(&[("Paladin", 3), ("Ranger", 1)]), e14), [3]);
         assert_eq!(spell_slots_for(&classes(&[("Paladin", 5), ("Ranger", 1)]), e14), [4, 2]);
         assert_eq!(spell_slots_for(&classes(&[("Paladin", 3), ("Ranger", 1)]), Edition::E2024), [4, 2]);
+    }
+
+    #[test]
+    fn hit_dice_by_size() {
+        let hd = |total: &str, remaining: i64, by_die: &[(&str, i64)]| HitDice {
+            total: total.into(),
+            remaining,
+            by_die: by_die.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+        };
+        assert_eq!(hit_dice_pools(&hd("3d10 + 2d6", 5, &[("d10", 1), ("d6", 2)])), [(10, 3, 1), (6, 2, 2)]);
+        // From before by_die (or saved by a version without it): the remaining dice, biggest first.
+        assert_eq!(hit_dice_pools(&hd("2d6 + 3d10", 4, &[])), [(10, 3, 3), (6, 2, 1)]);
+        // The same size twice pools together; what's left can't exceed the dice.
+        assert_eq!(hit_dice_pools(&hd("2d8 + 1d8", 9, &[("d8", 9)])), [(8, 3, 3)]);
+        assert!(hit_dice_pools(&hd("5", 5, &[])).is_empty());
+        let mut out = hd("3d10 + 2d6", 0, &[]);
+        set_hit_dice_left(&mut out, &[(10, 3, 2), (6, 2, 1)]);
+        assert_eq!((out.remaining, out.by_die.get("d6").copied()), (3, Some(1)));
     }
 
     #[test]

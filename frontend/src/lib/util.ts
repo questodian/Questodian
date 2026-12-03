@@ -77,6 +77,41 @@ export function focusUnlessTouch(field: HTMLElement | null) {
   if (field && !touchScreen()) field.focus();
 }
 
+/** A Hit Point Die pool: its size, how many, how many are left. */
+export interface DiePool { sides: number; count: number; left: number }
+
+/**
+ * Hit Point Dice by size, biggest first, from a total like "3d10 + 2d6". What's left is `by_die`
+ * where it covers every size, else `remaining` shared out biggest dice first (a sheet from before
+ * `by_die`). The same as `hit_dice_pools` in crates/core/src/rules.rs, which rests use.
+ */
+export function hitDicePools(hd: { total: string; remaining: number; by_die?: Record<string, number> }): DiePool[] {
+  const pools: DiePool[] = [];
+  for (const part of String(hd.total).split("+")) {
+    const m = part.trim().match(/^(\d+)\s*[dD]\s*(\d+)$/);
+    if (!m || +m[1] <= 0 || +m[2] <= 0) continue;
+    const same = pools.find((p) => p.sides === +m[2]);
+    if (same) same.count += +m[1];
+    else pools.push({ sides: +m[2], count: +m[1], left: 0 });
+  }
+  pools.sort((a, b) => b.sides - a.sides);
+  const byDie = hd.by_die ?? {};
+  const known = pools.every((p) => `d${p.sides}` in byDie);
+  let rest = Math.max(0, Number(hd.remaining) || 0);
+  for (const p of pools) {
+    p.left = known ? Math.min(p.count, Math.max(0, Number(byDie[`d${p.sides}`]) || 0)) : Math.min(p.count, rest);
+    if (!known) rest -= p.left;
+  }
+  return pools;
+}
+
+/** Hit Dice with what's left of each size, and `remaining` their sum. */
+export const hitDiceLeft = (total: string, pools: DiePool[]) => ({
+  total,
+  remaining: pools.reduce((n, p) => n + p.left, 0),
+  by_die: Object.fromEntries(pools.map((p) => [`d${p.sides}`, p.left])),
+});
+
 /** Whether the device's main pointer is a finger (a phone or tablet). */
 export const touchScreen = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 

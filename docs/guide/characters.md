@@ -41,7 +41,10 @@ out, and **warnings** list anything still to choose.
     gives only what its "As a Multiclass Character" list says (Martial weapons, armor training, a
     skill);
   - hit points: your first class's full Hit Die at level 1 only, then each class's average for
-    each of its levels; Hit Point Dice are kept by size ("3d10 + 1d6");
+    each of its levels; Hit Point Dice are kept by size ("3d10 + 1d6"), each size with its own
+    count of what's left and its own **Roll** button. A long rest gives them back: all of them in
+    the 2024 rules; in the 2014 rules half your total (at least one), the biggest first. The rules
+    let you choose which, so change the counts if you'd rather;
   - spell slots come from the Multiclass Spellcaster table once two classes cast spells, but each
     class picks and prepares spells as if it were your only class: from its own list, up to the
     spell level it reaches on its own (even when the slots go higher), and only as many as its own

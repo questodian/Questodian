@@ -347,7 +347,11 @@ schema! {
 schema! {
     pub struct HitDice {
         total: String = text("1d10"),
+        /// All the dice left, of every size (what versions before `by_die` read and write).
         remaining: i64 = 1,
+        /// What's left of each die size ("d10": 2, "d6": 1): dice of different sizes are tracked
+        /// separately (Multiclassing, Hit Point Dice). Empty in records from before it.
+        by_die: IndexMap<String, i64> = IndexMap::new(),
     }
 }
 

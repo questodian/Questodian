@@ -516,10 +516,27 @@ pub async fn rest(repo: &mut Repo<'_>, character_id: &str, kind: RestKind) -> Re
     if long {
         ch.hp.current = ch.hp.max;
         ch.hp.temp = 0;
-        let level = rules::total_level(&ch.classes);
-        // 2014: regain up to half your Hit Dice (minimum one). 2024: regain all of them.
-        let regained = if edition == Edition::E2024 { level } else { (level.div_euclid(2)).max(1) };
-        ch.hit_dice.remaining = level.min(ch.hit_dice.remaining.saturating_add(regained));
+        // 2014: regain spent Hit Dice up to half your total (minimum one), the player's choice of
+        // which: the biggest come back first, and can be changed on the sheet. 2024: regain all.
+        let pools = rules::hit_dice_pools(&ch.hit_dice);
+        if pools.is_empty() {
+            // A total that isn't dice ("5"): the level counts the dice.
+            let level = rules::total_level(&ch.classes);
+            let regained = if edition == Edition::E2024 { level } else { (level.div_euclid(2)).max(1) };
+            ch.hit_dice.remaining = level.min(ch.hit_dice.remaining.saturating_add(regained));
+        } else {
+            let all: i64 = pools.iter().map(|(_, count, _)| count).sum();
+            let mut regained = if edition == Edition::E2024 { all } else { (all.div_euclid(2)).max(1) };
+            let left: Vec<(i64, i64, i64)> = pools
+                .into_iter()
+                .map(|(sides, count, here)| {
+                    let back = regained.min(count - here);
+                    regained -= back;
+                    (sides, count, here + back)
+                })
+                .collect();
+            rules::set_hit_dice_left(&mut ch.hit_dice, &left);
+        }
         ch.death_saves.successes = 0;
         ch.death_saves.failures = 0;
         ch.exhaustion = ch.exhaustion.saturating_sub(1).max(0);

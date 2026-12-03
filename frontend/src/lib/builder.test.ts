@@ -155,6 +155,18 @@ describe("multiclassing", () => {
     expect(apply(blank, multi(fighter, ["Fighter", 2], ["Paladin", 3]), rules).hit_dice.total).toBe("5d10");
   });
 
+  it("keeps what's left of each Hit Die size through level ups, and adds new dice unspent", () => {
+    let ch = apply(blank, multi(fighter, ["Fighter", 3]), rules);
+    ch.hit_dice = { total: "3d10", remaining: 1, by_die: { d10: 1 } }; // two d10s spent
+    ch = apply(ch, levelUp(buildOf(ch), rules, null, "Wizard")!.build, rules);
+    expect(ch.hit_dice).toEqual({ total: "3d10 + 1d6", remaining: 2, by_die: { d10: 1, d6: 1 } });
+    ch = apply(ch, levelUp(buildOf(ch), rules, null, "Fighter")!.build, rules);
+    expect(ch.hit_dice.by_die).toEqual({ d10: 2, d6: 1 });
+    // Removing the Wizard takes its dice away.
+    ch = apply(ch, removeClass(buildOf(ch), rules, 1), rules);
+    expect(ch.hit_dice).toEqual({ total: "4d10", remaining: 2, by_die: { d10: 2 } });
+  });
+
   it("gives a later class only its multiclass proficiencies", () => {
     const wizardFirst = multi({ ...fighter, armor: "Leather Armor", shield: true, weapons: ["Longsword"] }, ["Wizard", 1], ["Fighter", 1]);
     const s = work(wizardFirst, rules);

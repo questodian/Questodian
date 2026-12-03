@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { damageRoll, placed, zoomAround } from "./util";
+import { damageRoll, hitDiceLeft, hitDicePools, placed, zoomAround } from "./util";
 
 describe("arranging panels", () => {
   it("moves a panel past its visible neighbour, wherever hidden ones sit", () => {
@@ -58,5 +58,18 @@ describe("damageRoll", () => {
   it("refuses damage without a number to roll", () => {
     expect(damageRoll("Fire")).toBeNull();
     expect(damageRoll("")).toBeNull();
+  });
+});
+
+describe("hit dice by size", () => {
+  it("reads what's left of each size, as the server does (rules.rs hit_dice_pools)", () => {
+    expect(hitDicePools({ total: "3d10 + 2d6", remaining: 5, by_die: { d10: 1, d6: 2 } })).toEqual([{ sides: 10, count: 3, left: 1 }, { sides: 6, count: 2, left: 2 }]);
+    // From before by_die: the remaining dice, biggest first.
+    expect(hitDicePools({ total: "2d6 + 3d10", remaining: 4 })).toEqual([{ sides: 10, count: 3, left: 3 }, { sides: 6, count: 2, left: 1 }]);
+    expect(hitDicePools({ total: "2d8 + 1d8", remaining: 9, by_die: { d8: 9 } })).toEqual([{ sides: 8, count: 3, left: 3 }]);
+    expect(hitDicePools({ total: "5", remaining: 5 })).toEqual([]);
+  });
+  it("writes each size and their sum", () => {
+    expect(hitDiceLeft("3d10 + 2d6", [{ sides: 10, count: 3, left: 2 }, { sides: 6, count: 2, left: 1 }])).toEqual({ total: "3d10 + 2d6", remaining: 3, by_die: { d10: 2, d6: 1 } });
   });
 });

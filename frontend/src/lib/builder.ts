@@ -3,7 +3,7 @@
 // The rules data comes from GET /api/rules: the bundled data with the user's own edits.
 
 import type { Ability, Attack, Character, Feature, Resource, SkillProficiency } from "../types";
-import { ABILITIES, ABILITY_NAMES, modOf, profBonus, signed } from "./util";
+import { ABILITIES, ABILITY_NAMES, hitDiceLeft, hitDicePools, modOf, profBonus, signed } from "./util";
 
 // ------------------------------------------------------------------ rules data
 
@@ -1141,10 +1141,13 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
   const current = ch.hp.max <= 0 ? s.hp.value : ch.hp.current <= 0 ? 0 : Math.max(0, s.hp.value - damage);
   out.hp = { ...ch.hp, max: s.hp.value, current: Math.min(s.hp.value, current) };
   // "5d10 + 3d8": one die per level of each class (Multiclassing, Hit Point Dice).
-  out.hit_dice = {
-    total: s.hitDice.map((d) => `${d.count}d${d.die}`).join(" + "),
-    remaining: Math.min(b.level, ch.hit_dice.remaining + Math.max(0, b.level - totalDice(ch.hit_dice.total))),
-  };
+  // What's left of each size carries over; dice a level up adds come in unspent.
+  const diceBefore = hitDicePools(ch.hit_dice);
+  const total = s.hitDice.map((d) => `${d.count}d${d.die}`).join(" + ");
+  out.hit_dice = hitDiceLeft(total, s.hitDice.map((d) => {
+    const old = diceBefore.find((p) => p.sides === d.die);
+    return { sides: d.die, count: d.count, left: old ? Math.min(d.count, old.left + Math.max(0, d.count - old.count)) : d.count };
+  }));
   out.proficiencies = { ...s.proficiencies, languages: ch.proficiencies.languages && ch.proficiencies.languages !== "Common" ? ch.proficiencies.languages : s.proficiencies.languages };
 
   // Rows the builder makes replace the ones it made last time (and same-named ones); the
@@ -1205,7 +1208,6 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
 }
 
 
-const totalDice = (text: string) => (String(text).match(/(\d+)d\d+/g) ?? []).reduce((t, part) => t + parseInt(part, 10), 0);
 
 // ------------------------------------------------------------------ level up
 

@@ -146,7 +146,7 @@ def run(url):
                   lambda: (expect(page.get_by_role("button", name="Roll d10")).to_be_visible(), expect(page.get_by_role("button", name="Roll d6")).to_be_visible()))
         saved("it's saved: Fighter 1 / Wizard 1, 1d10 + 1d6 (2 left), 18 HP", fighter,
               lambda c: ([(k["name"], k["level"]) for k in c["classes"]], c["hit_dice"], c["hp"]["max"]),
-              ([("Fighter", 1), ("Wizard", 1)], {"total": "1d10 + 1d6", "remaining": 2}, 18))
+              ([("Fighter", 1), ("Wizard", 1)], {"total": "1d10 + 1d6", "remaining": 2, "by_die": {"d10": 1, "d6": 1}}, 18))
 
         # Levelling a class you have: the dialog offers each, and the Hit Dice follow.
         page.get_by_role("button", name="Level up", exact=True).click()

@@ -157,7 +157,8 @@ export interface Character extends RecordBase {
   initiative_misc: number;
   speed: number;
   hp: { max: number; current: number; temp: number };
-  hit_dice: { total: string; remaining: number };
+  /** `by_die`: what's left of each size ("d10": 2), tracked separately (rules.rs hit_dice_pools). */
+  hit_dice: { total: string; remaining: number; by_die?: Record<string, number> };
   death_saves: { successes: number; failures: number };
   inspiration: boolean;
   conditions: string[];

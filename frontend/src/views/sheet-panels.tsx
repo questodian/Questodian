@@ -14,7 +14,7 @@ import {
 } from "../lib/builder";
 import { type Derived } from "../lib/derive";
 import { useLoad } from "../lib/hooks";
-import { ABILITIES, ABILITY_NAMES, d20, damageRoll, signed, titleCase } from "../lib/util";
+import { ABILITIES, ABILITY_NAMES, d20, damageRoll, hitDiceLeft, hitDicePools, signed, titleCase } from "../lib/util";
 import type { Ability, Campaign, Character, Edition, Resource, RollResult, SkillProficiency, SrdEntry } from "../types";
 import { BuilderSpellNotes } from "./builder";
 import { Icon, type IconName } from "../components/icons";
@@ -320,14 +320,18 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
     else if (sign > 0 && dead) toast("This character has 3 failed death saves; clear them if revival magic brought them back");
     setAmount("");
   };
-  // The die sizes in "3d10 + 2d6" (a multiclass character's are kept apart by size).
-  const dieSizes = [...new Set((String(ch.hit_dice.total).match(/d(\d+)/g) ?? []).map((x) => Number(x.slice(1))))];
-  const spendHitDie = (size = dieSizes[0]) => {
-    if (!size) return toast("Set your hit dice first (e.g. 3d10)", "error");
-    if (ch.hit_dice.remaining < 1) return toast("No hit dice left", "error");
+  // Hit Point Dice by size ("3d10 + 2d6"): what's left of each is tracked separately.
+  const pools = hitDicePools(ch.hit_dice);
+  const setLeft = (sides: number, left: number) => edit((x) => {
+    x.hit_dice = hitDiceLeft(x.hit_dice.total, hitDicePools(x.hit_dice).map((p) => (p.sides === sides ? { ...p, left: Math.max(0, Math.min(p.count, left)) } : p)));
+  });
+  const spendHitDie = (size = pools[0]?.sides) => {
+    const pool = pools.find((p) => p.sides === size);
+    if (!pool) return toast("Set your hit dice first (e.g. 3d10)", "error");
+    if (pool.left < 1) return toast(`No d${size} hit dice left`, "error");
     // Hit dice are spent during a short rest, which needs 1 HP in 2024 (rules-glossary-short-rest).
     if (d.edition === "2024" && ch.hp.current < 1) return toast("A short rest needs at least 1 HP", "error");
-    edit((x) => void (x.hit_dice.remaining -= 1));
+    setLeft(pool.sides, pool.left - 1);
     // 2024 rules: regain at least 1 HP (rules-glossary-short-rest). 2014 has no minimum.
     roll(d.edition === "2024" ? `max(1, d${size}${signed(d.mods.con)})` : `d${size}${signed(d.mods.con)}`, "Hit die");
   };
@@ -380,11 +384,29 @@ export function CombatPanel({ ch, d, edit, roll, rest, built, tiles }: {
           {built
             ? <div className="field"><span>Hit dice</span><strong className="readout">{ch.hit_dice.total}</strong></div>
             : <label className="field"><span>Hit dice</span><TextInput placeholder="e.g. 5d10" aria-label="Hit dice total" value={ch.hit_dice.total} onChange={(v) => edit((x) => void (x.hit_dice.total = v))} /></label>}
-          <label className="field"><span>Remaining</span><NumInput min={0} aria-label="Hit dice remaining" value={ch.hit_dice.remaining} onChange={(v) => edit((x) => void (x.hit_dice.remaining = v))} /></label>
+          {pools.length > 1 ? (
+            // Each size on its own: what's left of it, and a roll that spends one.
+            <Field label="Remaining" group hint="Each die size is tracked on its own">
+              <div className="row gap-sm wrap">
+                {pools.map((p) => (
+                  <span key={p.sides} className="row gap-sm nowrap">
+                    <NumInput className="num-input tiny" min={0} max={p.count} aria-label={`d${p.sides} hit dice remaining`} value={p.left} onChange={(v) => setLeft(p.sides, v)} />
+                    <span className="small muted">of {p.count}d{p.sides}</span>
+                  </span>
+                ))}
+              </div>
+            </Field>
+          ) : (
+            <label className="field"><span>Remaining</span><NumInput min={0} aria-label="Hit dice remaining" value={ch.hit_dice.remaining}
+              onChange={(v) => edit((x) => void (x.hit_dice = pools.length ? hitDiceLeft(x.hit_dice.total, [{ ...pools[0], left: Math.max(0, Math.min(pools[0].count, v)) }]) : { ...x.hit_dice, remaining: v }))} /></label>
+          )}
           <Field label="Spend" group>
-            {dieSizes.length > 1 ? (
-              <div className="row gap-sm">{dieSizes.map((size) => <button type="button" key={size} className="btn small" onClick={() => spendHitDie(size)}><Icon name="d20" /> Roll d{size}</button>)}</div>
-            ) : <button type="button" className="btn small" onClick={() => spendHitDie()}><Icon name="d20" /> Roll hit die</button>}
+            {pools.length > 1 ? (
+              <div className="row gap-sm">{pools.map((p) => (
+                <button type="button" key={p.sides} className="btn small" disabled={p.left < 1} title={p.left < 1 ? `No d${p.sides} left` : undefined}
+                  onClick={() => spendHitDie(p.sides)}><Icon name="d20" /> Roll d{p.sides}</button>
+              ))}</div>
+            ) : <button type="button" className="btn small" disabled={pools.length === 1 && pools[0].left < 1} onClick={() => spendHitDie()}><Icon name="d20" /> Roll hit die</button>}
           </Field>
           <label className="field">
             <span>Exhaustion</span>
