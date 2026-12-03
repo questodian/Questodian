@@ -31,13 +31,45 @@ out, and **warnings** list anything still to choose.
 
 ![Further down the same sheet: skills with the class's picks and the background's, hit dice and death saves, and attacks worked out from the weapon](../images/builder-sheet.webp)
 
-- **Level up** walks through the new level: hit points (roll, or take the fixed value), new
-  features and choices. Each level is kept in the **level log** at the bottom of the sheet.
-- **Fill starting gear** (in the Inventory panel) fills the inventory with the class and
-  background's starting equipment and gold.
-- **Spells:** choose and prepare spells only up to what your level can cast. **+ From SRD** adds
-  spells from the class's list; **+ From a feature** adds ones a feat or feature grants, such as
-  Magic Initiate.
+- **Level up** walks through the new level: which class it's in, hit points (roll, or take the
+  fixed value), new features and choices. Each level is kept in the **level log** at the bottom of
+  the sheet.
+- **Multiclassing:** when you level up, pick **Add a class** to take a level in a new one. The sheet
+  then lists each class with its level and subclass (the first is the class you started with), and
+  the × beside a later class removes it and its levels. It follows the SRD's multiclassing rules:
+  - saving throws, skill choices and full proficiencies come from your first class; a later class
+    gives only what its "As a Multiclass Character" list says (Martial weapons, armor training, a
+    skill);
+  - hit points: your first class's full Hit Die at level 1 only, then each class's average for
+    each of its levels; Hit Point Dice are kept by size ("3d10 + 1d6"), each size with its own
+    count of what's left and its own **Roll** button. A long rest gives them back: all of them in
+    the 2024 rules; in the 2014 rules half your total (at least one), the biggest first. The rules
+    let you choose which, so change the counts if you'd rather;
+  - spell slots come from the Multiclass Spellcaster table once two classes cast spells, but each
+    class picks and prepares spells as if it were your only class: from its own list, up to the
+    spell level it reaches on its own (even when the slots go higher), and only as many as its own
+    numbers allow; one class can't use another's room. **+ Wizard spell**, **+ Cleric spell** and so
+    on add from each list, and each spell's **Class** says which class it's for. The sheet holds to
+    this: a spell above its class's level, past its class's number, or with no class can't be
+    prepared, and one you change so it breaks them is unprepared. Opening a sheet changes nothing:
+    spells that already break the rules are listed for you to fix. An SRD spell's name, level and
+    class are fixed (remove it and add it again to change them). A Warlock's Pact Magic slots show
+    with the spell slots as **Pact**, with their level, and come back on a Short Rest;
+  - each class that gives a Fighting Style gives its own, and you can't take the same one twice;
+  - features that don't add up stay on the sheet, marked: Extra Attack from a second class is
+    redundant, and so is the Warlock's Thirsting Blade beside it (add the invocation yourself under
+    Features; the builder notes it). Each class keeps its own Channel Divinity;
+  - Armor Class without armor: Unarmored Defense comes from the first class that gave it (a later
+    class's isn't gained), and a Draconic Sorcerer from level 3 has Draconic Resilience (name the
+    subclass "Draconic Sorcery"). Each way is worked out and the highest is used.
+
+  Multiclassing needs 13 in the primary ability of each of your classes. The builder warns when a
+  score is short, and lets you go ahead if your DM allows it.
+
+  Every device has to run this version or newer to sync: an older one stops syncing and asks to be
+  updated, so it can't rewrite characters it doesn't understand. Characters from before keep
+  their class; give each of their spells a class (the Class column shows until each has one) and
+  pick their Fighting Style again.
 
 **Edit by hand** (top of the sheet) turns the builder off for that sheet, so you can type anything.
 **Back to the builder** turns it on again and works everything out from your choices once more.
@@ -62,7 +94,9 @@ The sheet follows the rules edition of the character's campaign.
 
 ## On either kind of sheet
 
-- **Click any number to roll it:** a skill, a save, an attack, damage.
+- **Click any number to roll it:** a skill, a save, an attack, damage. **Crit** doubles the
+  damage dice, not the modifier. Damage can come to 0 but never below it, however low the
+  modifier: this goes for damage in stat blocks and notes too ("7 (2d6 + 6) Slashing damage").
 - **Short rest** and **Long rest** restore what each rest restores: hit points, spell slots,
   resources.
 - **To encounter** adds the character to the campaign's running encounter (or the one you last

@@ -78,7 +78,8 @@
    },
    "hit_dice": {
     "total": "1d10",
-    "remaining": 1
+    "remaining": 1,
+    "by_die": {}
    },
    "death_saves": {
     "successes": 0,
@@ -177,7 +178,8 @@
    },
    "hit_dice": {
     "total": "1d10",
-    "remaining": 1
+    "remaining": 1,
+    "by_die": {}
    },
    "death_saves": {
     "successes": 0,

@@ -1,16 +1,16 @@
 // The character builder's parts of the sheet: every choice is a pick from the rules data, and
 // everything else is worked out (lib/builder.ts) with a note on how.
 
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../components/ui";
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
-  METHODS, canStep, extraSpell, spellCounts, standardArrayOK, fightingStyleAllowed, highestSpellLevel, levelUp, needsLineage, ordinal, parts, pickBackground, resetScores,
-  resetText, skillKey, spellGuide, startingGear, step, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
+  METHODS, canStep, changeClass, classSpells, laterClassText, noneOf, overlapNotes, removeClass, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
+  parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
 } from "../lib/builder";
-import { ABILITIES, ABILITY_NAMES, signed, d20 } from "../lib/util";
+import { ABILITIES, ABILITY_NAMES, damageRoll, signed, d20 } from "../lib/util";
 import type { Ability, Campaign, Character, Resource } from "../types";
 import type { Edit, Roll } from "./sheet-panels";
 import { Icon } from "../components/icons";
@@ -73,8 +73,15 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
   onLevelUp: () => void;
 }) {
   const p = parts(b, rules);
+  const { confirm } = useDialogs();
   const set = <K extends keyof Build>(key: K, value: Build[K]) => editBuild((x) => ({ ...x, [key]: value }));
   const dash: Option = ["", "—"];
+  const multi = b.classes.length > 1;
+  const remove = async (i: number) => {
+    const c = b.classes[i];
+    const ok = await confirm(`Remove ${c.name} ${c.level}? Its levels and its Fighting Style come off: level ${b.level} becomes ${b.level - c.level}, and the sheet is worked out again. If you rolled its Hit Points at level up, the difference from the average stays in your maximum.`, { label: "Remove", danger: true });
+    if (ok) editBuild((x) => removeClass(x, i));
+  };
   return (
     <section className="panel sheet-header">
       <div className="row gap wrap">
@@ -85,16 +92,39 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
       </div>
       <div className="form-grid">
         <Field label="Player"><TextInput value={ch.player} onChange={(v) => edit((x) => void (x.player = v))} /></Field>
-        <Field label="Class">
-          <Select value={b.class} options={rules.classes.map((c): Option => [c.name, label(c)])} onChange={(v) => set("class", v)} />
-        </Field>
-        <Field label="Level">
+        {!multi && (
+          <>
+            <Field label="Class">
+              <Select value={b.class} options={rules.classes.map((c): Option => [c.name, label(c)])} onChange={(v) => editBuild((x) => changeClass(x, 0, { name: v }))} />
+            </Field>
+            <Field label="Subclass">
+              <TextInput value={b.subclass} onChange={(v) => editBuild((x) => changeClass(x, 0, { subclass: v }))} placeholder={b.level >= 3 ? "Choose at level 3" : "From level 3"} />
+            </Field>
+          </>
+        )}
+        <Field label="Level" group>
           <div className="row gap-sm">
             <strong className="big-num">{b.level}</strong>
             <button type="button" className="btn small primary" disabled={b.level >= 20} onClick={onLevelUp}>Level up</button>
           </div>
         </Field>
-        <Field label="Subclass"><TextInput value={b.subclass} onChange={(v) => set("subclass", v)} placeholder={b.level >= 3 ? "Choose at level 3" : "From level 3"} /></Field>
+        {multi && (
+          <Field label="Classes" group className="span-all" hint="The first is the class you started with. Level up to add a class or raise one.">
+            <div className="stack class-rows">
+              {b.classes.map((c, i) => (
+                <div key={i} className="class-row">
+                  <Select aria-label={`Class ${i + 1}`} value={c.name}
+                    options={rules.classes.filter((k) => k.name === c.name || !b.classes.some((x) => x.name === k.name)).map((k): Option => [k.name, label(k)])}
+                    onChange={(v) => editBuild((x) => changeClass(x, i, { name: v }))} />
+                  <span className="tag" title={`${c.name} level`}>Level {c.level}</span>
+                  <TextInput aria-label={`${c.name} subclass`} value={c.subclass} onChange={(v) => editBuild((x) => changeClass(x, i, { subclass: v }))}
+                    placeholder={c.level >= 3 ? "Subclass: choose at level 3" : "Subclass from level 3"} />
+                  {i > 0 ? <button type="button" className="btn small ghost" aria-label={`Remove ${c.name}`} title={`Remove ${c.name}`} onClick={() => void remove(i)}><Icon name="close" /></button> : <span />}
+                </div>
+              ))}
+            </div>
+          </Field>
+        )}
         <Field label="Species">
           <Select value={b.species} options={[dash, ...rules.species.map((x): Option => [x.name, label(x)])]} onChange={(v) => editBuild((x) => ({ ...x, species: v, lineage: "", human_feat: "" }))} />
         </Field>
@@ -111,9 +141,21 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
           <Select value={b.human_feat} disabled={!p.species?.extra_origin_feat}
             options={[dash, ...rules.feats.filter((f) => f.type === "Origin").map((f): Option => [f.name, label(f)])]} onChange={(v) => set("human_feat", v)} />
         </Field>
-        <Field label="Fighting style" hint={fightingStyleAllowed(b, p) ? undefined : "Fighters from level 1, Paladins and Rangers from level 2"}>
-          <Select value={b.fighting_style} disabled={!fightingStyleAllowed(b, p)} options={[dash, ...rules.fighting_styles]} onChange={(v) => set("fighting_style", v)} />
-        </Field>
+        {styleClasses(p).length <= 1 ? (
+          <Field label={multi && styleClasses(p)[0] ? `Fighting style (${styleClasses(p)[0].pick.name})` : "Fighting style"} hint={styleClasses(p).length ? undefined : "Fighters from level 1, Paladins and Rangers from level 2"}>
+            <Select value={styleClasses(p)[0] ? styleOf(b, styleClasses(p)[0].pick.name) : ""} disabled={!styleClasses(p).length} options={[dash, ...rules.fighting_styles]}
+              onChange={(v) => editBuild((x) => setStyle(x, styleClasses(p)[0].pick.name, v))} />
+          </Field>
+        ) : styleClasses(p).map((t) => {
+          // One per class, and never the same one twice: the others' are greyed out here.
+          const others = styleClasses(p).filter((o) => o !== t).map((o) => styleOf(b, o.pick.name)).filter(Boolean);
+          return (
+            <Field key={t.pick.name} label={`Fighting style (${t.pick.name})`} hint={others.length ? `Not ${others.join(" or ")}: taken already` : undefined}>
+              <Select value={styleOf(b, t.pick.name)} options={[dash, ...rules.fighting_styles.map((f): Option => [f, f, others.includes(f)])]}
+                onChange={(v) => editBuild((x) => setStyle(x, t.pick.name, v))} />
+            </Field>
+          );
+        })}
         <Field label="Alignment"><Select value={ch.alignment} options={[dash, ...rules.alignments]} onChange={(v) => edit((x) => void (x.alignment = v))} /></Field>
         <Field label="Size"><span className="readout">{p.species?.size ?? "—"}</span></Field>
         <Field label="Campaign">
@@ -123,6 +165,7 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
       </div>
       <div className="row gap wrap level-line">
         <strong>Level {b.level}</strong>
+        {multi && <span className="muted">{b.classes.map((c) => `${c.name} ${c.level}`).join(" / ")}</span>}
         <span className="tag">Proficiency {signed(s.pb)}</span>
       </div>
     </section>
@@ -308,10 +351,8 @@ export function BuilderWeapons({ b, s, rules, editBuild, roll }: { b: Build; s: 
   const toast = useToast();
   const p = parts(b, rules);
   const rollDamage = (w: BuiltWeapon, crit: boolean) => {
-    const m = w.damage.match(/^[\d\sd+\-]+/i);
-    if (!m) return toast("No dice in this damage", "error");
-    let expr = m[0].trim().replace(/[+-]$/, "");
-    if (crit) expr = expr.replace(/(\d*)d(\d+)/gi, (_, n, sides) => `${(Number(n) || 1) * 2}d${sides}`);
+    const expr = damageRoll(w.damage, crit);
+    if (!expr) return toast("No dice in this damage", "error");
     roll(expr, `${w.name} damage${crit ? " (crit)" : ""}`);
   };
   const row = (w: BuiltWeapon, i: number | null) => (
@@ -405,12 +446,14 @@ export function BuilderResources({ ch, s, edit }: { ch: Character; s: Sheet; edi
 
 // ------------------------------------------------------------------ warnings and explanations
 
-export function BuilderWarnings({ s }: { s: Sheet }) {
-  if (!s.warnings.length) return <p className="check-result ok panel"><Icon name="check" /> Nothing to fix: every choice is made and adds up.</p>;
+export function BuilderWarnings({ s, ch }: { s: Sheet; ch: Character }) {
+  // Features the player added that overlap the build's (Thirsting Blade beside Extra Attack).
+  const notes = overlapNotes(ch.features, s);
+  if (!s.warnings.length && !notes.length) return <p className="check-result ok panel"><Icon name="check" /> Nothing to fix: every choice is made and adds up.</p>;
   return (
     <section className="panel warnings">
       <h2>Warnings and notes</h2>
-      <ul>{s.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+      <ul>{[...s.warnings, ...notes].map((w) => <li key={w}>{w}</li>)}</ul>
     </section>
   );
 }
@@ -422,17 +465,21 @@ export function BuilderHow({ b, s, rules }: { b: Build; s: Sheet; rules: Rules }
     ["Armor Class", s.ac.how],
     ["Initiative", s.initiative.how],
     ["Hit Points", s.hp.how],
-    ["Hit Point Dice", `One d${s.hitDie} per level. Short Rest: roll each one you spend + Con ${signed(s.mods.con)} (at least 1 HP each). Long Rest: all back.`],
+    ["Hit Point Dice", `${s.hitDice.length > 1 ? `${s.hitDice.map((d) => `${d.count}d${d.die}`).join(" + ")}: one die per level of each class, kept apart by size` : `One d${s.hitDie} per level`}. Short Rest: roll each one you spend + Con ${signed(s.mods.con)} (at least 1 HP each). Long Rest: all back.`],
     ["Speed", s.speed.how],
     ["Proficiency Bonus", `${signed(s.pb)} at level ${b.level} (+2 at levels 1–4, +3 at 5–8, +4 at 9–12, +5 at 13–16, +6 at 17–20). Added to anything you're proficient in.`],
     ["Passive Perception", s.passivePerception.how],
     ["Darkvision", s.darkvision.how],
-    ["Spellcasting", s.spell ? s.spell.how : `${b.class ? `${b.class}s don't` : "This class doesn't"} cast spells (their spellcasting subclasses aren't in the SRD).`],
+    ["Spellcasting", s.spell ? [s.spell.how, s.slotHow].filter(Boolean).join(" ")
+      : `${noneOf(b, "cast")} spells (their spellcasting subclasses aren't in the SRD).`],
     ["Attacks", s.attacksPerAction.how],
     ["Weapon Mastery", s.masteries.how],
     ["Carrying", s.carry.how],
     ["Origin feat", p.background ? `${p.background.feat} (from ${p.background.name}): ${feat(p.background.feat)}` : "Pick a background: it gives you an Origin feat."],
   ];
+  for (const t of p.taken.filter((x) => !x.first && x.cls?.multiclass)) {
+    lines.push([`Multiclassing: ${t.pick.name}`, laterClassText(t.cls!)]);
+  }
   if (p.species?.extra_origin_feat) lines.push([`${p.species.name}'s feat`, b.human_feat ? `${b.human_feat}: ${feat(b.human_feat)}` : "Pick a second Origin feat."]);
   if (p.species) lines.push([p.species.choice_label ?? "Species traits", `${p.species.traits}${p.lineage ? ` · ${p.lineage.name}: ${p.lineage.text}` : ""}`]);
   for (const a of ABILITIES) lines.push([ABILITY_NAMES[a], `${s.scoreHow[a]} Used for: ${rules.ability_uses[a]}`]);
@@ -452,20 +499,26 @@ export function BuilderHow({ b, s, rules }: { b: Build; s: Sheet; rules: Rules }
 
 export function BuilderSpellNotes({ b, s, ch }: { b: Build; s: Sheet; ch: Character }) {
   const spells = ch.spellcasting.spells;
-  const { cantrips, prepared } = spellCounts(spells);
-  const highest = highestSpellLevel(s);
-  const tooHigh = spells.filter((x) => x.level > highest && x.level > 0 && !extraSpell(x));
-  const status = cantrips <= s.cantrips && prepared <= s.prepared ? (cantrips === s.cantrips && prepared === s.prepared ? "all chosen" : "room for more") : "too many";
+  // Each class on its own: its cantrips, its prepared spells, its highest level. No sharing.
+  const perClass = classSpells(spells, s);
+  const problems = spellProblems(spells, s);
   return (
     <div className="spell-notes">
-      {s.spell && (
-        <p className={`check-result ${status === "too many" ? "bad" : "ok"}`}>
-          Cantrips {cantrips} of {s.cantrips} · prepared {prepared} of {s.prepared}{s.pact.slots ? ` · ${s.pact.slots} pact slots, ${ordinal(s.pact.level)} level` : ""} · {status}
-        </p>
-      )}
-      {tooHigh.length > 0 && <p className="check-result bad">Above the highest level you can cast ({highest}): {tooHigh.map((x) => x.name).join(", ")}</p>}
+      {perClass.map((c) => {
+        const over = c.cantrips > c.maxCantrips || c.prepared > c.maxPrepared;
+        const full = c.cantrips === c.maxCantrips && c.prepared === c.maxPrepared;
+        return (
+          <p key={c.name} className={`check-result ${over ? "bad" : "ok"}`}>
+            {[perClass.length > 1 ? `${c.name}:` : "", c.maxCantrips ? `cantrips ${c.cantrips} of ${c.maxCantrips} ·` : "",
+              `prepared ${c.prepared} of ${c.maxPrepared} · up to level ${c.highest} · ${over ? "too many" : full ? "all chosen" : "room for more"}`]
+              .filter(Boolean).join(" ").replace(/^\w/, (x) => x.toUpperCase())}
+          </p>
+        );
+      })}
+      {s.pact.slots > 0 && <p className="muted small">{s.pact.slots} Pact Magic slot{s.pact.slots > 1 ? "s" : ""}, {ordinal(s.pact.level)} level</p>}
+      {problems.map((x) => <p key={x} className="check-result bad">{x}</p>)}
       <ul className="small muted">{spellGuide(b, s).map((line) => <li key={line}>{line}</li>)}</ul>
-      <p className="small muted">Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): add them with "+ From a feature", or note "feature", "feat", "species" or "Mystic Arcanum" on them, and they don't count. Always-prepared spells: note "Always".</p>
+      <p className="small muted">Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): add them with "+ From a feature", and they don't count toward a class.</p>
     </div>
   );
 }
@@ -476,12 +529,33 @@ export function LevelUpDialog({ b, s, rules, onClose, onDone }: { b: Build; s: S
   const [choice, setChoice] = useState<"average" | "roll">("average");
   const [rolled, setRolled] = useState<number | null>(null);
   const [result, setResult] = useState<ReturnType<typeof levelUp>>(null);
-  const die = s.hitDie;
+  // Which class gains the level. Like BG3's level-up screen: it opens on the class you're
+  // levelling, and a separate "Add a class" button switches to picking a new one (Multiclassing).
+  const others = rules.classes.filter((c) => !b.classes.some((x) => x.name === c.name));
+  const [target, setTarget] = useState(b.classes.at(-1)?.name ?? b.class);
+  const [adding, setAdding] = useState(false);
+  const [newClass, setNewClass] = useState("");
+  const className = adding ? newClass : target;
+  const die = hitDieOf(rules, className);
   const avg = die / 2 + 1;
   const con = s.mods.con;
+  // Multiclassing needs 13 in the primary ability of the new class and every current one: warned, not enforced.
+  const shortFor = (name: string) => [...b.classes.map((c) => c.name), name].map((n) => rules.classes.find((c) => c.name === n)).filter((c) => !!c)
+    .map((c) => [c!.name, primaryShort(c!, s.scores)]).filter(([, need]) => need);
+  const short = adding && newClass ? shortFor(newClass) : [];
+  // On a small screen, picking a class brings what it means (the warning, the HP) into view.
+  const picked = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (newClass) picked.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [newClass]);
+  const pickRoll = (next: typeof choice) => {
+    setChoice(next);
+    setRolled(null);
+  };
   if (result) {
     return (
       <Modal title={`Welcome to level ${result.entry.level}!`} onClose={onClose} actions={[{ label: "Done", primary: true }]}>
+        {result.entry.class && b.classes.length + (adding ? 1 : 0) > 1 && <p>{result.entry.class}</p>}
         <h3>What you gained</h3>
         <ul>{result.entry.gained.map((g) => <li key={g}>{g}</li>)}</ul>
         <h3>What to do</h3>
@@ -491,19 +565,74 @@ export function LevelUpDialog({ b, s, rules, onClose, onDone }: { b: Build; s: S
     );
   }
   const go = () => {
-    if (choice === "roll" && rolled === null) return false;
-    const r = levelUp(b, rules, choice === "roll" ? rolled : null);
+    if (!className || (choice === "roll" && rolled === null)) return false;
+    const r = levelUp(b, rules, choice === "roll" ? rolled : null, className);
     if (!r) return false;
     onDone(r.build);
     setResult(r);
     return false;
   };
   return (
-    <Modal title={`Level up to ${b.class} ${b.level + 1}?`} onClose={onClose} actions={[{ label: "Cancel" }, { label: "Level up", primary: true, onClick: go }]}>
-      <p>Your Hit Point maximum goes up by your Hit Die (d{die}) + your Constitution modifier ({signed(con)}). Take the fixed average or roll.</p>
+    <Modal title={`Level up to level ${b.level + 1}?`} onClose={onClose} actions={[{ label: "Cancel" }, { label: "Level up", primary: true, onClick: go, disabled: !className }]}>
+      {!adding ? (
+        <>
+          <div className="row gap wrap level-up-class">
+            {b.classes.length > 1 ? (
+              <div className="row gap-sm wrap" role="group" aria-label="Class to level up">
+                {b.classes.map((c) => (
+                  <button type="button" key={c.name} aria-pressed={target === c.name} className={`btn small ${target === c.name ? "primary" : ""}`}
+                    onClick={() => { setTarget(c.name); setRolled(null); }}>{c.name} {c.level} → {c.level + 1}</button>
+                ))}
+              </div>
+            ) : <strong>{target} {b.classes[0]?.level} → {(b.classes[0]?.level ?? 0) + 1}</strong>}
+            {others.length > 0 && (
+              <button type="button" className="btn small ghost push-right" onClick={() => { setAdding(true); setNewClass(""); setRolled(null); }}>
+                + Add a class
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="row gap wrap">
+            <strong>Add a class</strong>
+            <button type="button" className="btn small ghost push-right" onClick={() => { setAdding(false); setRolled(null); }}>Back</button>
+          </div>
+          <div className="class-picks" role="group" aria-label="New class">
+            {others.map((c) => {
+              // "Needs Strength 13"; a class you have is named when it's the one short.
+              const need = shortFor(c.name).map(([n, x]) => (n === c.name ? x : `${x} (for ${n})`)).join("; ");
+              return (
+                <button type="button" key={c.name} aria-pressed={newClass === c.name} className={`class-pick ${newClass === c.name ? "on" : ""}`}
+                  onClick={() => { setNewClass(c.name); setRolled(null); }}>
+                  <strong>{label(c)}</strong>
+                  <span className="small muted">d{c.hit_die}{Array.isArray(c.primary_abilities) && c.primary_abilities.length ? ` · ${c.primary_abilities.map((a) => ABILITY_NAMES[a] ?? a).join(c.primary_any ? " or " : " and ")}` : ""}</span>
+                  {need && <span className="small bad">Needs {need}</span>}
+                </button>
+              );
+            })}
+          </div>
+          {!newClass && <p className="small muted">Pick a class to add, then Level up.</p>}
+          <div ref={picked}>
+            {newClass && (() => {
+              const cls = rules.classes.find((c) => c.name === newClass);
+              return cls?.multiclass ? <p className="small">{laterClassText(cls)}</p> : null;
+            })()}
+          {short.length > 0 && (
+            <p className="check-result bad small">
+              Multiclassing needs 13 in each class's primary ability: {short.map(([n, need]) => `${n} needs ${need}`).join("; ")}. You can still go ahead if your DM allows it.
+            </p>
+          )}
+          </div>
+        </>
+      )}
+      {className && (
+        <>
+      <h3>Hit points</h3>
+      <p>Your Hit Point maximum goes up by the {className || "class"}'s Hit Die (d{die}) + your Constitution modifier ({signed(con)}). Take the fixed average or roll.</p>
       <div className="stack">
-        <label className="check"><input type="radio" name="hp" checked={choice === "average"} onChange={() => setChoice("average")} /> Take the fixed value: {avg} {signed(con)} = {avg + con} HP</label>
-        <label className="check"><input type="radio" name="hp" checked={choice === "roll"} onChange={() => setChoice("roll")} /> Roll a d{die} (at least 1 HP)</label>
+        <label className="check"><input type="radio" name="hp" checked={choice === "average"} onChange={() => pickRoll("average")} /> Take the fixed value: {avg} {signed(con)} = {avg + con} HP</label>
+        <label className="check"><input type="radio" name="hp" checked={choice === "roll"} onChange={() => pickRoll("roll")} /> Roll a d{die} (at least 1 HP)</label>
         {choice === "roll" && (
           <div className="row gap">
             <button type="button" className="btn small" onClick={async () => setRolled((await api.roll(`d${die}`)).total)}><Icon name="d20" /> Roll d{die}</button>
@@ -512,6 +641,9 @@ export function LevelUpDialog({ b, s, rules, onClose, onDone }: { b: Build; s: S
           </div>
         )}
       </div>
+        </>
+      )}
+      {!adding && b.classes.length > 1 && <p className="muted small">Character level {b.level} → {b.level + 1}.</p>}
     </Modal>
   );
 }
@@ -526,7 +658,7 @@ export function LevelLog({ b }: { b: Build }) {
           <thead><tr><th>Date</th><th>Level</th><th>HP gained</th><th>What you gained</th><th>What to do</th></tr></thead>
           <tbody>
             {[...b.level_log].reverse().map((e, i) => (
-              <tr key={i}><td className="nowrap">{e.date}</td><td>{e.level}</td><td>+{e.hp}</td><td className="small">{e.gained.join("; ")}</td><td className="small">{e.todo.join(" ")}</td></tr>
+              <tr key={i}><td className="nowrap">{e.date}</td><td>{e.level}{e.class ? <span className="muted small"> ({e.class})</span> : null}</td><td>+{e.hp}</td><td className="small">{e.gained.join("; ")}</td><td className="small">{e.todo.join(" ")}</td></tr>
             ))}
           </tbody>
         </table>

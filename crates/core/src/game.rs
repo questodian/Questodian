@@ -494,12 +494,19 @@ pub async fn add_log(repo: &mut Repo<'_>, session_id: &str, body: LogIn) -> Resu
     repo.save_as(Kind::Sessions, &session).await
 }
 
+/// The rules a character follows: the 2024 rules when the character builder works it out (it
+/// uses no others), else its campaign's edition.
+pub async fn character_edition(repo: &mut Repo<'_>, ch: &Character) -> Result<Edition> {
+    if crate::builder::builds(&ch.build, &repo.rule_overrides().await?) {
+        return Ok(Edition::E2024);
+    }
+    edition_of(repo, &ch.campaign_id).await
+}
+
 /// A short or long rest, by the character's campaign edition.
 pub async fn rest(repo: &mut Repo<'_>, character_id: &str, kind: RestKind) -> Result<Value> {
     let mut ch: Character = repo.get_as(Kind::Characters, character_id).await?;
-    // The character builder uses the 2024 rules, whatever the campaign's edition.
-    let built = crate::builder::builds(&ch.build, &repo.rule_overrides().await?);
-    let edition = if built { Edition::E2024 } else { edition_of(repo, &ch.campaign_id).await? };
+    let edition = character_edition(repo, &ch).await?;
     let long = kind == RestKind::Long;
     // 2014: a long rest needs 1 HP at the start (rules/resting). 2024: both rests do.
     if ch.hp.current < 1 && (long || edition == Edition::E2024) {
@@ -509,16 +516,34 @@ pub async fn rest(repo: &mut Repo<'_>, character_id: &str, kind: RestKind) -> Re
     if long {
         ch.hp.current = ch.hp.max;
         ch.hp.temp = 0;
-        let level = rules::total_level(&ch.classes);
-        // 2014: regain up to half your Hit Dice (minimum one). 2024: regain all of them.
-        let regained = if edition == Edition::E2024 { level } else { (level.div_euclid(2)).max(1) };
-        ch.hit_dice.remaining = level.min(ch.hit_dice.remaining.saturating_add(regained));
+        // 2014: regain spent Hit Dice up to half your total (minimum one), the player's choice of
+        // which: the biggest come back first, and can be changed on the sheet. 2024: regain all.
+        let pools = rules::hit_dice_pools(&ch.hit_dice);
+        if pools.is_empty() {
+            // A total that isn't dice ("5"): the level counts the dice.
+            let level = rules::total_level(&ch.classes);
+            let regained = if edition == Edition::E2024 { level } else { (level.div_euclid(2)).max(1) };
+            ch.hit_dice.remaining = level.min(ch.hit_dice.remaining.saturating_add(regained));
+        } else {
+            let all: i64 = pools.iter().map(|(_, count, _)| count).sum();
+            let mut regained = if edition == Edition::E2024 { all } else { (all.div_euclid(2)).max(1) };
+            let left: Vec<(i64, i64, i64)> = pools
+                .into_iter()
+                .map(|(sides, count, here)| {
+                    let back = regained.min(count - here);
+                    regained -= back;
+                    (sides, count, here + back)
+                })
+                .collect();
+            rules::set_hit_dice_left(&mut ch.hit_dice, &left);
+        }
         ch.death_saves.successes = 0;
         ch.death_saves.failures = 0;
         ch.exhaustion = ch.exhaustion.saturating_sub(1).max(0);
     }
-    // Every caster's slots return on a long rest; a warlock's Pact Magic slots on a short one too.
-    if long || rules::is_warlock_only(&ch.classes) {
+    // Every caster's slots return on a long rest; Pact Magic slots on a short one too. (With
+    // another class that has Spellcasting, the builder keeps Pact Magic as a short-rest resource.)
+    if long || rules::slots_are_pact_magic(&ch.classes, edition) {
         for slot in ch.spellcasting.slots.values_mut() {
             slot.used = 0;
         }

@@ -20,9 +20,10 @@ use crate::schemas::{Character, Edition, Session};
 
 pub const FORMAT: &str = "questodian";
 /// The bundle format. 1: a session holds its encounter. 2: DM screen records, encounters on
-/// their own. 3: characters' builder choices, rules data edits and drawn maps (older versions
-/// refuse these files rather than import them without those).
-pub const VERSION: i64 = 3;
+/// their own. 3: characters' builder choices, rules data edits and drawn maps. 4: the class each
+/// spell is for, and Hit Dice by size (multiclassing). Older versions refuse newer files rather than import them
+/// without what's new.
+pub const VERSION: i64 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -676,6 +677,13 @@ fn title_from_filename(filename: &str) -> String {
 /// A character sheet as Markdown.
 pub fn character_markdown(c: &Character, edition: Edition) -> String {
     let d = rules::derive(c, edition);
+    // Several sizes: what's left of each ("2/3 d10 · 1/2 d6"); one: "3 of 5d10".
+    let pools = crate::rules::hit_dice_pools(&c.hit_dice);
+    let hit_dice = if pools.len() > 1 {
+        pools.iter().map(|(sides, count, left)| format!("{left}/{count} d{sides}")).collect::<Vec<_>>().join(" · ")
+    } else {
+        format!("{} of {}", c.hit_dice.remaining, c.hit_dice.total)
+    };
     let classes: Vec<String> = c
         .classes
         .iter()
@@ -711,14 +719,12 @@ pub fn character_markdown(c: &Character, edition: Edition) -> String {
         ),
         String::new(),
         format!(
-            "**AC** {} · **Initiative** {} · **Speed** {} ft. · **HP** {}/{}{temp} · **Hit Dice** {} of {}",
+            "**AC** {} · **Initiative** {} · **Speed** {} ft. · **HP** {}/{}{temp} · **Hit Dice** {hit_dice}",
             c.ac,
             signed(d.initiative),
             c.speed,
             c.hp.current,
             c.hp.max,
-            c.hit_dice.remaining,
-            c.hit_dice.total
         ),
         String::new(),
         format!("| {} |", ABILITIES.iter().map(|a| a.to_uppercase()).collect::<Vec<_>>().join(" | ")),
@@ -785,7 +791,29 @@ pub fn character_markdown(c: &Character, edition: Edition) -> String {
     let sc = &c.spellcasting;
     if !sc.ability.is_empty() || !sc.spells.is_empty() {
         out.extend(["", "## Spellcasting", ""].map(String::from));
-        if let Some(spell) = &d.spell {
+        // Each casting class has its own ability, DC and attack (Multiclassing: Spellcasting).
+        let casters: Vec<(&str, String)> = c
+            .classes
+            .iter()
+            // Classes that cast at their level: Spellcasting (a 2014 Paladin or Ranger from 2nd
+            // level), or Pact Magic.
+            .filter(|k| crate::rules::has_spellcasting(k, edition) || k.name.eq_ignore_ascii_case("warlock"))
+            .filter_map(|k| {
+                let entry = crate::srd::srd(edition).get(&format!("classes/{}", k.name.to_lowercase()))?;
+                Some((k.name.as_str(), entry.data.get("spellcasting_ability")?.as_str()?.to_string()))
+            })
+            .collect();
+        if casters.len() > 1 {
+            for (class, ability) in &casters {
+                let m = d.modifiers.get(ability.as_str()).copied().unwrap_or(0);
+                out.push(format!(
+                    "**{class}:** {} · **Save DC** {} · **Attack** {}  ",
+                    name_of(ability),
+                    8 + d.proficiency_bonus + m,
+                    signed(d.proficiency_bonus + m)
+                ));
+            }
+        } else if let Some(spell) = &d.spell {
             out.push(format!(
                 "**Ability** {} · **Save DC** {} · **Attack** {}",
                 name_of(&sc.ability),
@@ -807,7 +835,14 @@ pub fn character_markdown(c: &Character, edition: Edition) -> String {
         let mut by_level: std::collections::BTreeMap<i64, Vec<String>> = Default::default();
         for spell in &sc.spells {
             let mark = if spell.prepared { " ◆" } else { "" };
-            by_level.entry(spell.level).or_default().push(format!("{}{mark}", spell.name));
+            // With several casting classes, which one each spell is for.
+            let class = match spell.class.as_str() {
+                _ if casters.len() < 2 => String::new(),
+                "" => String::new(),
+                "feature" => " (from a feature)".to_string(),
+                other => format!(" ({other})"),
+            };
+            by_level.entry(spell.level).or_default().push(format!("{}{mark}{class}", spell.name));
         }
         for (level, names) in by_level {
             let label = if level == 0 { "Cantrips".to_string() } else { format!("Level {level}") };
@@ -911,5 +946,32 @@ mod tests {
         assert_eq!(markdown_to_handbook("#\nNext line\nbody", "")["title"], "Next line");
         assert_eq!(title_case("sleight of hand"), "Sleight Of Hand");
         assert_eq!(title_case("o'brien"), "O'Brien");
+    }
+
+    #[test]
+    fn a_multiclass_caster_exports_each_class_spellcasting() {
+        use crate::schemas::Lenient;
+        let ch = Character::from_json(serde_json::json!({
+            "name": "Mixed", "classes": [{"name": "Wizard", "level": 3}, {"name": "Cleric", "level": 2}],
+            "hit_dice": {"total": "3d6 + 2d8", "remaining": 3, "by_die": {"d8": 2, "d6": 1}},
+            "abilities": {"int": 16, "wis": 14},
+            "spellcasting": {"ability": "int", "spells": [
+                {"name": "Magic Missile", "level": 1, "prepared": true, "class": "Wizard"},
+                {"name": "Bless", "level": 1, "prepared": true, "class": "Cleric"},
+                {"name": "Guidance", "level": 0, "class": "feature"},
+            ]},
+        }))
+        .unwrap();
+        let md = character_markdown(&ch, Edition::E2024);
+        assert!(md.contains("**Hit Dice** 2/2 d8 · 1/3 d6"), "{md}");
+        // Level 5: Proficiency +3. Int +3, Wis +2.
+        assert!(md.contains("**Wizard:** Intelligence · **Save DC** 14 · **Attack** +6"), "{md}");
+        assert!(md.contains("**Cleric:** Wisdom · **Save DC** 13 · **Attack** +5"), "{md}");
+        assert!(
+            md.contains("Magic Missile ◆ (Wizard)")
+                && md.contains("Bless ◆ (Cleric)")
+                && md.contains("Guidance (from a feature)"),
+            "{md}"
+        );
     }
 }

@@ -136,6 +136,11 @@ The web version has two tests in a real browser, not part of `make check`:
   while it's open): after `make pwa QUESTODIAN_BASE=/Questodian/`,
   `uv run --with playwright python crates/web/smoke/pwa.py`.
 
+The character builder's multiclassing screens (levelling into a second class, each class's spells
+held to its own limits, Fighting Styles) have a browser test against `questodian serve`, which CI
+runs too: after `npm run build --prefix frontend` and `cargo build --release -p questodian-cli`,
+`uv run --with playwright python crates/web/smoke/multiclass.py`.
+
 UI changes should also be tried in a real browser, and in the desktop window for anything that
 drags, scrolls or uses the system: some webviews behave differently from Chromium. Pointer events
 work everywhere, HTML drag and drop doesn't, so reordering uses `useDragReorder` (`lib/hooks.ts`).

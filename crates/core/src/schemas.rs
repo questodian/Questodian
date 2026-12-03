@@ -347,7 +347,11 @@ schema! {
 schema! {
     pub struct HitDice {
         total: String = text("1d10"),
+        /// All the dice left, of every size (with one size, the only count kept).
         remaining: i64 = 1,
+        /// What's left of each die size ("d10": 2, "d6": 1): dice of different sizes are tracked
+        /// separately (Multiclassing, Hit Point Dice). Empty in records from before it.
+        by_die: IndexMap<String, i64> = IndexMap::new(),
     }
 }
 
@@ -390,6 +394,9 @@ schema! {
         prepared: bool = false,
         notes: String = String::new(),
         srd_id: String = String::new(),
+        /// The class it's for (set by the character builder), or "feature": given by a feat,
+        /// feature or species, so it doesn't count toward a class.
+        class: String = String::new(),
     }
 }
 

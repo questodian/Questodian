@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  apply, buildOf, canStep, levelUp, pickBackground, resetScores, spellCounts, startBuild, startingGear, step, work, type Build,
+  FEATURE, MULTICLASS_SLOTS, apply, buildOf, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build,
 } from "./builder";
 
 const blank = {
@@ -12,12 +13,15 @@ const blank = {
   attacks: [], spellcasting: { ability: "", slots: {}, spells: [] }, resources: [], features: [], skills: {}, build: {},
 } as unknown as Character;
 
+/** The build as one class at a level, with other changes. */
+const as = (b: Build, name: string, level = 1, more: Partial<Build> = {}) => withClasses({ ...b, ...more }, [{ name, level, subclass: "" }]);
+
 /** A Human Fighter 1, Soldier, with the Tough feat and the Defense style, in chain mail with a shield. */
-const fighter: Build = Object.assign(buildOf(blank), {
-  class: "Fighter", species: "Human", background: "Soldier", human_feat: "Tough", fighting_style: "Defense",
+const fighter: Build = as(Object.assign(buildOf(blank), {
+  species: "Human", background: "Soldier", human_feat: "Tough", fighting_styles: { Fighter: "Defense" },
   base: { str: 15, dex: 13, con: 14, int: 8, wis: 12, cha: 10 }, background_bonus: { str: 2, con: 1 },
   skill_picks: ["perception", "survival", "insight"], armor: "Chain Mail", shield: true, weapons: ["Longsword"],
-});
+}), "Fighter");
 
 describe("ability scores", () => {
   it("spends exactly the point-buy budget, and greys out + when a step costs too much", () => {
@@ -52,18 +56,18 @@ describe("working it out", () => {
   });
 
   it("follows the Monk's Martial Arts and Unarmored Defense", () => {
-    const monk = work({ ...fighter, class: "Monk", level: 5, armor: "None (unarmored)", shield: false, weapons: ["Dagger"], fighting_style: "",
-      base: { str: 10, dex: 16, con: 12, int: 8, wis: 15, cha: 8 }, background_bonus: {} }, rules);
+    const monk = work(as(fighter, "Monk", 5, { armor: "None (unarmored)", shield: false, weapons: ["Dagger"], fighting_styles: {},
+      base: { str: 10, dex: 16, con: 12, int: 8, wis: 15, cha: 8 }, background_bonus: {} }), rules);
     expect(monk.ac.value).toBe(15);
     expect(monk.weapons[0].damage).toBe("1d8+3 Piercing");
-    const armoured = work({ ...fighter, class: "Monk", level: 5, armor: "Leather Armor", weapons: ["Spear"], fighting_style: "" }, rules);
+    const armoured = work(as(fighter, "Monk", 5, { armor: "Leather Armor", weapons: ["Spear"], fighting_styles: {} }), rules);
     expect(armoured.weapons[0].notes).toMatch(/^Uses Str/);
   });
 
   it("limits Expertise by class and level", () => {
-    const rogue = { ...fighter, class: "Rogue", skill_picks: ["stealth", "acrobatics", "perception", "deception"] };
-    expect(work({ ...rogue, level: 1, expertise: ["stealth", "acrobatics"] }, rules).expertise.ok).toBe(true);
-    expect(work({ ...rogue, level: 5, expertise: ["stealth", "acrobatics", "perception"] }, rules).expertise.ok).toBe(false);
+    const rogue = { ...fighter, skill_picks: ["stealth", "acrobatics", "perception", "deception"] };
+    expect(work(as(rogue, "Rogue", 1, { expertise: ["stealth", "acrobatics"] }), rules).expertise.ok).toBe(true);
+    expect(work(as(rogue, "Rogue", 5, { expertise: ["stealth", "acrobatics", "perception"] }), rules).expertise.ok).toBe(false);
     expect(work({ ...fighter, expertise: ["athletics"] }, rules).expertise.ok).toBe(false);
   });
 });
@@ -81,7 +85,7 @@ describe("the character", () => {
 
   it("gains HP on level up as the SRD says: the fixed value, or a roll with a minimum of 1", () => {
     // A Wizard with Con 3 (-4): the fixed value 4 - 4 gains nothing; a rolled 1 still gains 1.
-    const frail = { ...fighter, class: "Wizard", human_feat: "", fighting_style: "", base: { ...fighter.base, con: 3 }, background_bonus: {} };
+    const frail = as(fighter, "Wizard", 1, { human_feat: "", fighting_styles: {}, base: { ...fighter.base, con: 3 }, background_bonus: {} });
     const hp = (b: Build) => work(b, rules).hp.value;
     expect(hp(levelUp(frail, rules, null)!.build) - hp(frail)).toBe(0);
     expect(hp(levelUp(frail, rules, 1)!.build) - hp(frail)).toBe(1);
@@ -100,11 +104,308 @@ describe("the character", () => {
     expect(startingGear(fighter, rules, "A", "A")).toMatchObject({ armor: "Chain Mail", gp: 18 });
   });
 
-  it("counts spells that aren't from a feat", () => {
+  it("counts spells that aren't a feature's, by their tag alone", () => {
+    const s = work(as(fighter, "Wizard", 1, { fighting_styles: {} }), rules);
     const spells = [
-      { level: 0, prepared: false, notes: "" }, { level: 0, prepared: false, notes: "Magic Initiate" },
-      { level: 1, prepared: true, notes: "" }, { level: 1, prepared: true, notes: "Always" },
+      { name: "a", level: 0, prepared: false, notes: "", srd_id: "", class: "Wizard" }, { name: "b", level: 0, prepared: false, notes: "", srd_id: "", class: "feature" },
+      { name: "c", level: 1, prepared: true, notes: "", srd_id: "", class: "Wizard" }, { name: "d", level: 1, prepared: true, notes: "Always", srd_id: "", class: "feature" },
+      { name: "e", level: 1, prepared: true, notes: "Magic Initiate", srd_id: "", class: "Wizard" }, // notes alone don't make it a feature's
     ];
-    expect(spellCounts(spells)).toEqual({ cantrips: 1, prepared: 1 });
+    expect(classSpells(spells, s).map((c) => [c.cantrips, c.prepared])).toEqual([[1, 2]]);
+  });
+
+
+});
+
+describe("multiclassing", () => {
+  /** The build with several classes, the first being the starting class. */
+  const multi = (b: Build, ...classes: [string, number][]) => withClasses(b, classes.map(([name, level]) => ({ name, level, subclass: "" })));
+  const scholar = { ...fighter, base: { str: 8, dex: 14, con: 14, int: 8, wis: 14, cha: 15 }, background_bonus: { cha: 2, wis: 1 }, armor: "None (unarmored)", shield: false, weapons: [] };
+
+  it("reads a build saved before multiclassing as one class", () => {
+    const old = buildOf({ ...blank, build: { class: "Rogue", level: 3, subclass: "Thief" } });
+    expect(old.classes).toEqual([{ name: "Rogue", level: 3, subclass: "Thief" }]);
+    expect([old.class, old.level, old.subclass]).toEqual(["Rogue", 3, "Thief"]);
+  });
+
+  it("uses the Multiclass Spellcaster table, but each class prepares by its own (the SRD's Ranger 4 / Sorcerer 3)", () => {
+    const s = work(multi(scholar, ["Ranger", 4], ["Sorcerer", 3]), rules);
+    expect(s.slots.slice(0, 4)).toEqual([4, 3, 2, 0]);
+    expect(s.casters.map((c) => [c.name, c.prepared, c.cantrips, c.highest])).toEqual([["Ranger", 5, 0, 1], ["Sorcerer", 6, 4, 2]]);
+    expect(Math.max(...s.casters.map((c) => c.highest))).toBe(2);
+  });
+
+  it("uses a class's own slots when it's the only one with Spellcasting", () => {
+    expect(work(multi(fighter, ["Fighter", 3], ["Paladin", 1]), rules).slots.slice(0, 2)).toEqual([2, 0]);
+  });
+
+  it("takes the full Hit Die only at level 1, and pools Hit Dice by size", () => {
+    const b = multi(fighter, ["Fighter", 1], ["Wizard", 1]);
+    expect(work(b, rules).hp.value).toBe(22); // d10 10 + Con 2, then d6 average 4 + Con 2, Tough 4
+    expect(apply(blank, b, rules).hit_dice.total).toBe("1d10 + 1d6");
+    expect(apply(blank, multi(fighter, ["Fighter", 2], ["Paladin", 3]), rules).hit_dice.total).toBe("5d10");
+  });
+
+  it("keeps what's left of each Hit Die size through level ups, and adds new dice unspent", () => {
+    let ch = apply(blank, multi(fighter, ["Fighter", 3]), rules);
+    ch.hit_dice = { total: "3d10", remaining: 1, by_die: { d10: 1 } }; // two d10s spent
+    ch = apply(ch, levelUp(buildOf(ch), rules, null, "Wizard")!.build, rules);
+    expect(ch.hit_dice).toEqual({ total: "3d10 + 1d6", remaining: 2, by_die: { d10: 1, d6: 1 } });
+    ch = apply(ch, levelUp(buildOf(ch), rules, null, "Fighter")!.build, rules);
+    expect(ch.hit_dice.by_die).toEqual({ d10: 2, d6: 1 });
+    // Removing the Wizard takes its dice away.
+    ch = apply(ch, removeClass(buildOf(ch), 1), rules);
+    expect(ch.hit_dice).toEqual({ total: "4d10", remaining: 2, by_die: { d10: 2 } });
+  });
+
+  it("gives a later class only its multiclass proficiencies", () => {
+    const wizardFirst = multi({ ...fighter, armor: "Leather Armor", shield: true, weapons: ["Longsword"] }, ["Wizard", 1], ["Fighter", 1]);
+    const s = work(wizardFirst, rules);
+    expect(s.saves).toEqual(rules.classes.find((c) => c.name === "Wizard")!.saves);
+    expect(s.weapons[0].proficient).toBe(true); // Martial weapons from Fighter
+    expect(s.ac.how).toContain("Shield 2");
+    expect(s.proficiencies.weapons).toContain("Martial weapons (Fighter)");
+    // Cleric taken later gives no weapons: the longsword stays unproficient.
+    expect(work(multi(wizardFirst, ["Wizard", 1], ["Cleric", 1]), rules).weapons[0].proficient).toBe(false);
+  });
+
+  it("doesn't add Extra Attack up across classes", () => {
+    expect(work(multi(fighter, ["Fighter", 5], ["Paladin", 5]), rules).attacksPerAction.value).toBe(2);
+    expect(work(multi(fighter, ["Fighter", 11], ["Paladin", 5]), rules).attacksPerAction.value).toBe(3);
+  });
+
+  it("warns, without stopping it, when a primary ability is under 13", () => {
+    const s = work(multi(fighter, ["Fighter", 1], ["Wizard", 1]), rules);
+    expect(s.warnings.join(" ")).toContain("Wizard needs Intelligence 13");
+    expect(work(multi(scholar, ["Sorcerer", 1], ["Bard", 1]), rules).warnings.join(" ")).not.toContain("Multiclassing needs");
+  });
+
+  it("adds a class on level up, and levels up any of them", () => {
+    const up = levelUp(fighter, rules, null, "Wizard")!;
+    expect(up.build.classes.map((c) => [c.name, c.level])).toEqual([["Fighter", 1], ["Wizard", 1]]);
+    expect(up.build.level).toBe(2);
+    expect(up.entry.class).toBe("Wizard 1");
+    expect(up.entry.hp).toBe(8); // d6 average 4 + Con 2 + Tough 2
+    const again = levelUp(up.build, rules, null, "Fighter")!;
+    expect(again.build.classes.map((c) => c.level)).toEqual([2, 1]);
+  });
+
+  it("keeps a Warlock's Pact Magic apart from another class's spell slots", () => {
+    const ch = apply(blank, multi(scholar, ["Warlock", 1], ["Sorcerer", 1]), rules);
+    expect(ch.spellcasting.slots[1]).toEqual({ max: 2, used: 0 });
+    expect(ch.resources.find((r) => r.name.startsWith("Pact Magic"))).toMatchObject({ name: "Pact Magic slots (level 1)", max: 1, reset: "short" });
+  });
+
+  it("saves several classes and reads them back", () => {
+    const ch = apply(blank, multi(fighter, ["Fighter", 3], ["Wizard", 2]), rules);
+    expect(ch.build).toMatchObject({ class: "Fighter", level: 5, classes: [{ name: "Fighter", level: 3, subclass: "" }, { name: "Wizard", level: 2, subclass: "" }] });
+    expect(isBuilt(ch)).toBe(true);
+    expect(buildOf(ch).classes.map((c) => [c.name, c.level])).toEqual([["Fighter", 3], ["Wizard", 2]]);
+    expect(JSON.stringify(apply(ch, buildOf(ch), rules))).toBe(JSON.stringify(ch)); // nothing changes on reopening
+  });
+
+  it("tidies a saved list: each class once, 20 levels at most", () => {
+    const b = buildOf({ ...blank, build: { classes: [{ name: "Fighter", level: 15 }, { name: "Fighter", level: 2 }, { name: "Wizard", level: 10 }] } });
+    expect(b.classes.map((c) => [c.name, c.level])).toEqual([["Fighter", 15], ["Wizard", 5]]);
+    expect(b.level).toBe(20);
+  });
+
+  it("takes each class's skill picks from its own list", () => {
+    const fr = (skill_picks: string[]) => work({ ...multi(fighter, ["Fighter", 1], ["Ranger", 1]), skill_picks }, rules).skillPicks;
+    // Fighter 2 from the Fighter list, Ranger 1 from the Ranger list, the Human's 1 from any.
+    expect(fr(["perception", "insight", "stealth", "arcana"]).ok).toBe(true);
+    const rangerOnly = fr(["investigation", "nature", "stealth", "arcana"]);
+    expect(rangerOnly.ok).toBe(false);
+    expect(rangerOnly.text).toContain("Fighter");
+  });
+
+  it("puts each class's Expertise where that class allows", () => {
+    const rw = (expertise: string[]) => work({ ...multi(fighter, ["Rogue", 1], ["Wizard", 2]), skill_picks: ["stealth", "acrobatics", "perception", "arcana"], expertise }, rules).expertise;
+    expect(rw(["stealth", "acrobatics", "arcana"]).ok).toBe(true); // Rogue 2 anywhere, Wizard 1 on Arcana
+    expect(rw(["stealth", "acrobatics", "perception"]).ok).toBe(false); // nothing on the Wizard's list
+  });
+
+  it("keeps each class's Channel Divinity apart", () => {
+    const s = work(multi(scholar, ["Cleric", 2], ["Paladin", 3]), rules);
+    expect(s.resources.filter((r) => r.name.startsWith("Channel Divinity")).map((r) => r.name)).toEqual(["Channel Divinity (Cleric)", "Channel Divinity (Paladin)"]);
+  });
+
+  it("keeps spent Pact Magic slots when their level goes up", () => {
+    let ch = apply(blank, multi(scholar, ["Warlock", 2], ["Sorcerer", 1]), rules);
+    ch.resources.find((r) => r.name.startsWith("Pact Magic"))!.current = 0;
+    ch = apply(ch, levelUp(buildOf(ch), rules, null, "Warlock")!.build, rules);
+    expect(ch.resources.filter((r) => r.name.startsWith("Pact Magic"))).toEqual([expect.objectContaining({ name: "Pact Magic slots (level 2)", current: 0 })]);
+  });
+
+  it("gives each class its own Fighting Style, never the same one twice", () => {
+    const pf = multi({ ...fighter, fighting_styles: {} }, ["Paladin", 2], ["Fighter", 1]);
+    expect(work(pf, rules).warnings.join(" ")).toContain("Pick a Fighting Style for each of Paladin and Fighter");
+    let b = setStyle(setStyle(pf, "Paladin", "Defense"), "Fighter", "Archery");
+    const s = work(b, rules);
+    expect(s.features.filter((f) => f.name.startsWith("Fighting Style:")).map((f) => `${f.name} · ${f.source}`))
+      .toEqual(["Fighting Style: Defense · Paladin", "Fighting Style: Archery · Fighter"]);
+    expect(s.ac.value).toBe(19); // chain mail 16 + shield 2 + Defense 1, once
+    b = setStyle(b, "Fighter", "Defense");
+    expect(work(b, rules).warnings.join(" ")).toContain("Defense is taken twice");
+  });
+
+  describe("spells, class by class", () => {
+    const rs = multi(scholar, ["Ranger", 4], ["Sorcerer", 3]);
+    const s = work(rs, rules);
+    const spell = (name: string, level: number, cls: string, prepared = true) => ({ name, level, prepared, notes: "", srd_id: "", class: cls });
+    /** The spells as the player's edit: all of them new, so all of them checked. */
+    const edited = (spells: ReturnType<typeof spell>[]) => enforceSpells([], spells, s);
+
+    it("holds each class to its own number: no borrowing another's", () => {
+      const ranger = Array.from({ length: 6 }, (_, i) => spell(`R${i}`, 1, "Ranger"));
+      const kept = edited(ranger);
+      expect(kept.filter((x) => x.prepared)).toHaveLength(5); // Ranger 4 prepares 5, though Sorcerer has room
+      expect(cantPrepare(spell("R6", 1, "Ranger", false), kept, s)).toContain("You've prepared 5 Ranger spells");
+      expect(cantPrepare(spell("S1", 1, "Sorcerer", false), kept, s)).toBe("");
+    });
+
+    it("holds each class to the spell levels it reaches alone, whatever the slots", () => {
+      expect(s.slots[2]).toBe(2); // level 3 slots from the multiclass table
+      expect(edited([spell("Homebrew", 2, "Ranger")])[0].prepared).toBe(false); // Ranger 4: level 1 only
+      expect(edited([spell("Homebrew", 3, "Sorcerer")])[0].prepared).toBe(false); // Sorcerer 3: up to 2
+      expect(edited([spell("Homebrew", 2, "Sorcerer")])[0].prepared).toBe(true);
+      expect(spellProblems([spell("Fireball", 3, "Sorcerer", false)], s)).toEqual(["Sorcerer can only have spells up to level 2: Fireball (3)."]);
+    });
+
+    it("can't be talked past its limits by a spell's notes", () => {
+      // A new row on a sheet with several casting classes has no class yet; "feat" in its notes
+      // doesn't make it a feature's.
+      const sneaky = { ...spell("Shield", 1, ""), notes: "from a feat, honest" };
+      expect(spellClassOf(sneaky, s)).toBe("");
+      expect(edited([sneaky])[0].prepared).toBe(false);
+    });
+
+    it("needs a class for every spell, and a feature's spells don't count", () => {
+      expect(edited([spell("Shield", 1, "")])[0].prepared).toBe(false);
+      expect(spellProblems([spell("Shield", 1, "")], s)[0]).toContain("Choose the class for Shield");
+      const fromFeat = { ...spell("Bless", 1, FEATURE), notes: "" };
+      expect(edited([fromFeat])[0].prepared).toBe(true);
+      // Notes can't exempt a spell that has a class.
+      expect(edited([{ ...spell("Bless", 2, "Ranger"), notes: "feat" }])[0].prepared).toBe(false);
+    });
+
+    it("counts cantrips per class", () => {
+      const cantrips = Array.from({ length: 5 }, (_, i) => spell(`C${i}`, 0, "Sorcerer", false));
+      expect(spellProblems(cantrips, s)).toEqual(["Sorcerer: 5 cantrips, but Sorcerer knows 4."]);
+    });
+
+    it("keeps a caster's spells, each with its class, when a second casting class comes in", () => {
+      let ch = apply(blank, as(scholar, "Sorcerer", 3), rules);
+      ch.spellcasting.spells = [spell("Magic Missile", 1, "Sorcerer"), spell("Mirror Image", 2, "Sorcerer")];
+      ch = apply(ch, levelUp(buildOf(ch), rules, null, "Cleric")!.build, rules);
+      expect(ch.spellcasting.spells.map((x) => [x.name, x.class, x.prepared])).toEqual([["Magic Missile", "Sorcerer", true], ["Mirror Image", "Sorcerer", true]]);
+    });
+  });
+
+  it("doesn't pass one class's Fighting Style to another, and removing a class takes its style", () => {
+    // Paladin 1 / Fighter 1: only the Fighter has a style yet. Its Dueling stays the Fighter's
+    // when the Paladin reaches level 2 and gets one of its own.
+    let b = setStyle(multi({ ...fighter, fighting_styles: {} }, ["Paladin", 1], ["Fighter", 1]), "Fighter", "Dueling");
+    b = levelUp(b, rules, null, "Paladin")!.build;
+    expect([styleOf(b, "Paladin"), styleOf(b, "Fighter")]).toEqual(["", "Dueling"]);
+    expect(work(b, rules).warnings.join(" ")).toContain("Pick a Fighting Style for Paladin");
+    b = setStyle(b, "Paladin", "Defense");
+    const gone = removeClass(b, 1);
+    expect(gone.fighting_styles).toEqual({ Paladin: "Defense" });
+  });
+
+  it("shows what a score lacks to multiclass, and what it is now", () => {
+    expect(work(multi(fighter, ["Fighter", 1], ["Wizard", 1]), rules).warnings.join(" ")).toContain("Wizard needs Intelligence 13 (you have 8)");
+  });
+
+  it("leaves prepared spells alone when a sheet opens, and shows what breaks the rules", () => {
+    // A hand-made Wizard / Cleric switched to the builder: its spells have no class yet.
+    const hand = { ...blank, classes: [{ name: "Wizard", subclass: "", level: 3 }, { name: "Cleric", subclass: "", level: 2 }],
+      spellcasting: { ability: "int", slots: {}, spells: [
+        { name: "Shield", level: 1, prepared: true, notes: "", srd_id: "" },
+        { name: "Bless", level: 1, prepared: true, notes: "Cleric. Level 1 enchantment", srd_id: "" },
+        { name: "Sleep", level: 1, prepared: true, notes: "Cast it to defeat the guards", srd_id: "" },
+      ] } } as unknown as Character;
+    const ch = apply(hand, startBuild(hand, rules), rules);
+    expect(ch.spellcasting.spells.map((x) => [x.name, x.class ?? "", x.prepared])).toEqual([["Shield", "", true], ["Bless", "", true], ["Sleep", "", true]]);
+    expect(spellProblems(ch.spellcasting.spells, work(buildOf(ch), rules)).join(" ")).toContain("Choose the class for Shield, Bless, Sleep");
+  });
+
+  it("checks only the spells an edit changes", () => {
+    const s = work(multi(scholar, ["Ranger", 4], ["Sorcerer", 3]), rules);
+    const old = [{ name: "Too high", level: 2, prepared: true, notes: "", srd_id: "", class: "Ranger" }];
+    const added = { name: "Also too high", level: 2, prepared: true, notes: "", srd_id: "", class: "Ranger" };
+    expect(enforceSpells(old, [...old, added], s).map((x) => x.prepared)).toEqual([true, false]);
+  });
+
+  describe("Armor Class without armor, and features that don't add up", () => {
+    // Dex 14 (+2), Con 16 (+3), Wis 12 (+1), Cha 16 (+3).
+    const bare = { ...fighter, method: "rolled" as const, base: { str: 10, dex: 14, con: 16, int: 8, wis: 12, cha: 16 }, background_bonus: {},
+      armor: "None (unarmored)", shield: false, weapons: [], fighting_styles: {}, human_feat: "" };
+    const ac = (b: Build) => work(b, rules).ac;
+
+    it("gives Unarmored Defense from the first class only: a later class's isn't gained", () => {
+      const bm = multi(bare, ["Barbarian", 1], ["Monk", 1]);
+      expect(ac(bm).value).toBe(15); // Barbarian's: 10 + Dex 2 + Con 3 (the Monk's would be 13)
+      const mb = multi(bare, ["Monk", 1], ["Barbarian", 1]);
+      expect(ac(mb).value).toBe(13); // Monk's: 10 + Dex 2 + Wis 1; the Barbarian's isn't gained
+      const s = work(mb, rules);
+      expect(s.warnings.join(" ")).toContain("Barbarian doesn't give you Unarmored Defense: you have it from Monk already");
+      expect(s.features.find((f) => f.name === "Unarmored Defense" && f.source === "Barbarian 1")?.description).toContain("Not gained");
+    });
+
+    it("works out Draconic Resilience beside Unarmored Defense, and uses the highest", () => {
+      const draconic = (b: Build) => changeClass(b, b.classes.findIndex((c) => c.name === "Sorcerer"), { subclass: "Draconic Sorcery" });
+      // Monk 1 / Sorcerer 3: Monk 13, Draconic 10 + 2 + Cha 3 = 15.
+      const ms = draconic(multi(bare, ["Monk", 1], ["Sorcerer", 3]));
+      expect(ac(ms)).toMatchObject({ value: 15 });
+      expect(ac(ms).how).toContain("Draconic Resilience");
+      // Barbarian 1 / Sorcerer 3: Barbarian 15 and Draconic 15 tie; the Barbarian's (first) is kept.
+      expect(ac(draconic(multi(bare, ["Barbarian", 1], ["Sorcerer", 3])))).toMatchObject({ value: 15 });
+      // Not before Sorcerer level 3, and HP +1 per Sorcerer level from 3.
+      expect(ac(draconic(multi(bare, ["Monk", 1], ["Sorcerer", 2])))).toMatchObject({ value: 13 });
+      const plain = work(multi(bare, ["Monk", 1], ["Sorcerer", 3]), rules).hp.value;
+      expect(work(ms, rules).hp.value - plain).toBe(3);
+    });
+
+    it("marks Extra Attack from a second class as redundant, and Thirsting Blade beside it", () => {
+      const s = work(multi(fighter, ["Fighter", 5], ["Paladin", 5]), rules);
+      const extra = s.features.filter((f) => f.name === "Extra Attack");
+      expect(extra.map((f) => f.description)).toEqual(["", "Redundant: Extra Attack from two classes doesn't add up (you have it from Fighter 5)."]);
+      const blade = [{ name: "Thirsting Blade", source: "Warlock invocation", description: "" }];
+      expect(overlapNotes(blade, s)[0]).toContain("doesn't add an attack (you make 2)");
+      expect(overlapNotes(blade, work(multi(fighter, ["Fighter", 4], ["Warlock", 5]), rules))).toEqual([]);
+    });
+  });
+
+  it("keeps both classes when starting from a hand-made multiclass sheet", () => {
+    const b = startBuild({ ...blank, classes: [{ name: "Fighter", subclass: "", level: 3 }, { name: "Wizard", subclass: "", level: 2 }] }, rules);
+    expect(b.classes.map((c) => [c.name, c.level])).toEqual([["Fighter", 3], ["Wizard", 2]]);
+  });
+});
+
+describe("proficiencies", () => {
+  it("lists a tool once when the class and the background both give it", () => {
+    const rogue = withClasses({ ...fighter, background: "Wayfarer" }, [{ name: "Rogue", level: 1, subclass: "" }]);
+    expect(work(rogue, rules).proficiencies.tools).toBe("Thieves' Tools");
+  });
+});
+
+describe("unarmed strikes", () => {
+  it("deal 1 + Str, at least 0 (rules: Damage and Healing)", () => {
+    const weak = (str: number) => work(as({ ...fighter, method: "rolled", base: { ...fighter.base, str }, background_bonus: {} }, "Wizard"), rules).unarmed.damage;
+    expect(weak(8)).toBe("0 Bludgeoning");
+    expect(weak(3)).toBe("0 Bludgeoning");
+    expect(weak(12)).toBe("2 Bludgeoning");
+  });
+});
+
+describe("the Multiclass Spellcaster table", () => {
+  it("matches the SRD's, as transcribed in scripts/srd_sections", () => {
+    const md = readFileSync(new URL("../../../scripts/srd_sections/5.2.1-multiclassing.md", import.meta.url), "utf8");
+    const rows = [...md.matchAll(/^\| (\d+) \|((?: [\d—]+ \|){9})$/gm)].map((m) => m[2].split("|").map((x) => x.trim()).filter(Boolean)
+      .map((x) => (x === "—" ? 0 : Number(x))));
+    expect(rows).toHaveLength(20);
+    expect(MULTICLASS_SLOTS.map((r) => Array.from({ length: 9 }, (_, i) => r[i] ?? 0))).toEqual(rows);
   });
 });

@@ -18,7 +18,7 @@ places follow 2014, others 2024.
 |---|---|---|---|---|
 | 1 | Long rest gives back half the Hit Dice; 2024 gives back all | `game.py:292` | 2014 `rules/resting`; 2024 `rules/rules-glossary-long-rest` "all spent Hit Point Dice" | Fixed: 2024 regains all |
 | 2 | 2024 Paladin and Ranger have two 1st-level slots at level 1; the app gives none. `/slots` takes no edition | `rules.py:155`, `characters.tsx:551` | 2024 `classes/paladin`, `classes/ranger` | Fixed: `/slots` and auto-fill take the edition |
-| 3 | Warlock pact slots don't come back on a short rest (both editions) | `game.py:293-299`, `characters.tsx:558` | 2014/2024 `classes/warlock` | Fixed for single-class warlocks: slots refill on a short rest, and auto-fill now sets them from the SRD Warlock table. Multiclass Pact Magic needs separate slots (multiclassing isn't in the SRD) |
+| 3 | Warlock pact slots don't come back on a short rest (both editions) | `game.py:293-299`, `characters.tsx:558` | 2014/2024 `classes/warlock` | Fixed: Pact Magic slots refill on a short rest when no other class has Spellcasting (a Warlock alone, or with a Fighter, say), and auto-fill sets them from the SRD Warlock table at the Warlock's level. Beside another casting class, the builder keeps Pact Magic apart from the other slots (SRD 5.2.1 Multiclassing, Pact Magic) |
 | 4 | Encounter budget is the 2024 Low/Moderate/High table for every campaign; SRD 5.1 has no thresholds, so 2014 can't get its own. "Trivial" and "deadly" bands are the app's own, not SRD | `rules.py:69-78, 219-233`, `dm/encounter.tsx:14-28` | 2024 `rules/gameplay-toolbox-combat-encounters` | Labels say "Under half of Low" / "Above High"; tooltip explains the 2024 table is used for 2014 |
 | 5 | Exhaustion has no mechanical effect. 2024: −2×level to D20 tests, −5×level ft speed. 2014: the six-step table | `rules.py:176-216`, `lib/derive.ts:21-49` | `conditions/exhaustion` both | Fixed: 2024 −2×level on D20 Tests and speed; 2014 speed and −5 passives from level 1; effects listed on the sheet. 2024 passives left alone (our reading) |
 | 6 | 2014 Jack of All Trades should apply to initiative (a Dexterity check); 2024's is skill-only | `rules.py:209`, `derive.ts:41` | 2014 `classes/bard`, `rules/using-each-ability`; 2024 `classes/bard` | Fixed, plus plain ability checks (2014) |
@@ -50,5 +50,5 @@ damage dice; coin rates; `CR_XP` against stat blocks apart from #16.
 ## Not in the SRD (can't be verified from bundled data)
 
 `XP_BY_LEVEL`; point-buy costs and budget; the standard array; 4d6-drop-lowest for
-PCs; multiclass spell-slot rules and third casters; 2014 encounter thresholds and
+PCs; third casters; 2014 encounter thresholds and
 multipliers; coin weight; `CR_XP` for CR 18 and 25–29.

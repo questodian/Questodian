@@ -8,13 +8,27 @@ import { Icon } from "./icons";
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">;
 
-export function Field({ label, hint, className = "", children }: { label: ReactNode; hint?: string; className?: string; children: ReactNode }) {
+/**
+ * A labelled form field. Use `group` when the content is a readout with a
+ * button or several controls: a <label> would lend its text to the first
+ * control inside it (a button called "Level" instead of "Level up").
+ */
+export function Field({ label, hint, className = "", group = false, children }: {
+  label: ReactNode;
+  hint?: string;
+  className?: string;
+  group?: boolean;
+  children: ReactNode;
+}) {
+  const Tag = group ? "div" : "label";
+  // A group names itself after its label for screen readers, as a <label> does its control.
+  const groupProps = group ? { role: "group", "aria-label": typeof label === "string" ? label : undefined } : {};
   return (
-    <label className={`field ${className}`}>
+    <Tag className={`field ${className}`} {...groupProps}>
       <span>{label}</span>
       {children}
       {hint && <small>{hint}</small>}
-    </label>
+    </Tag>
   );
 }
 
@@ -73,7 +87,8 @@ export function TextArea({ value, onChange, rows = 4, ...rest }: Omit<TextareaHT
   return <textarea rows={rows} {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;
 }
 
-export type Option = string | [value: string, label: string];
+/** A value, or [value, label], or [value, label, disabled] (shown but can't be picked). */
+export type Option = string | [value: string, label: string] | [value: string, label: string, disabled: boolean];
 
 export function Select({ value, options, onChange, ...rest }: Omit<InputHTMLAttributes<HTMLSelectElement>, "value" | "onChange"> & {
   value: string;
@@ -83,8 +98,8 @@ export function Select({ value, options, onChange, ...rest }: Omit<InputHTMLAttr
   return (
     <select {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
       {options.map((o) => {
-        const [v, label] = Array.isArray(o) ? o : [o, o];
-        return <option key={v} value={v}>{label}</option>;
+        const [v, label, disabled] = Array.isArray(o) ? o : [o, o, false];
+        return <option key={v} value={v} disabled={!!disabled}>{label}</option>;
       })}
     </select>
   );

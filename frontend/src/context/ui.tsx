@@ -51,6 +51,8 @@ export interface ModalAction {
   danger?: boolean;
   /** Return false to keep the dialog open. */
   onClick?: () => unknown;
+  /** Shown but can't be pressed (nothing chosen yet, say). */
+  disabled?: boolean;
 }
 
 export function Modal({ title, children, actions = [], onClose }: {
@@ -90,6 +92,7 @@ export function Modal({ title, children, actions = [], onClose }: {
               type="button"
               key={a.label}
               className={a.primary ? "btn primary" : a.danger ? "btn danger" : "btn"}
+              disabled={a.disabled}
               onClick={async () => {
                 if ((await a.onClick?.()) !== false) onClose();
               }}

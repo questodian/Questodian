@@ -261,8 +261,8 @@ async fn derive(params: Params, Valid(character): Valid<Character>) -> Result<Js
 }
 
 async fn slots(Valid(body): Valid<ClassesIn>) -> Json<Value> {
-    let slots = if rules::is_warlock_only(&body.classes) {
-        rules::pact_slots(rules::total_level(&body.classes), body.edition)
+    let slots = if rules::slots_are_pact_magic(&body.classes, body.edition) {
+        rules::pact_slots(rules::warlock_level(&body.classes), body.edition)
     } else {
         rules::spell_slots_for(&body.classes, body.edition)
     };
@@ -721,7 +721,7 @@ async fn export_one(
     let text = match kind {
         Kind::Characters => {
             let character: Character = serde_json::from_value(doc).expect("normalized records fit their schema");
-            let edition = game::edition_of(&mut repo, &character.campaign_id).await?;
+            let edition = game::character_edition(&mut repo, &character).await?;
             transfer::character_markdown(&character, edition)
         }
         Kind::Sessions => {

@@ -5,8 +5,19 @@
 const esc = (s: string) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-const DICE_RE = /(^|[^\w/])((?:\d{1,3})?d(?:\d{1,3}|%)(?:\s?[+−-]\s?\d{1,3}(?!\s?d\d))?)(?![\w])/g;
+// A sign may be a hyphen, a minus sign or an en dash (the SRD uses all three: "1d4 – 1").
+const DICE_RE = /(^|[^\w/])((?:\d{1,3})?d(?:\d{1,3}|%)(?:\s?[+−–-]\s?\d{1,3}(?!\s?d\d))?)(?![\w])/g;
 const TO_HIT_RE = /(^|[^\w])([+-]\d{1,2}) to hit/g;
+// Dice that are damage: "7 (2d6 + 6) Slashing damage", "takes 8d6 fire damage". Damage is never
+// below 0 (SRD 5.2.1 rules/playing-the-game-damage-and-healing; 5.1 rules/damage-and-healing),
+// so these roll as max(0, …). Other dice (Hit Points, "1d4 for each") roll as written.
+const DAMAGE_TYPE = "(?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)";
+// After the dice (emphasis markers taken out): ")", then "points of", "extra", one damage type or a
+// choice of them ("Necrotic or Radiant", "Acid, Cold, or Fire"), then "damage".
+const DAMAGE_AFTER_RE = new RegExp(
+  `^\\)?\\s*(?:points of\\s+)?(?:extra\\s+)?(?:${DAMAGE_TYPE}(?:\\s*,\\s*(?:or\\s+)?${DAMAGE_TYPE})*(?:,?\\s+or\\s+${DAMAGE_TYPE})?\\s+)?(?:extra\\s+)?damage\\b`,
+  "i",
+);
 // 2024 stat blocks: "Melee Attack Roll: +3", and the shorthand "Melee +5, reach 5 ft."
 const ATTACK_ROLL_RE = /((?:Attack Roll|Melee|Ranged):?[_*]*\s+)([+\u2212-]\d{1,2})(?=[\s,.;)]|$)/g;
 const DC_RE = /\bDC\s?(\d{1,2})\b/g;
@@ -25,9 +36,11 @@ function diceify(text: string) {
     .replace(TO_HIT_RE, (_, pre, bonus) => `${pre}${hold(rollButton(bonus))} to hit`)
     .replace(ATTACK_ROLL_RE, (_, pre, bonus) => `${pre}${hold(rollButton(bonus))}`)
     .replace(DC_RE, (m) => hold(`<span class="dc-chip">${m}</span>`))
-    .replace(DICE_RE, (_, pre, expr: string) => {
-      const clean = expr.replace(/\s/g, "").replace("−", "-");
-      return `${pre}<button type="button" class="dice-link" data-roll="${clean}" title="Roll ${clean}">${expr}</button>`;
+    .replace(DICE_RE, (match: string, pre: string, expr: string, at: number, all: string) => {
+      const clean = expr.replace(/\s/g, "").replace(/[−–]/g, "-");
+      const damage = DAMAGE_AFTER_RE.test(all.slice(at + match.length, at + match.length + 80).replace(/[*_]/g, ""));
+      const roll = damage ? `max(0, ${clean})` : clean;
+      return `${pre}<button type="button" class="dice-link" data-roll="${roll}" title="Roll ${clean}${damage ? " (damage: never below 0)" : ""}">${expr}</button>`;
     })
     .replace(/\u0001(\d+)\u0001/g, (_, i) => held[Number(i)]);
 }

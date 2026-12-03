@@ -162,11 +162,18 @@ fn fits(value: &Value, examples: &[&Value], field: &str) -> std::result::Result<
 /// Whether the character builder works out this character: it has a class from the rules data
 /// (with the edits) and isn't edited by hand. Such a character follows the 2024 rules.
 pub fn builds(build: &indexmap::IndexMap<String, Value>, overrides: &[Override]) -> bool {
-    let Some(class) = build.get("class").and_then(Value::as_str).filter(|c| !c.is_empty()) else { return false };
+    let Some(class) = starting_class(build) else { return false };
     if build.get("manual").and_then(Value::as_bool) == Some(true) {
         return false;
     }
     merged(overrides)["classes"].as_array().into_iter().flatten().any(|c| name_of(c) == class)
+}
+
+/// The class a build starts with: the first of `classes`, or `class` in a build saved before
+/// builds had a list of classes.
+fn starting_class(build: &indexmap::IndexMap<String, Value>) -> Option<&str> {
+    let first = build.get("classes").and_then(Value::as_array).and_then(|c| c.first()).and_then(|c| c.get("name"));
+    first.or_else(|| build.get("class")).and_then(Value::as_str).filter(|c| !c.is_empty())
 }
 
 /// Whether two values are the same kind: both objects, lists, numbers, text or true/false.
@@ -197,9 +204,13 @@ pub fn merged(overrides: &[Override]) -> Value {
             .collect();
         let mut hidden_here = Vec::new();
         for o in overrides.iter().filter(|o| o.kind == kind) {
-            // An entry that isn't an object (a damaged edit) can't be one: it's passed over.
-            if o.data.as_ref().is_some_and(|d| !d.is_object()) {
-                continue;
+            // An entry that isn't an object, or doesn't have the shape the builder reads (a damaged
+            // edit, or one from another device: sync stores them as they come), is passed over.
+            if let Some(data) = &o.data {
+                let examples: Vec<&Value> = bundled()[kind].as_array().into_iter().flatten().collect();
+                if !data.is_object() || fits(data, &examples, kind).is_err() {
+                    continue;
+                }
             }
             let at = entries.iter().position(|e| name_of(e) == o.key);
             match (&o.data, at) {
@@ -294,22 +305,93 @@ mod tests {
         assert!(
             check("settings", "point_buy", Some(json!({"budget": 30, "min": 8, "max": 15, "costs": {"8": 0}}))).is_ok()
         );
+        // A class's multiclassing fields are needed like the rest, in their shape.
+        assert!(with(&|e| e.as_object_mut().unwrap().remove("multiclass").map(|_| ()).unwrap()).is_err());
+        assert!(with(&|e| e["multiclass"]["skill_picks"] = json!("one")).is_err());
         let pack = json!({"weight": 30, "cost": "5 GP", "kind": "Gear", "note": ""});
         assert!(check("items", "Big Pack", Some(pack)).is_ok(), "a whole number for a weight");
     }
 
+    /// Each class's multiclassing proficiencies are the SRD's own words: its "As a Multiclass
+    /// Character" list in the class's reference entry (SRD 5.2.1), and its primary ability.
+    #[test]
+    fn multiclass_proficiencies_match_the_srd() {
+        let tidy = |t: &str| t.replace(['\u{2019}', '\u{2018}'], "'").split_whitespace().collect::<Vec<_>>().join(" ");
+        for class in bundled()["classes"].as_array().unwrap() {
+            let name = name_of(class);
+            let entry =
+                crate::srd::get(crate::schemas::Edition::E2024, &format!("classes/{}", name.to_lowercase())).unwrap();
+            let body = tidy(&entry.body.unwrap_or_default());
+            let start = body.find("As a Multiclass Character").unwrap_or_else(|| panic!("{name}: no multiclass list"));
+            let list = &body[start..(start + 600).min(body.len())];
+            // Ours is the SRD's list from "Hit Point Die" on.
+            let ours = tidy(class["multiclass"]["text"].as_str().unwrap());
+            let ours = ours.trim_end_matches('.');
+            assert!(list.contains(ours), "{name}: {ours:?} not in {list:?}");
+            // And what the builder reads agrees with those words.
+            let mc = &class["multiclass"];
+            let says = |w: &str| ours.contains(w);
+            assert_eq!(mc["martial_weapons"].as_bool(), Some(says("Martial weapons")), "{name}");
+            let armor = &mc["armor_training"];
+            assert_eq!(armor["light"].as_bool(), Some(says("Light")), "{name}");
+            assert_eq!(armor["medium"].as_bool(), Some(says("Medium")), "{name}");
+            assert_eq!(armor["shield"].as_bool(), Some(says("Shields")), "{name}");
+            assert_eq!(mc["skill_picks"].as_i64(), Some(i64::from(says("one skill"))), "{name}");
+            let any_skill = says("one skill of your choice,") || ours.ends_with("one skill of your choice");
+            assert_eq!(
+                mc["skill_options"] == json!("any"),
+                any_skill || says("skill of your choice, proficiency with one Musical"),
+                "{name}"
+            );
+            assert_eq!(
+                mc["tools_text"].as_str().is_some_and(|t| !t.is_empty()),
+                says("Tools") || says("Instrument"),
+                "{name}"
+            );
+            let line =
+                body.split("Primary Ability:**").nth(1).unwrap_or("").split("**").next().unwrap_or("").to_lowercase();
+            for a in class["primary_abilities"].as_array().unwrap() {
+                assert!(line.contains(a.as_str().unwrap()), "{name}: primary {a} not in {line:?}");
+            }
+            assert_eq!(class["primary_any"].as_bool(), Some(line.contains(" or ")), "{name}: {line:?}");
+        }
+    }
+
+    #[test]
+    fn a_build_with_several_classes_is_built_by_its_first() {
+        let build =
+            |v: Value| v.as_object().unwrap().clone().into_iter().collect::<indexmap::IndexMap<String, Value>>();
+        assert!(builds(&build(json!({"class": "Fighter", "level": 3})), &[]), "from before multiclassing");
+        let several = json!({"class": "", "level": 5, "classes": [{"name": "Fighter", "level": 3}, {"name": "Wizard", "level": 2}]});
+        assert!(builds(&build(several), &[]));
+        assert!(!builds(&build(json!({"class": "", "classes": []})), &[]));
+        assert!(!builds(&build(json!({"class": "Fighter", "manual": true})), &[]));
+    }
+
     #[test]
     fn edits_replace_add_and_hide() {
+        let bundled_class =
+            |name: &str| bundled()["classes"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap().clone();
+        let mut fighter = bundled_class("Fighter");
+        fighter["hit_die"] = json!(12);
+        let mut gunslinger = bundled_class("Rogue");
+        gunslinger["name"] = json!("Gunslinger");
+        // From another device by sync (not checked as it's stored): not the shape the builder reads.
+        let mut broken = bundled_class("Barbarian");
+        broken["primary_abilities"] = json!("str");
         let merged = merged(&[
-            edit("classes", "Fighter", Some(json!({"name": "Fighter", "hit_die": 12}))),
-            edit("classes", "Gunslinger", Some(json!({"name": "Gunslinger", "hit_die": 8}))),
+            edit("classes", "Fighter", Some(fighter)),
+            edit("classes", "Gunslinger", Some(gunslinger)),
+            edit("classes", "Barbarian", Some(broken)),
             edit("classes", "Wizard", None),
             edit("settings", "score_cap", Some(json!(22))),
         ]);
         let classes = merged["classes"].as_array().unwrap();
         let find = |name: &str| classes.iter().find(|c| c["name"] == name).cloned();
-        assert_eq!(find("Fighter").unwrap(), json!({"name": "Fighter", "hit_die": 12, "source": "edited"}));
+        let fighter = find("Fighter").unwrap();
+        assert_eq!((fighter["hit_die"].clone(), fighter["source"].clone()), (json!(12), json!("edited")));
         assert_eq!(find("Gunslinger").unwrap()["source"], "added");
+        assert_eq!(find("Barbarian").unwrap()["source"], "bundled", "the broken edit is passed over");
         assert_eq!(find("Bard").unwrap()["source"], "bundled");
         assert!(find("Wizard").is_none());
         assert_eq!(merged["hidden"], json!({"classes": ["Wizard"]}));

@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::schemas::{Character, ClassLevel, Edition, SkillProficiency};
+use crate::schemas::{Character, ClassLevel, Edition, HitDice, SkillProficiency};
 
 pub const ABILITIES: [&str; 6] = ["str", "dex", "con", "int", "wis", "cha"];
 
@@ -229,6 +229,46 @@ pub fn hit_die(class: &str) -> Option<i64> {
     HIT_DICE.iter().find(|(c, _)| *c == class).map(|(_, die)| *die)
 }
 
+/// A character's Hit Point Dice by size, biggest first: (sides, how many, how many are left).
+/// `total` is "3d10 + 2d6"; what's left is `by_die` where it covers every size, else `remaining`
+/// shared out biggest dice first (a record from before `by_die`, or one a version without it saved).
+pub fn hit_dice_pools(hd: &HitDice) -> Vec<(i64, i64, i64)> {
+    let mut pools: Vec<(i64, i64)> = Vec::new();
+    for part in hd.total.split('+') {
+        let Some((count, sides)) = part.trim().split_once(['d', 'D']) else { continue };
+        let (Ok(count), Ok(sides)) = (count.trim().parse::<i64>(), sides.trim().parse::<i64>()) else { continue };
+        if count <= 0 || sides <= 0 {
+            continue;
+        }
+        match pools.iter_mut().find(|(s, _)| *s == sides) {
+            Some(pool) => pool.1 += count,
+            None => pools.push((sides, count)),
+        }
+    }
+    pools.sort_by_key(|pool| std::cmp::Reverse(pool.0));
+    let known = pools.iter().all(|(sides, _)| hd.by_die.contains_key(&format!("d{sides}")));
+    let mut left = hd.remaining.max(0);
+    pools
+        .into_iter()
+        .map(|(sides, count)| {
+            let here = if known {
+                hd.by_die[&format!("d{sides}")].clamp(0, count)
+            } else {
+                let take = left.min(count);
+                left -= take;
+                take
+            };
+            (sides, count, here)
+        })
+        .collect()
+}
+
+/// The Hit Dice with what's left of each size set, and `remaining` their sum.
+pub fn set_hit_dice_left(hd: &mut HitDice, left: &[(i64, i64, i64)]) {
+    hd.by_die = left.iter().map(|(sides, _, here)| (format!("d{sides}"), *here)).collect();
+    hd.remaining = left.iter().map(|(_, _, here)| here).sum();
+}
+
 /// Total of all class levels; a total of 0 counts as level 1.
 pub fn total_level(classes: &[ClassLevel]) -> i64 {
     match classes.iter().map(|c| c.level).sum::<i64>() {
@@ -239,21 +279,28 @@ pub fn total_level(classes: &[ClassLevel]) -> i64 {
 
 /// Combined caster level for the slot table.
 ///
-/// Single-class half casters round up: from 2nd level in 2014 (classes/paladin), from
-/// 1st level in 2024, where a level 1 Paladin or Ranger has two 1st-level slots.
-/// Multiclass characters add full levels and half of each half-caster level, rounded down.
+/// With one spellcasting class (whatever other classes there are), that class's own table:
+/// half casters round up, from 2nd level in 2014 (classes/paladin), from 1st level in 2024,
+/// where a level 1 Paladin or Ranger has two 1st-level slots. With two or more, the Multiclass
+/// Spellcaster table: full levels plus half of each half-caster level, rounded down in SRD 5.1
+/// and up in SRD 5.2.1 (Multiclassing: Spell Slots).
 pub fn caster_level(classes: &[ClassLevel], edition: Edition) -> i64 {
-    let single_class = classes.len() == 1;
-    classes
+    let casters: Vec<(&ClassLevel, Caster)> = classes
         .iter()
-        .map(|c| match caster_kind(&c.name) {
-            Some(Caster::Full) => c.level,
-            Some(Caster::Half) if single_class => {
+        .filter(|c| has_spellcasting(c, edition))
+        .filter_map(|c| caster_kind(&c.name).map(|kind| (c, kind)))
+        .collect();
+    let multiclass = casters.len() > 1;
+    casters
+        .into_iter()
+        .map(|(c, kind)| match kind {
+            Caster::Full => c.level,
+            Caster::Half if multiclass && edition == Edition::E2014 => c.level / 2,
+            Caster::Half if multiclass => (c.level + 1) / 2,
+            Caster::Half => {
                 let casts = c.level >= 2 || edition == Edition::E2024;
                 if casts { (c.level + 1) / 2 } else { 0 }
             }
-            Some(Caster::Half) => c.level / 2,
-            None => 0,
         })
         .sum()
 }
@@ -263,7 +310,7 @@ pub fn spell_slots_for(classes: &[ClassLevel], edition: Edition) -> Vec<i64> {
     if level <= 0 { Vec::new() } else { SPELL_SLOTS[level.min(20) as usize].to_vec() }
 }
 
-/// Pact Magic slots for a single-class warlock of `level`, from the SRD's Warlock table
+/// Pact Magic slots at a Warlock level (`warlock_level` for a multiclass character), from the SRD's Warlock table
 /// (index 0 is 1st-level slots; trailing levels without slots are left off).
 pub fn pact_slots(level: i64, edition: Edition) -> Vec<i64> {
     let level = level.clamp(1, 20).to_string();
@@ -276,9 +323,25 @@ pub fn pact_slots(level: i64, edition: Edition) -> Vec<i64> {
     slots
 }
 
-/// A single-class warlock, whose slots (Pact Magic) all come back on a short rest.
-pub fn is_warlock_only(classes: &[ClassLevel]) -> bool {
-    !classes.is_empty() && classes.iter().all(|c| c.name.eq_ignore_ascii_case("warlock"))
+/// Whether a class has the Spellcasting feature at its level: a 2014 Paladin or Ranger only from
+/// 2nd level (classes/paladin, classes/ranger in SRD 5.1). Pact Magic isn't Spellcasting.
+pub fn has_spellcasting(class: &ClassLevel, edition: Edition) -> bool {
+    match caster_kind(&class.name) {
+        Some(Caster::Half) => class.level >= 2 || edition == Edition::E2024,
+        Some(Caster::Full) => true,
+        None => false,
+    }
+}
+
+/// A warlock with no class that has Spellcasting (Warlock alone, or with a Fighter, say): the
+/// sheet's spell slots are its Pact Magic slots, and they all come back on a short rest.
+pub fn slots_are_pact_magic(classes: &[ClassLevel], edition: Edition) -> bool {
+    warlock_level(classes) > 0 && !classes.iter().any(|c| has_spellcasting(c, edition))
+}
+
+/// The character's Warlock level (0 without one).
+pub fn warlock_level(classes: &[ClassLevel]) -> i64 {
+    classes.iter().filter(|c| c.name.eq_ignore_ascii_case("warlock")).map(|c| c.level).sum()
 }
 
 // --------------------------------------------------------------------------- exhaustion
@@ -534,6 +597,56 @@ mod tests {
         assert_eq!(spell_slots_for(&classes(&[("Paladin", 20)]), e14), [4, 3, 3, 3, 2]);
         // Multiclass: wizard 3 + paladin 4 is caster level 3 + 2 = 5.
         assert_eq!(spell_slots_for(&classes(&[("Wizard", 3), ("Paladin", 4)]), e14), [4, 3, 2]);
+        // The SRDs' example, Ranger 4 / Sorcerer 3: caster level 5 in both editions.
+        assert_eq!(spell_slots_for(&classes(&[("Ranger", 4), ("Sorcerer", 3)]), e14), [4, 3, 2]);
+        assert_eq!(spell_slots_for(&classes(&[("Ranger", 4), ("Sorcerer", 3)]), Edition::E2024), [4, 3, 2]);
+        // Half-caster levels round down in 2014 and up in 2024: Paladin 3 / Wizard 1 is 1 + 1 = 2,
+        // or 2 + 1 = 3.
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 3), ("Wizard", 1)]), e14), [3]);
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 3), ("Wizard", 1)]), Edition::E2024), [4, 2]);
+        // One spellcasting class among others uses its own table: Paladin 4 / Fighter 3 has a
+        // level 4 Paladin's slots, not half of them.
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 4), ("Fighter", 3)]), e14), [3]);
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 1), ("Fighter", 3)]), e14), Vec::<i64>::new());
+        assert_eq!(spell_slots_for(&classes(&[("Ranger", 5), ("Rogue", 2)]), Edition::E2024), [4, 2]);
+        // Warlocks use Pact Magic, so they don't count: Warlock 3 / Paladin 2 is the Paladin's own.
+        assert_eq!(spell_slots_for(&classes(&[("Warlock", 3), ("Paladin", 2)]), e14), [2]);
+        // A 2014 Paladin or Ranger gets Spellcasting at 2nd level: at 1st it isn't a second
+        // spellcasting class, so Paladin 3 / Ranger 1 has the Paladin's own slots.
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 3), ("Ranger", 1)]), e14), [3]);
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 5), ("Ranger", 1)]), e14), [4, 2]);
+        assert_eq!(spell_slots_for(&classes(&[("Paladin", 3), ("Ranger", 1)]), Edition::E2024), [4, 2]);
+    }
+
+    #[test]
+    fn hit_dice_by_size() {
+        let hd = |total: &str, remaining: i64, by_die: &[(&str, i64)]| HitDice {
+            total: total.into(),
+            remaining,
+            by_die: by_die.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+        };
+        assert_eq!(hit_dice_pools(&hd("3d10 + 2d6", 5, &[("d10", 1), ("d6", 2)])), [(10, 3, 1), (6, 2, 2)]);
+        // From before by_die (or saved by a version without it): the remaining dice, biggest first.
+        assert_eq!(hit_dice_pools(&hd("2d6 + 3d10", 4, &[])), [(10, 3, 3), (6, 2, 1)]);
+        // The same size twice pools together; what's left can't exceed the dice.
+        assert_eq!(hit_dice_pools(&hd("2d8 + 1d8", 9, &[("d8", 9)])), [(8, 3, 3)]);
+        assert!(hit_dice_pools(&hd("5", 5, &[])).is_empty());
+        let mut out = hd("3d10 + 2d6", 0, &[]);
+        set_hit_dice_left(&mut out, &[(10, 3, 2), (6, 2, 1)]);
+        assert_eq!((out.remaining, out.by_die.get("d6").copied()), (3, Some(1)));
+    }
+
+    #[test]
+    fn pact_magic_slots() {
+        let e = Edition::E2024;
+        assert!(slots_are_pact_magic(&classes(&[("Warlock", 3)]), e));
+        assert!(slots_are_pact_magic(&classes(&[("Warlock", 3), ("Fighter", 2)]), e), "a class without Spellcasting");
+        assert!(!slots_are_pact_magic(&classes(&[("Warlock", 3), ("Wizard", 1)]), e));
+        assert!(!slots_are_pact_magic(&classes(&[("Fighter", 3)]), e));
+        // A 2014 Paladin 1 has no Spellcasting yet.
+        assert!(slots_are_pact_magic(&classes(&[("Warlock", 2), ("Paladin", 1)]), Edition::E2014));
+        assert_eq!(warlock_level(&classes(&[("Fighter", 2), ("Warlock", 3)])), 3);
+        let e14 = Edition::E2014;
         // 2024 Paladins and Rangers cast from level 1.
         assert_eq!(spell_slots_for(&classes(&[("Paladin", 1)]), Edition::E2024), [2]);
         assert_eq!(spell_slots_for(&classes(&[("Ranger", 3)]), Edition::E2024), [3]);

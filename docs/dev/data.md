@@ -17,8 +17,9 @@ never from memory. `crates/core/src/srd.rs` loads and searches the SRD files;
 ## The SRD files
 
 Both come from [5e-bits/5e-database](https://github.com/5e-bits/5e-database) (MIT). For SRD 5.2.1,
-the rules prose (Playing the Game, the Rules Glossary and the Gameplay Toolbox) isn't in that
-dataset, so it's taken from a Markdown copy of the SRD 5.2.1.
+the rules prose (Playing the Game, the Rules Glossary and the Gameplay Toolbox) and each class's
+"Becoming a…" text (what it gives at level 1 and as a multiclass) aren't in that dataset, so they're
+taken from a Markdown copy of the SRD 5.2.1, kept with the character sheet below.
 
 ```bash
 git clone --depth 1 https://github.com/5e-bits/5e-database.git
@@ -31,6 +32,10 @@ python3 scripts/build_srd.py path/to/5e-database
 ```bash
 python3 scripts/build_srd_2024.py path/to/5e-database path/to/SRD-5.2.1.md
 ```
+
+Sections neither source has, such as Multiclassing, are transcribed from the official SRD PDFs
+into `scripts/srd_sections/` (its README lists them and where they're from), and both scripts add
+them as rules entries.
 
 Each file is a list of entries (category, name, summary, tags, a Markdown body, and a `data` object
 with the numbers features need, such as a monster's AC or a spell's level), plus the licence
@@ -53,6 +58,13 @@ privately:
 ```bash
 python3 scripts/build_rules_2024.py path/to/character-sheet
 ```
+
+Each class also has its multiclassing facts from SRD 5.2.1: `primary_abilities` (with
+`primary_any` for the Fighter's Strength or Dexterity) and `multiclass`, what it gives as a later
+class. They're in `scripts/build_rules_2024.py` (`MULTICLASS`). Like every field, an edit
+must have them: one saved without them (from before they existed) is passed over, and the class
+needs editing again. A test (`builder.rs`) checks every class's against the SRD's own words. Edits
+that arrive from another device without the shape the builder reads are passed over too.
 
 Anyone can change it in the app instead (**Characters → Rules data**). Those edits are stored in
 the database (`rule_overrides`), included in backups, and checked against the shape of the bundled

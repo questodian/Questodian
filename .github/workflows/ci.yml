@@ -130,6 +130,11 @@ jobs:
           curl -sf localhost:8765/ | grep -q "<title>Questodian"
           curl -sf "localhost:8765/api/srd/search?q=goblin&category=monsters" | grep -q '"monsters/goblin"'
           curl -sf -X POST localhost:8765/api/characters -H 'content-type: application/json' -d '{"name":"CI"}' | grep -q '"CI"'
+      # The character builder's multiclassing screens in Chromium, on its own server and data
+      # folder: crates/web/smoke/multiclass.py.
+      - run: pip install playwright==1.65.2 && python -m playwright install --with-deps chromium
+      - run: python -u crates/web/smoke/multiclass.py
+        timeout-minutes: 10
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: questodian-cli-linux-x64

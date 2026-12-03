@@ -11,7 +11,9 @@ React + TypeScript UI (`frontend/`, Vite) on a Rust backend, in a Cargo workspac
 - `crates/web`: the core in WebAssembly for the browser version (`make wasm`), answering the API in a Web Worker with SQLite in browser storage (OPFS).
 - `src-tauri`: the Tauri 2 desktop app, serving the router to its window through its `questodian://` scheme.
 
-The first version of Questodian was Python (FastAPI, SQLAlchemy, Alembic); it was retired after the Rust port reached parity. Its databases, backups and exports must keep working: the schema version stays in `alembic_version`, and the lenient input rules in `schemas.rs` match what it accepted. Background and decisions: `docs/rust-port.md`. Next: an iPad version as an offline web app (PWA) on the `pwa` branch, with `ipad` (Tauri mobile) kept as the alternative.
+The first version of Questodian was Python (FastAPI, SQLAlchemy, Alembic); it was retired after the Rust port reached parity. Its databases, backups and exports must keep working: the schema version stays in `alembic_version`, and the lenient input rules in `schemas.rs` match what it accepted. Background and decisions: `docs/rust-port.md`. The web version (installable and offline, for iPads and tablets) is at https://questodian.github.io/Questodian/, deployed by the Release workflow; the `ipad` branch (Tauri mobile) is kept as an alternative.
+
+The repository is `questodian/Questodian` on GitHub, in its own organisation so the web version has its own origin (browser storage). It moved from `veloxity343/Questodian` on 2026-11-30: never create a repository at the old address, as that ends GitHub's redirects from it.
 
 ## Commands
 
@@ -38,6 +40,7 @@ The first version of Questodian was Python (FastAPI, SQLAlchemy, Alembic); it wa
 - Never invent APIs, config options, crate/package versions, file paths or command flags. Check them (use `docs-checker` for external libraries).
 - Never say something works, passes or builds unless you ran it and saw the result. Quote the real output. Report failures as failures.
 - D&D rules come only from the bundled SRD data (`data/srd*.json.gz`), for the right edition, never from memory. Use `rules-lawyer` for any rule, number or stat block. If the SRD doesn't cover it, say so. The app ships SRD content (CC BY 4.0) and the user's own homebrew. The one exception, by the user's choice: the character builder's rules data (`data/rules-2024.json.gz`) includes some 2024 backgrounds and origin feats from outside the SRD, carried over from their own character sheet. They're marked `"srd": false` in the data and tagged "not SRD" on the Rules data page (not in the builder's lists). Don't add other non-SRD content without asking. No Wizards of the Coast product identity.
+- The data files are built by `scripts/` (`docs/dev/data.md`): from 5e-bits/5e-database, the SRD 5.2.1 Markdown and the character sheet in the user's private `dnd` repo (ask before using it), and `scripts/srd_sections/` for sections those lack, transcribed from the official SRD PDFs. Fix the script and rebuild rather than editing a data file; check what the rebuild changed before committing.
 
 ### Project conventions
 
@@ -48,13 +51,33 @@ The first version of Questodian was Python (FastAPI, SQLAlchemy, Alembic); it wa
 
 ## Agents (`.claude/agents/`)
 
-Use these to check work independently before reporting it as done:
+Use these to plan work, check it, and audit it independently, so problems are caught before the user has to find them. Run several at once when they're independent.
+
+**Engineering**
+
+| Agent | Use it when |
+|---|---|
+| `architect` | Starting a feature or changing a data shape, file format or shared component: maps what it touches, older versions and sync, and the user's decisions |
+| `code-reviewer` | Before committing a non-trivial change |
+| `verifier` | Before saying anything works, and before every commit |
+| `test-engineer` | After a feature works, to lock it in with unit and browser tests; when CI is flaky |
+| `data-guardian` | Any change to the schema, migrations, data folder, backups or import/export |
+| `docs-checker` | Before relying on a library API, version or platform behaviour you haven't confirmed |
+
+**D&D rules and logic**
 
 | Agent | Use it when |
 |---|---|
 | `rules-lawyer` | Any D&D rule, number, stat block or encounter maths the code or content depends on |
-| `code-reviewer` | Before committing a non-trivial change |
-| `verifier` | Before saying anything works, and before every commit |
+| `rules-designer` | Designing or reviewing a rules-driven feature: every case and interaction, what the sheet must enforce, what to do where the SRD is silent |
+
+**Testing and audit**
+
+| Agent | Use it when |
+|---|---|
 | `ui-tester` | After any UI change, to see it working in a real browser |
-| `data-guardian` | Any change to the schema, migrations, data folder, backups or import/export |
-| `docs-checker` | Before relying on a library API, version or platform behaviour you haven't confirmed |
+| `ux-reviewer` | After a UI change works: usability, consistency, wording, accessibility, phone and tablet, both themes |
+| `security-auditor` | Changes to networking, sign-in, sync, rendering user content, CI or releases; and in each feature audit |
+| `consistency-auditor` | In each feature audit, and after folding in another branch: duplicated logic, parallel solutions, leftovers, drift |
+
+**When:** plan a feature with `architect` (and `rules-designer` when rules drive it); check as you build with `verifier`, `code-reviewer`, `rules-lawyer`, `data-guardian` and `ui-tester`. The **feature audit** (`consistency-auditor`, `security-auditor`, `ux-reviewer` for UI, `test-engineer`, and the reviewers again on what changed since they last looked) runs once per feature, after the user says they're satisfied with it, not mid-feature: it costs session credits.

@@ -131,6 +131,61 @@ async fn resources_come_back_on_the_right_rest() {
 }
 
 #[tokio::test]
+async fn pact_magic_slots_come_back_on_a_short_rest_beside_a_class_without_spells() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    let slots = json!({"2": {"max": 2, "used": 2}});
+    for (classes, back) in [
+        (json!([{"name": "Warlock", "level": 3}, {"name": "Fighter", "level": 2}]), 0),
+        (json!([{"name": "Warlock", "level": 3}, {"name": "Wizard", "level": 2}]), 2),
+    ] {
+        let body = json!({"name": "Caster", "classes": classes, "hp": {"max": 20, "current": 20, "temp": 0},
+            "spellcasting": {"ability": "cha", "slots": slots, "spells": []}});
+        let (status, ch) = call(&router, Method::POST, "/api/characters", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{ch}");
+        let id = ch["id"].as_str().unwrap();
+        let (_, ch) =
+            call(&router, Method::POST, &format!("/api/characters/{id}/rest"), Some(json!({"type": "short"}))).await;
+        assert_eq!(ch["spellcasting"]["slots"]["2"]["used"], back, "{classes}");
+    }
+    // And their number is by Warlock level, not the whole character's.
+    let body =
+        json!({"classes": [{"name": "Warlock", "level": 3}, {"name": "Fighter", "level": 2}], "edition": "2024"});
+    let (_, out) = call(&router, Method::POST, "/api/slots", Some(body)).await;
+    assert_eq!(out["slots"], json!([0, 2]), "{out}");
+}
+
+#[tokio::test]
+async fn a_long_rest_gives_back_hit_dice_by_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let router = app(dir.path()).await;
+    // Fighter 3 / Wizard 2 with every die spent: 3d10 and 2d6.
+    let spent = json!({"total": "3d10 + 2d6", "remaining": 0, "by_die": {"d10": 0, "d6": 0}});
+    let body = json!({"name": "Tired", "classes": [{"name": "Fighter", "level": 3}, {"name": "Wizard", "level": 2}],
+        "hp": {"max": 30, "current": 5, "temp": 0}, "hit_dice": spent});
+    let (status, ch) = call(&router, Method::POST, "/api/characters", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{ch}");
+    let id = ch["id"].as_str().unwrap();
+    // No campaign: the 2014 rules. Half of 5 dice, at least one: 2, the biggest first.
+    let (_, ch) =
+        call(&router, Method::POST, &format!("/api/characters/{id}/rest"), Some(json!({"type": "long"}))).await;
+    assert_eq!(ch["hit_dice"], json!({"total": "3d10 + 2d6", "remaining": 2, "by_die": {"d10": 2, "d6": 0}}));
+    let (_, ch) =
+        call(&router, Method::POST, &format!("/api/characters/{id}/rest"), Some(json!({"type": "long"}))).await;
+    assert_eq!(ch["hit_dice"]["by_die"], json!({"d10": 3, "d6": 1}));
+    // A 2024 campaign: all of them.
+    let (_, campaign) =
+        call(&router, Method::POST, "/api/campaigns", Some(json!({"name": "New", "edition": "2024"}))).await;
+    let mut ch = ch;
+    ch["campaign_id"] = campaign["id"].clone();
+    ch["hit_dice"] = spent.clone();
+    call(&router, Method::PUT, &format!("/api/characters/{id}"), Some(ch)).await;
+    let (_, ch) =
+        call(&router, Method::POST, &format!("/api/characters/{id}/rest"), Some(json!({"type": "long"}))).await;
+    assert_eq!(ch["hit_dice"], json!({"total": "3d10 + 2d6", "remaining": 5, "by_die": {"d10": 3, "d6": 2}}));
+}
+
+#[tokio::test]
 async fn reimporting_a_backup_doesnt_leave_old_images_behind() {
     let dir = tempfile::tempdir().unwrap();
     let router = app(dir.path()).await;
@@ -314,13 +369,13 @@ async fn files_from_a_newer_version_are_refused() {
         &router,
         Method::POST,
         "/api/import",
-        Some(json!({"format": "questodian", "version": 4, "collections": {}})),
+        Some(json!({"format": "questodian", "version": 5, "collections": {}})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(error.to_string().contains("newer version"), "{error}");
     let (_, bundle) = call(&router, Method::GET, "/api/export", None).await;
-    assert_eq!(bundle["version"], 3);
+    assert_eq!(bundle["version"], 4);
 }
 
 #[tokio::test]
