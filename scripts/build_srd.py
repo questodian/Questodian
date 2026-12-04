@@ -279,8 +279,51 @@ def build_monsters(src):
     return out
 
 
+# Features 5e-database lists without their subclass (SRD 5.1 puts Supreme Healing in the Life Domain).
+SUBCLASS_OF = {"supreme-healing": "life"}
+
+
+def option_lists(features) -> dict[str, list]:
+    """The options under a "choose one" feature (Eldritch Invocations, Pact Boon, Fighting Style,
+    Metamagic), keyed by that feature's index. 5e-database links most of them with `parent`, and
+    Metamagic's by the feature's own list of options (Twinned Spell has no parent)."""
+    options = defaultdict(list)
+    for f in features.values():
+        if f.get("parent"):
+            options[f["parent"]["index"]].append(f)
+    for f in features.values():
+        choice = (f.get("feature_specific") or {}).get("subfeature_options") or {}
+        for o in (choice.get("from") or {}).get("options", []):
+            child = features.get(o.get("item", {}).get("index"))
+            if child and child not in options[f["index"]]:
+                options[f["index"]].append(child)
+    for kids in options.values():
+        kids.sort(key=lambda f: (f["level"], f["name"]))
+    return options
+
+
+def option_text(f, features) -> str:
+    """One option, as a level-5 heading with its prerequisites in the SRD's words
+    ("5th level, Pact of the Blade feature", "eldritch blast cantrip")."""
+    name = f["name"].split(": ", 1)[-1]
+    needs = []
+    for pre in f.get("prerequisites", []):
+        if pre.get("type") == "level":
+            needs.append(f"{ordinal(pre['level'])} level")
+        elif pre.get("type") == "spell":
+            needs.append(pre["spell"].rsplit("/", 1)[-1].replace("-", " ") + " cantrip")
+        elif pre.get("type") == "feature":
+            needs.append(features[pre["feature"].rsplit("/", 1)[-1]]["name"] + " feature")
+    pre = f"*Prerequisite: {', '.join(needs)}*\n\n" if needs else ""
+    return f"\n##### {name}\n\n{pre}{paras(f.get('desc'))}"
+
+
 def build_classes(src):
     features = {f["index"]: f for f in load(src, "Features")}
+    for index, subclass in SUBCLASS_OF.items():
+        if index in features and "subclass" not in features[index]:
+            features[index]["subclass"] = {"index": subclass}
+    options = option_lists(features)
     levels = defaultdict(list)
     for lv in load(src, "Levels"):
         if "subclass" not in lv:
@@ -344,6 +387,7 @@ def build_classes(src):
                     continue
                 seen.add(f["name"])
                 lines.append(f"\n#### {f['name']} ({ordinal(f['level'])} level)\n\n{paras(f.get('desc'))}")
+                lines += [option_text(o, features) for o in options.get(f["index"], [])]
         for sc in subclasses.get(idx, []):
             lines.append(f"\n### {sc['subclass_flavor']}: {sc['name']}\n\n{paras(sc.get('desc'))}")
             for f in sorted(
