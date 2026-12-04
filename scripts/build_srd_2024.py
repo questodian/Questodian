@@ -235,8 +235,32 @@ def becoming(md: Path) -> dict[str, str]:
     return out
 
 
+OPTION_LISTS = ("Metamagic Options", "Eldritch Invocation Options")
+
+
+def class_options(md: Path) -> dict[str, str]:
+    """The Sorcerer's Metamagic options and the Warlock's Eldritch Invocations, from the SRD
+    Markdown (5e-bits has the features that choose them, not the options), keyed by class."""
+    out = {}
+    lines = md.read_text(encoding="utf-8").splitlines()
+    cls = None
+    for i, line in enumerate(lines):
+        m = re.match(r"^## \*\*(\w+)\*\*\s*$", line)
+        if m:
+            cls = m.group(1)
+        m = re.match(r"^#### \*\*(.+?)\*\*\s*$", line)
+        if m and m.group(1) in OPTION_LISTS:
+            end = next(j for j in range(i + 1, len(lines)) if re.match(r"^#{1,4} ", lines[j]))
+            # The conversion makes some prerequisites and costs headings: "###### _Prerequisite: …_"
+            raw = [re.sub(r"^###### (_.+_)\s*$", r"\1", l) for l in lines[i + 1:end]]
+            body = [_clean_line(l) for l in mend_page_breaks(raw)]
+            out[cls] = f"### {m.group(1)}\n\n" + "\n".join(body).strip()
+    return out
+
+
 def build_classes(src, md: Path | None = None):
     becoming_text = becoming(md) if md else {}
+    options = class_options(md) if md else {}
     features = load(src, "Features")
     levels = defaultdict(list)
     for lv in load(src, "Levels"):
@@ -291,6 +315,8 @@ def build_classes(src, md: Path | None = None):
             seen.add(f["name"])
             lv = f["level"]["name"].split()[-1] if isinstance(f.get("level"), dict) else f.get("level", "")
             lines.append(f"\n#### Level {lv}: {f['name']}\n\n{text(f.get('description'))}")
+        if c["name"] in options:
+            lines += ["", options[c["name"]]]
         for sc in subclasses.get(idx, []):
             lines.append(f"\n### {sc['name']}" + (f": {sc['summary']}" if sc.get("summary") else "")
                          + f"\n\n{text(sc.get('description'))}")
@@ -446,8 +472,69 @@ def build_magic_items(src):
 
 # --------------------------------------------------------------------------- rules prose from the SRD Markdown
 
-CHAPTERS = {"Playing the Game": "##", "Rules Glossary": "#####", "Gameplay Toolbox": "##"}
-_PAGE = re.compile(r"^\*\*\d+\*\*\s+System Reference Document 5\.2\.1\s*$")
+# The chapters taken from the Markdown: the heading level each entry starts at, and the sections
+# left out because they're entries of their own already (spells, magic items, backgrounds...).
+# Multiclassing is transcribed from the PDF (srd_sections/): the Markdown has a table in mid-sentence.
+CHAPTERS = {
+    "Playing the Game": ("##", ()),
+    "Character Creation": ("##", ("Multiclassing",)),
+    "Character Origins": ("##", ("Background Descriptions", "Species Descriptions")),
+    "Feats": ("##", ("Origin Feats", "General Feats", "Fighting Style Feats", "Epic Boon Feats")),
+    "Equipment": ("##", ()),
+    "Spells": ("##", ("Spell Descriptions",)),
+    "Rules Glossary": ("#####", ()),
+    "Gameplay Toolbox": ("##", ()),
+    "Magic Items": ("##", ("Magic Items A–Z",)),
+    "Monsters": ("##", ()),
+}
+# Page footers: "**24** System Reference Document 5.2.1", or the two halves on lines of their own.
+_PAGE = re.compile(r"^(\*\*\d+\*\*\s+)?System Reference Document 5\.2\.1\s*$|^\*\*\d+\*\*\s*$")
+_SENTENCE_END = re.compile(r"[.!?:”\")*_]\s*$")
+
+
+def _is_prose(block: str) -> bool:
+    """A paragraph of running text: not a heading, table or list, and not a line of labelled
+    values such as a trap's "**Trigger:** … **Duration:** Instantaneous"."""
+    return (bool(block) and not block.startswith(("#", "|", "- ", "* "))
+            and not re.match(r"^\d+\. |^\*\*[^*_]+:\*\*", block))
+
+
+def mend_page_breaks(lines: list[str]) -> list[str]:
+    """Put back paragraphs the PDF's page and column breaks split. The conversion leaves a
+    paragraph cut off mid-sentence, then whatever sat in between on the page (a table, a sidebar),
+    then the rest of the sentence starting in lower case. Join the two halves and move what was
+    between them after the paragraph; a word hyphenated across the break ("abil-", "ity") is
+    joined back up."""
+    blocks, buf = [], []
+    for line in lines:
+        if _PAGE.match(line.strip()):
+            continue
+        if line.strip():
+            buf.append(line)
+        elif buf:
+            blocks.append("\n".join(buf))
+            buf = []
+    if buf:
+        blocks.append("\n".join(buf))
+    out, i = [], 0
+    while i < len(blocks):
+        block = blocks[i]
+        if _is_prose(block) and not _SENTENCE_END.search(block):
+            for j in range(i + 1, min(i + 8, len(blocks))):
+                nxt = blocks[j]
+                if re.match(r"^#{1,4} ", nxt):
+                    break
+                if _is_prose(nxt) and re.match(r"^[a-z(]", nxt):
+                    joined = block[:-1] + nxt if block.endswith("-") else block.rstrip() + " " + nxt
+                    blocks[i:j + 1] = [joined] + blocks[i + 1:j]
+                    break
+            else:
+                pass
+            if blocks[i] != block:
+                continue  # look at the joined paragraph again: it may run across another break
+        out.append(block)
+        i += 1
+    return "\n\n".join(out).splitlines()
 
 
 def _clean_heading(h: str) -> str:
@@ -465,6 +552,23 @@ def _clean_line(line: str) -> str:
     return line
 
 
+def _without(lines: list[str], skip) -> list[str]:
+    """`lines` less the sections headed by a name in `skip` (each up to the next heading at its
+    level or above)."""
+    out, cut = [], None
+    for line in lines:
+        m = re.match(r"^(#+) (.*)$", line)
+        if m:
+            depth = len(m.group(1))
+            if cut is not None and depth <= cut:
+                cut = None
+            if cut is None and m.group(2).strip() in skip:
+                cut = depth
+        if cut is None:
+            out.append(line)
+    return out
+
+
 def build_rules(md_path: Path):
     lines = md_path.read_text(encoding="utf-8").splitlines()
     starts = {}
@@ -474,10 +578,11 @@ def build_rules(md_path: Path):
             starts[m.group(1).strip()] = i
     order = sorted(starts.items(), key=lambda kv: kv[1])
     out = []
-    for chapter, level in CHAPTERS.items():
+    for chapter, (level, skip) in CHAPTERS.items():
         begin = starts[chapter]
         end = next((i for _, i in order if i > begin), len(lines))
-        body = [_clean_line(l) for l in lines[begin + 1:end] if not _PAGE.match(l.strip())]
+        body = [_clean_line(l) for l in mend_page_breaks(lines[begin + 1:end])]
+        body = _without(body, skip)
         current, buf = None, []
 
         def flush():
