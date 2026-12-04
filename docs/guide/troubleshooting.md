@@ -52,14 +52,9 @@ page. On Linux, only the AppImage is known to update itself: see [Updates](updat
 
 ## Known issues
 
-- **Some numbers in the bundled SRD 5.2.1 (2024) class tables are wrong.** They came from a
-  conversion error, and show in the Library and the reference panel. Confirmed so far:
-  - the Wizard's **Prepared Spells** for levels 14–20 (shown 17, 18, 18, 19, 20, 21, 22; the SRD
-    says 18, 19, 21, 22, 23, 24, 25);
-  - the Druid's **Cantrips** at level 16 (shown 5; the SRD says 4).
-
-  A review also flagged some weapon entries; they haven't been rechecked. The character builder
-  works from its own rules data, not these tables, so built characters aren't affected.
+- **Weapon entries in the bundled SRD 5.2.1 (2024) data haven't been checked against the SRD.**
+  A review flagged some. Equipment still comes from a third-party conversion, while the rest of
+  both SRDs is now read from the official PDFs.
 - **Touchpad pinch-to-zoom** on maps and handout images hasn't been tested on every system. Two-finger
   scrolling zooms.
 - **Dragging panels in Arrange** has been tested in a browser but not yet in every desktop window.

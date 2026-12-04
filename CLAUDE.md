@@ -21,7 +21,7 @@ The repository is `questodian/Questodian` on GitHub, in its own organisation so 
 
 - `make install`: frontend and Tauri CLI dependencies (Rust crates download on the first build).
 - `make dev`: API and UI dev servers with hot reload.
-- `make check`: Rust format check, lint and tests; the frontend typecheck and tests. Run this before committing.
+- `make check`: Rust format check, lint and tests; the frontend typecheck and tests; the SRD build scripts' tests. Run this before committing.
 - `make run` builds the UI and serves the app in the browser; `make app` opens the desktop app.
 - `make desktop` builds the desktop app and its installers for this OS.
 - Releases: bump the version (on a branch: `main` takes PRs only), merge, then push a `v*` tag matching `src-tauri/tauri.conf.json`. Steps and update signing: `docs/dev/releasing.md`.

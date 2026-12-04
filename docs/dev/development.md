@@ -39,7 +39,7 @@ Run `make` to list them all. The main ones:
 | Command | What it does |
 |---|---|
 | `make dev` | The API on :8765 and the UI on http://localhost:5173, both reloading as you edit. One Ctrl+C stops both |
-| `make check` | Rust format check, lint and tests; the frontend typecheck and tests. Run it before committing |
+| `make check` | Rust format check, lint and tests; the frontend typecheck and tests; the SRD build scripts' tests. Run it before committing |
 | `make run` | Build the UI and serve the app in your browser |
 | `make app` | The desktop app (debug build) |
 | `make desktop` | The desktop app and its installers for this OS, into `target/release/bundle/` |
@@ -127,7 +127,9 @@ characters and handbook entries.
 - `crates/core/tests/api.rs`: the HTTP API end to end;
 - `crates/core/tests/database.rs`: upgrading real old databases (see
   [Database and migrations](database.md));
-- the frontend's Vitest tests (`*.test.ts` next to the code they test).
+- the frontend's Vitest tests (`*.test.ts` next to the code they test);
+- `scripts/tests/`: the SRD build scripts' text handling (`make test-scripts`; CI doesn't run
+  these yet).
 
 The web version has two tests in a real browser, not part of `make check`:
 - the core alone: after `make wasm`, `uv run --with playwright python crates/web/smoke/smoke.py`;

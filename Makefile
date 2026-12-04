@@ -12,7 +12,7 @@ export QUESTODIAN_GOOGLE_DESKTOP_SECRET := $(shell cat $(SECRET_FILE))
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev api web ui run app desktop wasm pwa test typecheck check clean
+.PHONY: help install dev api web ui run app desktop wasm pwa test typecheck test-scripts check clean
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -67,7 +67,10 @@ typecheck: ## Typecheck and test the frontend
 	$(NPM) run typecheck
 	$(NPM) test
 
-check: test typecheck ## Run everything CI runs
+test-scripts: ## Test the SRD build scripts' text handling (no PDF needed)
+	python3 -m unittest discover scripts/tests
+
+check: test typecheck test-scripts ## Run everything CI runs, and the build scripts' tests
 
 clean: ## Remove build output (keeps your database)
 	rm -rf target $(FRONTEND)/dist $(FRONTEND)/dist-web $(FRONTEND)/*.tsbuildinfo

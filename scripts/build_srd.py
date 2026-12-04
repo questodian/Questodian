@@ -1,12 +1,22 @@
-"""Build the bundled SRD reference data from a checkout of 5e-bits/5e-database.
+"""Build the bundled SRD 5.1 (D&D 2014 rules) reference data.
 
 Usage:
     git clone --depth 1 https://github.com/5e-bits/5e-database.git
-    python3 scripts/build_srd.py path/to/5e-database
+    python3 scripts/build_srd.py path/to/5e-database path/to/SRD-OGL_V5.1.pdf
 
-Writes data/srd.json.gz: a flat list of searchable entries, each
-with a Markdown body plus a small structured ``data`` dict for the features
-that need numbers (initiative tracker, spell filters, inventory).
+Needs pdfminer.six (pip install pdfminer.six) to read the PDF. A Markdown conversion saved by
+srd_pdf.py can be given instead of the PDF.
+
+The text comes from the official SRD 5.1 PDF (srd_pdf.py turns it into Markdown; srd_markdown.py
+and srd_2014_text.py read it): the rules chapters, classes, races, the background and feat,
+spells, magic items and monsters, with the numbers the app uses read from that text (a monster's
+AC, a spell's range). Spells' classes, the classes' and races' numbers (hit die, spell slots,
+speed), equipment, conditions and the short lists (skills, languages, damage types...) come from
+5e-bits/5e-database (src/2014/en), whose entry ids are kept.
+
+Writes data/srd.json.gz: a flat list of searchable entries, each with a Markdown body plus a
+small structured ``data`` dict for the features that need numbers (initiative tracker, spell
+filters, inventory), and ``aliases``, ids of earlier builds that now find another entry.
 """
 
 from __future__ import annotations
@@ -18,6 +28,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 OUT = Path(__file__).resolve().parent.parent / "data" / "srd.json.gz"
 
 ATTRIBUTION = (
@@ -27,13 +38,6 @@ ATTRIBUTION = (
     "licensed under the Creative Commons Attribution 4.0 International License "
     "available at https://creativecommons.org/licenses/by/4.0/legalcode."
 )
-
-ABILITIES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]
-ORDINAL = {1: "1st", 2: "2nd", 3: "3rd"}
-
-
-def ordinal(n: int) -> str:
-    return ORDINAL.get(n, f"{n}th")
 
 
 def paras(desc) -> str:
@@ -46,11 +50,6 @@ def paras(desc) -> str:
 
 def names(refs) -> str:
     return ", ".join(r["name"] for r in refs or [])
-
-
-def mod(score: int) -> str:
-    m = (score - 10) // 2
-    return f"{score} ({'+' if m >= 0 else ''}{m})"
 
 
 def entry(category, index, name, body, summary="", tags=(), data=None):
@@ -85,15 +84,43 @@ def load(src: Path, name: str):
     return json.loads((src / f"5e-SRD-{name}.json").read_text(encoding="utf-8"))
 
 
-def build_rules(src):
-    out = []
-    parents = {}
+# The rules chapters (srd_markdown.rules_entries), read from the SRD 5.1 PDF: the heading level
+# each entry starts at, and the sections left out because they're entries of their own (races,
+# classes, spells, monsters...). Multiclassing is transcribed from the PDF (srd_sections/).
+CHAPTERS = {
+    "Races": {"until": "##"},
+    "Beyond 1st Level": {"whole": ("Multiclassing",), "skip": ("Acolyte",)},
+    "Equipment": {},
+    "Feats": {"level": "#", "skip": ("Grappler",)},
+    "Using Ability Scores": {},
+    "Spellcasting": {"skip": ("Spell Descriptions",)},
+    "Magic Items": {"skip": ("Magic Items A-Z",)},
+    "Monsters": {"whole": (r"Monsters \(\w\)",)},
+    "Appendix PH-A: Conditions": {"until": "####", "name": "Conditions", "summary": "Appendix"},
+    "Appendix PH-B: Fantasy-Historical Pantheons": {"level": "#", "name": "Fantasy-Historical Pantheons",
+                                                     "summary": "Appendix"},
+    "Appendix PH-C: The Planes of Existence": {"level": "#", "name": "The Planes of Existence",
+                                               "summary": "Appendix"},
+    "Appendix MM-A: Miscellaneous Creatures": {"until": "#####", "name": "Miscellaneous Creatures",
+                                               "summary": "Appendix"},
+    "Appendix MM-B: Nonplayer Characters": {"until": "#####", "name": "Nonplayer Characters",
+                                            "summary": "Appendix"},
+}
+
+
+def build_rules(src, lines):
+    """The rules chapters' sections, each an entry. Where 5e-database had one, its id and part
+    of the book ("Combat", "Adventuring") are kept."""
+    from srd_markdown import rules_entries
+    summaries = {}
     for rule in load(src, "Rules"):
         for sub in rule.get("subsections", []):
-            parents[sub["index"]] = rule["name"]
-    for sec in load(src, "Rule-Sections"):
-        parent = parents.get(sec["index"], "")
-        out.append(entry("rules", sec["index"], sec["name"], paras(sec["desc"]), parent, [parent]))
+            summaries[sub["index"]] = rule["name"]
+    out = rules_entries(lines, CHAPTERS, prefix=False, heading=True, summaries=summaries)
+    # (among the monsters, which are entries of their own)
+    text = section_text(lines, "### Half-Dragon Template", -1, until=5)
+    out.append(entry("rules", "half-dragon-template", "Half-Dragon Template",
+                     f"## Half-Dragon Template\n\n{text}", "Monsters", ["Monsters"]))
     return out
 
 
@@ -130,200 +157,91 @@ def build_languages(src):
     return out
 
 
-def build_spells(src):
+def build_spells(src, texts):
+    """The spells: their text and numbers from the SRD, their classes from 5e-database (the SRD
+    lists them by class, not with each spell)."""
+    from srd_2014_text import spell_numbers
+
     out = []
     for s in load(src, "Spells"):
-        lvl = s["level"]
-        school = s["school"]["name"]
-        head = f"{school} cantrip" if lvl == 0 else f"{ordinal(lvl)}-level {school.lower()}"
-        if s.get("ritual"):
-            head += " (ritual)"
-        comps = ", ".join(s.get("components", []))
-        if s.get("material"):
-            comps += f" ({s['material']})"
-        duration = s.get("duration", "")
-        if s.get("concentration"):
-            duration = f"Concentration, {duration[0].lower()}{duration[1:]}" if duration else "Concentration"
-        body = (
-            f"*{head}*\n\n"
-            f"**Casting Time:** {s.get('casting_time', '')}  \n"
-            f"**Range:** {s.get('range', '')}  \n"
-            f"**Components:** {comps}  \n"
-            f"**Duration:** {duration}\n\n"
-            f"{paras(s.get('desc'))}"
-        )
-        if s.get("higher_level"):
-            body += f"\n\n**At Higher Levels.** {paras(s['higher_level'])}"
+        text = pdf_text(texts, s["name"])
+        data = spell_numbers(text)
+        head = re.match(r"^_(.+?)_", text).group(1)
         classes = [c["name"] for c in s.get("classes", [])]
-        body += f"\n\n**Classes:** {', '.join(classes)}"
         out.append(
             entry(
                 "spells",
                 s["index"],
                 s["name"],
-                body,
+                text + f"\n\n**Classes:** {', '.join(classes)}",
                 head,
-                [school, *classes, "ritual" if s.get("ritual") else "", "concentration" if s.get("concentration") else ""],
-                {
-                    "level": lvl,
-                    "school": school,
-                    "classes": classes,
-                    "ritual": bool(s.get("ritual")),
-                    "concentration": bool(s.get("concentration")),
-                    "casting_time": s.get("casting_time", ""),
-                    "range": s.get("range", ""),
-                    "duration": s.get("duration", ""),
-                    "components": s.get("components", []),
-                },
+                [data["school"], *classes, "ritual" if data["ritual"] else "",
+                 "concentration" if data["concentration"] else ""],
+                {"level": data.pop("level"), "school": data.pop("school"), "classes": classes, **data},
             )
         )
     return out
 
 
-def fmt_cr(cr) -> str:
-    return {0.125: "1/8", 0.25: "1/4", 0.5: "1/2"}.get(cr, str(int(cr)) if float(cr).is_integer() else str(cr))
+def build_monsters(src, texts):
+    """The monsters: their stat blocks and numbers from the SRD. 5e-database has a lycanthrope or
+    a vampire in each of its forms ("Werewolf, Wolf Form"), which keep their ids, with its stat
+    block and the AC of that form."""
+    from srd_2014_text import monster_numbers
 
-
-def build_monsters(src):
     out = []
     for m in load(src, "Monsters"):
-        ac_parts = []
-        for ac in m.get("armor_class", []):
-            label = ac.get("type", "")
-            if ac.get("armor"):
-                label = names(ac["armor"])
-            elif ac.get("spell"):
-                label = ac["spell"]["name"]
-            ac_parts.append(f"{ac['value']}" + (f" ({label})" if label and label != "dex" else ""))
-        ac_value = m["armor_class"][0]["value"] if m.get("armor_class") else 10
-        speed = ", ".join(f"{k} {v}" if k != "walk" else str(v) for k, v in m.get("speed", {}).items() if k != "hover")
-        if m.get("speed", {}).get("hover"):
-            speed += " (hover)"
-        subtype = f" ({m['subtype']})" if m.get("subtype") else ""
-        kind = f"{m['size']} {m['type']}{subtype}, {m['alignment']}"
-        cr = fmt_cr(m["challenge_rating"])
-        lines = [f"*{kind}*", ""]
-        lines.append(f"**Armor Class** {', '.join(ac_parts)}  ")
-        lines.append(f"**Hit Points** {m['hit_points']} ({m.get('hit_points_roll') or m.get('hit_dice')})  ")
-        lines.append(f"**Speed** {speed}")
-        lines.append("")
-        lines.append("| STR | DEX | CON | INT | WIS | CHA |")
-        lines.append("|:---:|:---:|:---:|:---:|:---:|:---:|")
-        lines.append("| " + " | ".join(mod(m[a]) for a in ABILITIES) + " |")
-        lines.append("")
-        saves = [p for p in m.get("proficiencies", []) if p["proficiency"]["index"].startswith("saving-throw")]
-        skills = [p for p in m.get("proficiencies", []) if p["proficiency"]["index"].startswith("skill")]
-        if saves:
-            lines.append(
-                "**Saving Throws** "
-                + ", ".join(f"{p['proficiency']['name'].split(': ')[1].title()} +{p['value']}" for p in saves)
-                + "  "
-            )
-        if skills:
-            lines.append(
-                "**Skills** " + ", ".join(f"{p['proficiency']['name'].split(': ')[1]} +{p['value']}" for p in skills) + "  "
-            )
-        for key, label in [
-            ("damage_vulnerabilities", "Damage Vulnerabilities"),
-            ("damage_resistances", "Damage Resistances"),
-            ("damage_immunities", "Damage Immunities"),
-        ]:
-            if m.get(key):
-                lines.append(f"**{label}** {', '.join(m[key])}  ")
-        if m.get("condition_immunities"):
-            lines.append(f"**Condition Immunities** {names(m['condition_immunities'])}  ")
-        senses = ", ".join(
-            f"{k.replace('_', ' ')} {v}" for k, v in m.get("senses", {}).items()
-        )
-        lines.append(f"**Senses** {senses}  ")
-        lines.append(f"**Languages** {m.get('languages') or '—'}  ")
-        lines.append(f"**Challenge** {cr} ({m.get('xp', 0):,} XP)")
-        for key, label in [
-            ("special_abilities", None),
-            ("actions", "Actions"),
-            ("reactions", "Reactions"),
-            ("legendary_actions", "Legendary Actions"),
-        ]:
-            items = m.get(key) or []
-            if not items:
-                continue
-            if label:
-                lines.append(f"\n### {label}")
-            for a in items:
-                lines.append(f"\n***{a['name']}.*** {a.get('desc', '').strip()}")
-        if m.get("desc"):
-            lines.append("\n---\n\n" + paras(m["desc"]))
-        dex_mod = (m["dexterity"] - 10) // 2
+        text = pdf_text(texts, m["name"], MONSTER_TEXT)
+        data = monster_numbers(text)
+        if re.search(r", [\w ]+ form$", m["name"], re.I) and m.get("armor_class"):
+            data["ac"] = m["armor_class"][0]["value"]
+        cr = data["cr_label"]
         out.append(
             entry(
                 "monsters",
                 m["index"],
                 m["name"],
-                "\n".join(lines),
-                f"CR {cr} {m['size'].lower()} {m['type']}",
-                [m["type"], m["size"], f"CR {cr}"],
-                {
-                    "cr": m["challenge_rating"],
-                    "cr_label": cr,
-                    "xp": m.get("xp", 0),
-                    "type": m["type"],
-                    "size": m["size"],
-                    "ac": ac_value,
-                    "hp": m["hit_points"],
-                    "hp_roll": m.get("hit_points_roll") or m.get("hit_dice"),
-                    "init_bonus": dex_mod,
-                    "abilities": {a[:3]: m[a] for a in ABILITIES},
-                },
+                text,
+                f"CR {cr} {data['size'].lower()} {data['type']}",
+                [data["type"], data["size"], f"CR {cr}"],
+                data,
             )
         )
     return out
 
 
-# Features 5e-database lists without their subclass (SRD 5.1 puts Supreme Healing in the Life Domain).
-SUBCLASS_OF = {"supreme-healing": "life"}
+def _labelled_lines(block: str) -> str:
+    """A paragraph of bold labels ("**Hit Dice:** 1d8 per warlock level **Hit Points at 1st
+    Level:** ...") as one line each."""
+    return "  \n".join(p.strip() for p in re.split(r" (?=\*\*[^*]+:\*\*)", block))
 
 
-def option_lists(features) -> dict[str, list]:
-    """The options under a "choose one" feature (Eldritch Invocations, Pact Boon, Fighting Style,
-    Metamagic), keyed by that feature's index. 5e-database links most of them with `parent`, and
-    Metamagic's by the feature's own list of options (Twinned Spell has no parent)."""
-    options = defaultdict(list)
-    for f in features.values():
-        if f.get("parent"):
-            options[f["parent"]["index"]].append(f)
-    for f in features.values():
-        choice = (f.get("feature_specific") or {}).get("subfeature_options") or {}
-        for o in (choice.get("from") or {}).get("options", []):
-            child = features.get(o.get("item", {}).get("index"))
-            if child and child not in options[f["index"]]:
-                options[f["index"]].append(child)
-    for kids in options.values():
-        kids.sort(key=lambda f: (f["level"], f["name"]))
-    return options
+def class_text(lines: list[str], name: str) -> str:
+    """A class's section of the SRD 5.1 text, its headings a level down (the class's own is the
+    entry's name). Its table goes under its caption ("The Warlock"), and the labelled lines of
+    Hit Points and Proficiencies one to a line."""
+    from srd_markdown import blocks, mend_page_breaks, part, shift
+
+    bl = blocks(mend_page_breaks(part(lines, f"# {name}")))
+    caption = f"##### The {name}"
+    if caption in bl:
+        bl.remove(caption)
+        table = next(i for i, b in enumerate(bl) if b.startswith("| **Level**"))
+        bl.insert(table, caption)
+    out: list[str] = []
+    for b in bl:
+        if re.match(r"^\*\*[^*_]+:\*\*", b):
+            b = _labelled_lines(b)
+            if out and re.match(r"^\*\*[^*_]+:\*\*", out[-1]):
+                out[-1] += "  \n" + b  # (Armor, then Weapons... across a column break)
+                continue
+        out.append(shift(b, 1))
+    return "\n\n".join(out)
 
 
-def option_text(f, features) -> str:
-    """One option, as a level-5 heading with its prerequisites in the SRD's words
-    ("5th level, Pact of the Blade feature", "eldritch blast cantrip")."""
-    name = f["name"].split(": ", 1)[-1]
-    needs = []
-    for pre in f.get("prerequisites", []):
-        if pre.get("type") == "level":
-            needs.append(f"{ordinal(pre['level'])} level")
-        elif pre.get("type") == "spell":
-            needs.append(pre["spell"].rsplit("/", 1)[-1].replace("-", " ") + " cantrip")
-        elif pre.get("type") == "feature":
-            needs.append(features[pre["feature"].rsplit("/", 1)[-1]]["name"] + " feature")
-    pre = f"*Prerequisite: {', '.join(needs)}*\n\n" if needs else ""
-    return f"\n##### {name}\n\n{pre}{paras(f.get('desc'))}"
-
-
-def build_classes(src):
-    features = {f["index"]: f for f in load(src, "Features")}
-    for index, subclass in SUBCLASS_OF.items():
-        if index in features and "subclass" not in features[index]:
-            features[index]["subclass"] = {"index": subclass}
-    options = option_lists(features)
+def build_classes(src, lines):
+    """The classes: the text from the SRD, the numbers the app uses (hit die, saves, spell
+    slots...) from 5e-database."""
     levels = defaultdict(list)
     for lv in load(src, "Levels"):
         if "subclass" not in lv:
@@ -336,67 +254,8 @@ def build_classes(src):
     for c in load(src, "Classes"):
         idx = c["index"]
         saves = [s["name"] for s in c.get("saving_throws", [])]
-        profs = [p["name"] for p in c.get("proficiencies", []) if not p["index"].startswith("saving-throw")]
-        lines = [
-            f"**Hit Die:** d{c['hit_die']}  ",
-            f"**Saving Throws:** {', '.join(saves)}  ",
-            f"**Proficiencies:** {', '.join(profs) or '—'}  ",
-        ]
-        for choice in c.get("proficiency_choices", []):
-            if choice.get("desc"):
-                lines.append(f"**Skills:** {choice['desc']}  ")
-        if c.get("starting_equipment"):
-            lines.append(
-                "**Starting Equipment:** "
-                + ", ".join(f"{e['quantity']}× {e['equipment']['name']}" for e in c["starting_equipment"])
-                + "  "
-            )
-        for opt in c.get("starting_equipment_options", []):
-            if opt.get("desc"):
-                lines.append(f"- {opt['desc']}")
-        spell_levels = False
-        rows = sorted(levels[idx], key=lambda lv: lv["level"])
-        if any(lv.get("spellcasting") for lv in rows):
-            spell_levels = True
-        header = "| Level | Prof. | Features |"
-        sep = "|---:|:---:|---|"
-        if spell_levels:
-            header += " Cantrips | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |"
-            sep += "---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
-        lines += ["", f"### The {c['name']}", "", header, sep]
-        for lv in rows:
-            feats = ", ".join(f["name"] for f in lv.get("features", [])) or "—"
-            row = f"| {ordinal(lv['level'])} | +{lv.get('prof_bonus', '')} | {feats} |"
-            if spell_levels:
-                sp = lv.get("spellcasting") or {}
-                row += f" {sp.get('cantrips_known', '—')} |" + "".join(
-                    f" {sp.get(f'spell_slots_level_{i}', 0) or '—'} |" for i in range(1, 10)
-                )
-            lines.append(row)
-        if c.get("spellcasting"):
-            sc = c["spellcasting"]
-            lines += ["", "### Spellcasting", f"**Spellcasting Ability:** {sc['spellcasting_ability']['name']}"]
-            for info in sc.get("info", []):
-                lines.append(f"\n**{info['name']}.** {paras(info['desc'])}")
-        lines += ["", "### Class Features"]
-        seen = set()
-        for lv in rows:
-            for ref in lv.get("features", []):
-                f = features.get(ref["index"])
-                if not f or f["name"] in seen:
-                    continue
-                seen.add(f["name"])
-                lines.append(f"\n#### {f['name']} ({ordinal(f['level'])} level)\n\n{paras(f.get('desc'))}")
-                lines += [option_text(o, features) for o in options.get(f["index"], [])]
-        for sc in subclasses.get(idx, []):
-            lines.append(f"\n### {sc['subclass_flavor']}: {sc['name']}\n\n{paras(sc.get('desc'))}")
-            for f in sorted(
-                (f for f in features.values() if f.get("subclass", {}).get("index") == sc["index"]),
-                key=lambda f: f["level"],
-            ):
-                lines.append(f"\n#### {f['name']} ({ordinal(f['level'])} level)\n\n{paras(f.get('desc'))}")
         slots = {}
-        for lv in rows:
+        for lv in sorted(levels[idx], key=lambda lv: lv["level"]):
             sp = lv.get("spellcasting")
             if sp:
                 slots[lv["level"]] = [sp.get(f"spell_slots_level_{i}", 0) for i in range(1, 10)]
@@ -405,7 +264,7 @@ def build_classes(src):
                 "classes",
                 idx,
                 c["name"],
-                "\n".join(lines),
+                class_text(lines, c["name"]),
                 f"d{c['hit_die']} hit die · saves {', '.join(saves)}",
                 [c["name"]],
                 {
@@ -420,42 +279,25 @@ def build_classes(src):
     return out
 
 
-def build_races(src):
-    traits = {t["index"]: t for t in load(src, "Traits")}
+def build_races(src, lines):
+    """The races: the text from the SRD, the numbers the app uses (speed, size) from
+    5e-database."""
+    from srd_markdown import mend_page_breaks, part
+
+    races = part(lines, "# Races")
     subraces = defaultdict(list)
     for sr in load(src, "Subraces"):
         subraces[sr["race"]["index"]].append(sr)
     out = []
     for r in load(src, "Races"):
         bonuses = ", ".join(f"{b['ability_score']['name']} +{b['bonus']}" for b in r.get("ability_bonuses", []))
-        lines = [
-            f"**Ability Score Increase:** {bonuses or 'see below'}  ",
-            f"**Speed:** {r['speed']} ft.  ",
-            f"**Size:** {r['size']}. {r.get('size_description', '')}",
-            "",
-            f"**Age.** {r.get('age', '')}",
-            "",
-            f"**Alignment.** {r.get('alignment', '')}",
-            "",
-            f"**Languages.** {r.get('language_desc', '')}",
-        ]
-        for ref in r.get("traits", []):
-            t = traits.get(ref["index"])
-            if t:
-                lines.append(f"\n**{t['name']}.** {paras(t.get('desc'))}")
-        for sr in subraces.get(r["index"], []):
-            b = ", ".join(f"{x['ability_score']['name']} +{x['bonus']}" for x in sr.get("ability_bonuses", []))
-            lines.append(f"\n### {sr['name']}\n\n{paras(sr.get('desc'))}\n\n**Ability Score Increase:** {b}")
-            for ref in sr.get("racial_traits", []):
-                t = traits.get(ref["index"])
-                if t:
-                    lines.append(f"\n**{t['name']}.** {paras(t.get('desc'))}")
+        text = "\n".join(mend_page_breaks(part(races, f"## {r['name']}"))).strip()
         out.append(
             entry(
                 "races",
                 r["index"],
                 r["name"],
-                "\n".join(lines),
+                text,
                 f"{r['size']} · {r['speed']} ft. · {bonuses}",
                 [r["size"]],
                 {"speed": r["speed"], "size": r["size"], "subraces": [s["name"] for s in subraces.get(r["index"], [])]},
@@ -464,42 +306,32 @@ def build_races(src):
     return out
 
 
-def build_backgrounds(src):
-    out = []
-    for b in load(src, "Backgrounds"):
-        lines = [f"**Skill Proficiencies:** {names(b.get('starting_proficiencies'))}"]
-        if b.get("starting_equipment"):
-            lines.append(
-                "\n**Equipment:** "
-                + ", ".join(f"{e['quantity']}× {e['equipment']['name']}" for e in b["starting_equipment"])
-                + (f", {b['starting_gold']['quantity']} {b['starting_gold']['unit']}" if b.get("starting_gold") else "")
-            )
-        f = b.get("feature")
-        if f:
-            lines.append(f"\n### Feature: {f['name']}\n\n{paras(f.get('desc'))}")
-        for key, label in [
-            ("personality_traits", "Personality Traits"),
-            ("ideals", "Ideals"),
-            ("bonds", "Bonds"),
-            ("flaws", "Flaws"),
-        ]:
-            opts = (b.get(key) or {}).get("from", {}).get("options", [])
-            if opts:
-                lines.append(f"\n**{label}**\n")
-                for i, o in enumerate(opts, 1):
-                    lines.append(f"{i}. {o.get('string') or o.get('desc', '')}")
-        out.append(entry("backgrounds", b["index"], b["name"], "\n".join(lines)))
-    return out
+def section_text(lines: list[str], heading: str, by: int = 0, until: int = 0) -> str:
+    """The text under a heading of the SRD 5.1 text ("### Acolyte"), its headings moved `by`
+    levels; up to the first heading at level `until`, if given (a stat block)."""
+    from srd_markdown import blocks, depth, mend_page_breaks, part, shift
+
+    body = part(lines, heading)
+    if until:
+        body = body[:next((i for i, l in enumerate(body) if depth(l) == until), len(body))]
+    bl = blocks(mend_page_breaks(body))
+    return "\n\n".join(_labelled_lines(b) if re.match(r"^\*\*[^*_]+:\*\*", b) else shift(b, by) for b in bl)
 
 
-def build_feats(src):
+def build_backgrounds(src, lines):
+    """The SRD's one background (Acolyte), from its text."""
+    return [entry("backgrounds", b["index"], b["name"], section_text(lines, f"### {b['name']}", -1))
+            for b in load(src, "Backgrounds")]
+
+
+def build_feats(src, lines):
+    """The SRD's one feat (Grappler), from its text; its summary the prerequisite in short."""
     out = []
     for f in load(src, "Feats"):
         pre = ", ".join(
             f"{p['ability_score']['name']} {p['minimum_score']}+" for p in f.get("prerequisites", []) if "ability_score" in p
         )
-        body = (f"*Prerequisite: {pre}*\n\n" if pre else "") + paras(f.get("desc"))
-        out.append(entry("feats", f["index"], f["name"], body, pre))
+        out.append(entry("feats", f["index"], f["name"], section_text(lines, f"### {f['name']}"), pre))
     return out
 
 
@@ -561,62 +393,113 @@ def build_equipment(src):
     return out
 
 
-def build_magic_items(src):
-    out = []
+def build_magic_items(src, texts):
+    """The magic items: their text from the SRD, their rarity from 5e-database (a variant, "Gray
+    Bag of Tricks", is part of its item). An item 5e-database lacks ("Shield, +1, +2, or +3")
+    takes its rarity from its text."""
+    out, seen = [], set()
     for m in load(src, "Magic-Items"):
         if m.get("variant"):
             continue
-        desc = m.get("desc") or []
-        head, rest = (desc[0], desc[1:]) if desc else ("", [])
+        name = ITEM_TEXT.get(norm(m["name"]), norm(m["name"]))
+        seen.add(name)
+        head = (m.get("desc") or [""])[0]
         rarity = m["rarity"]["name"]
-        body = f"*{head}*\n\n{paras(rest)}"
-        if m.get("variants"):
-            body += f"\n\n**Variants:** {names(m['variants'])}"
         out.append(
             entry(
                 "magic-items",
                 m["index"],
                 m["name"],
-                body,
+                pdf_text(texts, m["name"], ITEM_TEXT),
                 head,
                 [rarity, m["equipment_category"]["name"], "attunement" if "attunement" in head else ""],
                 {"rarity": rarity},
             )
         )
+    for key, (name, body) in texts.items():
+        if key in seen:
+            continue
+        head = re.match(r"^_(.+?)_", body).group(1)
+        kind = head.split(",")[0].split(" (")[0]
+        rarities = re.findall(r"\b(common|uncommon|rare|very rare|legendary|artifact)\b", head.lower())
+        rarity = rarities[0].title() if len(set(rarities)) == 1 else "Varies"
+        out.append(entry("magic-items", re.sub(r"[^a-z0-9]+", "-", re.sub(r",\s*\+1.*$", "", key)).strip("-"),
+                         name, body, head, [rarity, kind, "attunement" if "attunement" in head else ""],
+                         {"rarity": rarity}))
     return out
 
 
+# 5e-database's names for entries the SRD names otherwise, or prints as one.
+ITEM_TEXT = {"glamoured studded leather armor": "glamoured studded leather"}
+MONSTER_TEXT = {"drow": "elf, drow", "deep gnome (svirfneblin)": "gnome, deep (svirfneblin)",
+                "giant rat (diseased)": "giant rat", "swarm of beetles": "swarm of insects",
+                "swarm of centipedes": "swarm of insects", "swarm of spiders": "swarm of insects",
+                "swarm of wasps": "swarm of insects"}
+
+
+def norm(name: str) -> str:
+    return re.sub(r"\s+", " ", name.replace("’", "'").lower()).strip()
+
+
+def pdf_text(texts: dict[str, tuple[str, str]], name: str, renamed: dict[str, str] = {}) -> str:
+    """An entry's text from the SRD, by its 5e-database name (a lycanthrope's or a vampire's
+    form, "Werewolf, Wolf Form", has its creature's)."""
+    key = norm(name)
+    key = renamed.get(key) or (key if key in texts else re.sub(r", [\w ]+ form$", "", key))
+    if key not in texts:
+        raise SystemExit(f"not in the SRD text: {name}")
+    return texts[key][1]
+
+
+# Rules entries 5e-database had that are now part of a larger one.
+RULE_ALIASES = {"rules/standard-exchange-rates": "rules/equipment"}
+
+
 def main(argv):
-    if len(argv) != 2:
+    if len(argv) != 3:
         print(__doc__)
         return 2
+    import srd_2014_text as srd_text  # (they use entry(), from here)
+    from srd_markdown import srd_lines
+
     src = Path(argv[1]) / "src" / "2014" / "en"
+    lines = srd_lines(Path(argv[2]), "5.1")
     entries = []
-    entries += build_rules(src)
+    entries += build_rules(src, lines)
     entries += build_sections("5.1", heading=True)
     entries += build_simple(src, "Conditions", "conditions")
     entries += build_simple(src, "Ability-Scores", "abilities", lambda a: a["name"])
     entries += build_skills(src)
-    entries += build_classes(src)
-    entries += build_races(src)
-    entries += build_backgrounds(src)
-    entries += build_feats(src)
-    entries += build_spells(src)
-    entries += build_monsters(src)
+    entries += build_classes(src, lines)
+    entries += build_races(src, lines)
+    entries += build_backgrounds(src, lines)
+    entries += build_feats(src, lines)
+    entries += build_spells(src, srd_text.spell_texts(lines))
+    entries += build_monsters(src, srd_text.monster_texts(lines))
     entries += build_equipment(src)
-    entries += build_magic_items(src)
+    entries += build_magic_items(src, srd_text.item_texts(lines))
     entries += build_simple(src, "Weapon-Properties", "weapon-properties")
     entries += build_simple(src, "Damage-Types", "damage-types")
     entries += build_simple(src, "Magic-Schools", "magic-schools")
     entries += build_simple(src, "Alignments", "alignments", lambda a: a["abbreviation"])
     entries += build_languages(src)
+    ids = [e["id"] for e in entries]
+    dupes = {i for i in ids if ids.count(i) > 1}
+    if dupes:
+        raise SystemExit(f"duplicate ids: {sorted(dupes)[:10]}")
+    have = set(ids)
+    lost = sorted(f"rules/{s['index']}" for s in load(src, "Rule-Sections")
+                  if f"rules/{s['index']}" not in have and f"rules/{s['index']}" not in RULE_ALIASES)
+    if lost:
+        raise SystemExit(f"rules that would lose their id: {lost}")
     payload = {
         "meta": {
             "title": "System Reference Document 5.1",
             "license": "CC-BY-4.0",
             "attribution": ATTRIBUTION,
-            "source": "Converted from https://github.com/5e-bits/5e-database (MIT) by scripts/build_srd.py",
+            "source": "Converted from the SRD 5.1 and https://github.com/5e-bits/5e-database (MIT) by scripts/build_srd.py",
         },
+        "aliases": RULE_ALIASES,
         "entries": entries,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -16,34 +16,62 @@ never from memory. `crates/core/src/srd.rs` loads and searches the SRD files;
 
 ## The SRD files
 
-Both come from [5e-bits/5e-database](https://github.com/5e-bits/5e-database) (MIT). For SRD 5.2.1,
-the rules prose (Playing the Game, the Rules Glossary and the Gameplay Toolbox) and each class's
-"Becoming a…" text (what it gives at level 1 and as a multiclass) aren't in that dataset, so they're
-taken from a Markdown copy of the SRD 5.2.1, kept with the character sheet below.
+Both are read from the official SRD PDFs, published by Wizards of the Coast under CC BY 4.0:
+
+- SRD 5.1: https://media.wizards.com/2023/downloads/dnd/SRD_CC_v5.1.pdf
+- SRD 5.2.1: https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf
+
+`scripts/srd_pdf.py` turns a PDF into Markdown (headings, paragraphs, lists, tables and the
+sidebars, put back together across page and column breaks). `scripts/srd_markdown.py` splits that
+into sections and makes the rules chapters into entries, and `scripts/srd_2014_text.py` and
+`scripts/srd_2024_text.py` read the spells, magic items, monsters and the rest. The numbers the app
+uses (a monster's AC and challenge, a spell's level and range) are read from the same text.
+
+[5e-bits/5e-database](https://github.com/5e-bits/5e-database) (MIT) supplies:
+- each entry's id, so links, encounters and sheets that point at an entry keep working;
+- what the PDFs don't list with each entry: a spell's classes in SRD 5.1, and the 2014 classes'
+  and races' numbers (hit die, spell slots, speed);
+- equipment, conditions (2014) and the short lists (skills, languages, damage types and so on).
+
+The converter needs pdfminer.six:
+
+```bash
+pip install pdfminer.six
+```
 
 ```bash
 git clone --depth 1 https://github.com/5e-bits/5e-database.git
 ```
 
 ```bash
-python3 scripts/build_srd.py path/to/5e-database
+python3 scripts/build_srd.py path/to/5e-database path/to/SRD_CC_v5.1.pdf
 ```
 
 ```bash
-python3 scripts/build_srd_2024.py path/to/5e-database path/to/SRD-5.2.1.md
+python3 scripts/build_srd_2024.py path/to/5e-database path/to/SRD_CC_v5.2.1.pdf
 ```
 
-Sections neither source has, such as Multiclassing, are transcribed from the official SRD PDFs
-into `scripts/srd_sections/` (its README lists them and where they're from), and both scripts add
-them as rules entries.
+Converting a PDF takes about half a minute. To try changes to a build script without waiting, save the
+Markdown once and give the script that instead of the PDF:
+
+```bash
+python3 scripts/srd_pdf.py 5.1 path/to/SRD_CC_v5.1.pdf srd51.md
+```
+
+The PDFs' Multiclassing sections are laid out in a way the converter can't read reliably, so
+they're transcribed by hand into `scripts/srd_sections/` (its README lists them), and both scripts
+add them as rules entries.
 
 Each file is a list of entries (category, name, summary, tags, a Markdown body, and a `data` object
-with the numbers features need, such as a monster's AC or a spell's level), plus the licence
-attribution.
+with the numbers features need), plus the licence attribution and `aliases`: ids an earlier build
+gave that now lead to another entry (`monsters/werewolf-wolf` to `monsters/werewolf` in 2024, where
+the SRD prints one stat block for every form). `srd.rs` follows them. The build stops if an id from
+5e-database would no longer find anything.
 
-Known conversion errors in `srd-2024.json.gz` are listed in
-[Troubleshooting](../guide/troubleshooting.md#known-issues). Fix them in the build script and
-rebuild, rather than editing the file by hand.
+After a rebuild, check what changed before committing: compare the entries and their `data` with
+the previous file. Known conversion errors are listed in
+[Troubleshooting](../guide/troubleshooting.md#known-issues). Fix them in the scripts and rebuild,
+rather than editing the file by hand.
 
 ## The character builder's rules data
 

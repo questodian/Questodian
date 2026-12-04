@@ -82,6 +82,10 @@ pub struct Srd {
 struct File {
     meta: Map<String, Value>,
     entries: Vec<Entry>,
+    /// Ids that earlier versions of the file used, and the entry each is now: links, encounters
+    /// and sheets that saved one still find it.
+    #[serde(default)]
+    aliases: HashMap<String, String>,
 }
 
 impl Srd {
@@ -89,7 +93,13 @@ impl Srd {
         let mut json = String::new();
         GzDecoder::new(compressed).read_to_string(&mut json).expect("the bundled SRD is valid gzip");
         let file: File = serde_json::from_str(&json).expect("the bundled SRD is valid JSON");
-        let by_id = file.entries.iter().enumerate().map(|(i, e)| (e.id.clone(), i)).collect();
+        let mut by_id: HashMap<String, usize> =
+            file.entries.iter().enumerate().map(|(i, e)| (e.id.clone(), i)).collect();
+        for (old, new) in &file.aliases {
+            if let Some(&i) = by_id.get(new) {
+                by_id.entry(old.clone()).or_insert(i);
+            }
+        }
         let search_text = file
             .entries
             .iter()
@@ -237,6 +247,36 @@ mod tests {
         assert_eq!(srd(Edition::E2014).meta["title"], "System Reference Document 5.1");
         assert!(srd(Edition::E2024).entries.len() > 100);
         assert_eq!(meta(Edition::E2024)["edition_label"], "5.5e (2024)");
+    }
+
+    #[test]
+    fn old_ids_find_the_entry_now() {
+        // An earlier build had a stat block per form; SRD 5.2.1 prints one (monsters/werewolf).
+        let entry = get(Edition::E2024, "monsters/werewolf-wolf").expect("the old id still works");
+        assert_eq!(entry.id, "monsters/werewolf");
+        assert!(get(Edition::E2024, "monsters/no-such-thing").is_none());
+        // Standard Exchange Rates is part of the Equipment chapter's introduction now.
+        let entry = get(Edition::E2014, "rules/standard-exchange-rates").expect("the old id still works");
+        assert_eq!(entry.id, "rules/equipment");
+        assert!(entry.body.unwrap_or_default().contains("Standard Exchange Rates"));
+    }
+
+    /// The 2014 entries' text and numbers are the SRD 5.1's, where an earlier source strayed.
+    #[test]
+    fn srd_5_1_text_and_numbers() {
+        let text = |id: &str| get(Edition::E2014, id).and_then(|e| e.body).unwrap_or_default();
+        let data = |id: &str| get(Edition::E2014, id).map(|e| e.data).unwrap_or_default();
+        assert!(text("spells/magic-mouth").contains("You implant a message within an object in range"));
+        assert_eq!(data("spells/revivify")["school"], "Necromancy");
+        assert_eq!(data("spells/burning-hands")["range"], "Self (15-foot cone)");
+        assert_eq!(
+            (data("monsters/cult-fanatic")["hp"].clone(), data("monsters/dretch")["xp"].clone()),
+            (33.into(), 50.into())
+        );
+        assert!(text("monsters/giant-rat").contains("Variant: Diseased Giant Rats"));
+        assert!(text("magic-items/deck-of-many-things").contains("Your soul is drawn from your body"));
+        assert!(text("classes/paladin").contains("Breaking Your Oath"));
+        assert!(text("rules/half-dragon-template").contains("The half-dragon gains blindsight"));
     }
 
     /// Text joined a letter at a time ("P, i, s, t, o, l") by the build scripts: four or more
