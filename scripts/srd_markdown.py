@@ -36,7 +36,11 @@ MISPRINTS = {
 #   "t" italic in "blast"), set as the same words are everywhere else;
 # - a space glyph printed over a drop letter ("D etermine");
 # - the Travel Pace tables, whose header spans three columns ("Distance Traveled per . . .",
-#   over Minute, Hour and Day) and, in SRD 5.1, whose cells are two lines ("400" over "feet").
+#   over Minute, Hour and Day) and, in SRD 5.1, whose cells are two lines ("400" over "feet");
+# - tables over a column or page break, their rows split or run together (Bag of Beans, Hat of
+#   Many Spells, Wand of Wonder, Prismatic Wall, the Musical Instrument, Special Purpose), or a
+#   list in two columns read across (Food, Drink, and Lodging) or wrapped in them (Abbreviations);
+# - words broken at a line's end inside italics ("_Suc-_ _cessful Save:_") or at a slash.
 _PACE = ("| **Pace** | **Distance Traveled per Minute** | **per Hour** | **per Day** |")
 TYPESETTING = {
     "5.1": [
@@ -52,11 +56,151 @@ TYPESETTING = {
 | Fast | 400 feet | 4 miles | 30 miles | −5 penalty to passive Wisdom (Perception) scores |
 | Normal | 300 feet | 3 miles | 24 miles | — |
 | Slow | 200 feet | 2 miles | 18 miles | Able to use stealth |"""),
+        ("""| **Purpose** |
+|---|
+| _Aligned:_ The item seeks to defeat or destroy those of a diametrically opposed alignment. (Such an item is never neutral.) |
+| _Bane:_ The item seeks to defeat or destroy creatures of a particular kind, such as fiends, shapechangers, trolls, or wizards. _Protector:_ The item seeks to defend a particular race or kind of creature, such as elves or druids. _Crusader:_ The item seeks to defeat, weaken, or destroy the servants of a particular deity. Templar: The item seeks to defend the servants and interests of a particular deity. _Destroyer:_ The item craves destruction and goads its user to fight arbitrarily. _Glory Seeker:_ The item seeks renown as the greatest |
+
+**d10**
+
+| 3 |  |
+|---|---|
+| 4 |  |
+| 5 |  |
+| 6 |  |
+| 7 | magic item in the world, by establishing its user as a famous or notorious figure. |
+| 8 | _Lore Seeker:_ The item craves knowledge or is determined to solve a mystery, learn a secret, or unravel a cryptic prophecy. |
+| 9 | _Destiny Seeker:_ The item is convinced that it and its wielder have key roles to play in future events. |
+| 10 | _Creator Seeker:_ The item seeks its creator and wants to understand why it was created. |
+
+1
+
+2""", """| **d10** | **Purpose** |
+|---|---|
+| 1 | _Aligned:_ The item seeks to defeat or destroy those of a diametrically opposed alignment. (Such an item is never neutral.) |
+| 2 | _Bane:_ The item seeks to defeat or destroy creatures of a particular kind, such as fiends, shapechangers, trolls, or wizards. |
+| 3 | _Protector:_ The item seeks to defend a particular race or kind of creature, such as elves or druids. |
+| 4 | _Crusader:_ The item seeks to defeat, weaken, or destroy the servants of a particular deity. |
+| 5 | Templar: The item seeks to defend the servants and interests of a particular deity. |
+| 6 | _Destroyer:_ The item craves destruction and goads its user to fight arbitrarily. |
+| 7 | _Glory Seeker:_ The item seeks renown as the greatest magic item in the world, by establishing its user as a famous or notorious figure. |
+| 8 | _Lore Seeker:_ The item craves knowledge or is determined to solve a mystery, learn a secret, or unravel a cryptic prophecy. |
+| 9 | _Destiny Seeker:_ The item is convinced that it and its wielder have key roles to play in future events. |
+| 10 | _Creator Seeker:_ The item seeks its creator and wants to understand why it was created. |"""),
     ],
     "5.2.1": [
         ("_Cure Wound_s,", "_Cure Wounds_,"),
         ("**2: D etermine Origin.**", "**2: Determine Origin.**"),
         ("| **Pace** | **Distance Tr Minute** | **aveled Per … Hour** | **Day** |", _PACE.replace("per", "Per")),
+        ('**1d100 Effect**\n\n| 01 | 5d4 toadstools', '| **1d100** | **Effect** |\n|---|---|\n| 01 | 5d4 toadstools'),
+        ('Hit Points for 1 hour. |\n|---|---|\n\n02–10 A geyser', 'Hit Points for 1 hour. |\n| 02–10 | A geyser'),
+        ("""for 1d4 minutes.
+
+| **1d100** | **Effect** |
+|---|---|
+| 11–20 |""", """for 1d4 minutes. |
+| 11–20 |"""),
+        ('**1d100 Effect** 01–50 You cast', '| **1d100** | **Effect** |\n|---|---|\n| 01–50 | You cast'),
+        ('on a **5**, _Gust of_\n\n| 51–55 | _Wind_; on a **6**,', 'on a **5**, _Gust of Wind_; on a **6**,'),
+        ('_Stinking Cloud_. You have the Stunned condition until the end of your next turn, believing something awesome just happened. |\n|---|---|\n', '_Stinking Cloud_. |\n| 51–55 | You have the Stunned condition until the end of your next turn, believing something awesome just happened. |\n'),
+        ("""on a **4**, a **Mule**. |
+
+| **1d100** | **Effect** |
+|---|---|
+| 86–90 |""", """on a **4**, a **Mule**. |
+| 86–90 |"""),
+        ('a **Rhinoceros** appears; |\n\non a **2,** an **Elephant** appears; and on a **3–4,** a **Rat** appears. 61–64 Grass covers', 'a **Rhinoceros** appears; on a **2,** an **Elephant** appears; and on a **3–4,** a **Rat** appears. |\n| 61–64 | Grass covers'),
+        ("""remains overgrown for 1 minute.
+
+| **1d100** | **Effect** |
+|---|---|
+| 65–68 |""", """remains overgrown for 1 minute. |
+| 65–68 |"""),
+        ('had cast _Enlarge/_ _Reduce_ on it.', 'had cast _Enlarge/Reduce_ on it.'),
+        ('had cast _Enlarge/_ _Reduce_ on yourself', 'had cast _Enlarge/Reduce_ on yourself'),
+        ('12d6 Lightning damage. _Suc-_ _cessful Save:_', '12d6 Lightning damage. _Successful Save:_'),
+        ('12d6 Poison damage. _Success-_ _ful Save:_', '12d6 Poison damage. _Successful Save:_'),
+        ('12d6 Acid damage. _Suc-_ _cessful Save:_', '12d6 Acid damage. _Successful Save:_'),
+        ('12d6 Poison damage. _Suc-_ _cessful Save:_', '12d6 Poison damage. _Successful Save:_'),
+        ('12d6 Cold damage. _Success-_ _ful Save:_', '12d6 Cold damage. _Successful Save:_'),
+        ('_Addi-_ _tional Effects:_', '_Additional Effects:_'),
+        ('_Additional Ef-_ _fects:_', '_Additional Effects:_'),
+        ('shed by the _Daylight_ spell. |\n\n| 7 | **Violet.**', 'shed by the _Daylight_ spell. |\n| 7 | **Violet.**'),
+        ('This layer is destroyed by _Dispel Magic_. |\n|---|---|\n', 'This layer is destroyed by _Dispel Magic_. |\n'),
+        (' dul- | **Weight:** Varies |\n|---|---|\n\ncimer (25 GP, 10 lb.)', ' dulcimer (25 GP, 10 lb.)'),
+        ('viol (30 GP, 1 lb.)\n\n##### Navigator', 'viol (30 GP, 1 lb.) | **Weight:** Varies |\n|---|---|\n\n##### Navigator'),
+        ("""| **Item** | **Cost** | **Item** | **Cost** |
+|---|---|---|---|
+| Ale (mug) | 4 CP | Comfortable | 8 SP |
+| Bread (loaf) | 2 CP | Wealthy | 2 GP |
+| Cheese (wedge) | 1 SP | Aristocratic | 4 GP |
+| _Inn Stay per Day_ |  | _Meal_ |  |
+| Squalid | 7 CP | Squalid | 1 CP |
+| Poor | 1 SP | Poor | 2 CP |
+| Modest | 5 SP | Modest | 1 SP |
+| Comfortable | 2 SP | _Wine (bottle)_ |  |
+| Wealthy | 3 SP | Common | 2 SP |
+| Aristocratic | 6 SP | Fine | 10 GP |""", """| **Item** | **Cost** |
+|---|---|
+| Ale (mug) | 4 CP |
+| Bread (loaf) | 2 CP |
+| Cheese (wedge) | 1 SP |
+| _Inn Stay per Day_ |  |
+| Squalid | 7 CP |
+| Poor | 1 SP |
+| Modest | 5 SP |
+| Comfortable | 8 SP |
+| Wealthy | 2 GP |
+| Aristocratic | 4 GP |
+| _Meal_ |  |
+| Squalid | 1 CP |
+| Poor | 2 CP |
+| Modest | 1 SP |
+| Comfortable | 2 SP |
+| Wealthy | 3 SP |
+| Aristocratic | 6 SP |
+| _Wine (bottle)_ |  |
+| Common | 2 SP |
+| Fine | 10 GP |"""),
+        ("""| **AC** | Armor Class | **M** | Material |
+|---|---|---|---|
+| **C** | Concentration |  | component |
+| **CE** | Chaotic Evil | **N** | Neutral |
+| **CG** | Chaotic Good | **NE** | Neutral Evil |
+| **Cha.** | Charisma | **NG** | Neutral Good |
+| **CN** | Chaotic Neutral | **NPC** | Nonplayer character |
+| **Con.** | Constitution |  |  |
+| **CP** | Copper Piece(s) | **PB** | Proficiency Bonus |
+| **CR** | Challenge Rating | **PP** | Platinum Piece(s) |
+| **DC** | Difficulty Class | **R** | Ritual |
+| **Dex.** | Dexterity | **S** | Somatic component |
+| **EP** | Electrum Piece(s) | **SP** | Silver Piece(s) |
+| **GM** | Game Master | **Str.** | Strength |
+| **GP** | Gold Piece(s) | **V** | Verbal |
+| **HP** | Hit Point(s) |  | component |
+| **Int.** | Intelligence | **Wis.** | Wisdom |
+| **LE** | Lawful Evil | **XP** | Experience |
+| **LG** | Lawful Good |  | Point(s) |
+| **LN** | Lawful Neutral |  |  |""", """| **AC** | Armor Class | **M** | Material component |
+|---|---|---|---|
+| **C** | Concentration | **N** | Neutral |
+| **CE** | Chaotic Evil | **NE** | Neutral Evil |
+| **CG** | Chaotic Good | **NG** | Neutral Good |
+| **Cha.** | Charisma | **NPC** | Nonplayer character |
+| **CN** | Chaotic Neutral | **PB** | Proficiency Bonus |
+| **Con.** | Constitution | **PP** | Platinum Piece(s) |
+| **CP** | Copper Piece(s) | **R** | Ritual |
+| **CR** | Challenge Rating | **S** | Somatic component |
+| **DC** | Difficulty Class | **SP** | Silver Piece(s) |
+| **Dex.** | Dexterity | **Str.** | Strength |
+| **EP** | Electrum Piece(s) | **V** | Verbal component |
+| **GM** | Game Master | **Wis.** | Wisdom |
+| **GP** | Gold Piece(s) | **XP** | Experience Point(s) |
+| **HP** | Hit Point(s) |  |  |
+| **Int.** | Intelligence |  |  |
+| **LE** | Lawful Evil |  |  |
+| **LG** | Lawful Good |  |  |
+| **LN** | Lawful Neutral |  |  |"""),
     ],
 }
 

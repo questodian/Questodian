@@ -104,9 +104,10 @@ def spell_numbers(text: str) -> dict:
 
 def item_texts(lines: list[str]) -> dict[str, tuple[str, str]]:
     """Each magic item's name and text, its tables' captions ("Gray Bag of Tricks") as headings
-    two levels up; the artifacts too."""
+    two levels up; the artifacts too. A creature it makes (the Deck's Avatar of Death) has its
+    ability table as a monster's has."""
     found = _texts(lines, "## Magic Items A-Z", 4) | _texts(lines, "## Artifacts", 4)
-    return {key: (name, "\n\n".join(shift(b, -2) for b in bl)) for key, (name, bl) in found.items()}
+    return {key: (name, "\n\n".join(shift(b, -2) for b in _abilities(bl))) for key, (name, bl) in found.items()}
 
 
 def _abilities(bl: list[str]) -> list[str]:

@@ -377,6 +377,75 @@ mod tests {
         assert!(text(Edition::E2024, "spells/wall-of-stone").contains("ten 10-foot-by-10-foot panels"));
     }
 
+    /// Tables the PDFs carry over a column or page break, whole again: each row its own, in order.
+    #[test]
+    fn tables_over_breaks_put_right() {
+        let text = |edition, id: &str| get(edition, id).and_then(|e| e.body).unwrap_or_default();
+        let hat = text(Edition::E2024, "magic-items/hat-of-many-spells");
+        assert!(hat.contains("on a **5**, _Gust of Wind_; on a **6**,"));
+        assert!(hat.contains("_Stinking Cloud_. |\n| 51–55 | You have the Stunned condition"));
+        assert!(hat.contains("a **Mule**. |\n| 86–90 |"));
+        let beans = text(Edition::E2024, "magic-items/bag-of-beans");
+        assert!(beans.contains("| **1d100** | **Effect** |\n|---|---|\n| 01 | 5d4 toadstools"));
+        assert!(beans.contains("for 1 hour. |\n| 02–10 | A geyser"));
+        let wand = text(Edition::E2024, "magic-items/wand-of-wonder");
+        assert!(wand.contains("a **Rat** appears. |\n| 61–64 | Grass covers"));
+        assert!(wand.contains("_Enlarge/Reduce_ on it") && !wand.contains("_Enlarge/_ _Reduce_"));
+        let wall = text(Edition::E2024, "spells/prismatic-wall");
+        assert!(wall.contains("_Daylight_ spell. |\n| 7 | **Violet.**"));
+        for id in ["spells/prismatic-wall", "spells/prismatic-spray"] {
+            assert!(!text(Edition::E2024, id).contains("-_ _"), "{id}");
+        }
+        assert!(text(Edition::E2024, "rules/equipment-tools").contains("drum (6 GP, 3 lb.), dulcimer (25 GP, 10 lb.)"));
+        let food = text(Edition::E2024, "rules/equipment-food-drink-and-lodging");
+        assert!(food.contains(
+            "| Modest | 5 SP |\n| Comfortable | 8 SP |\n| Wealthy | 2 GP |\n| Aristocratic | 4 GP |\n| _Meal_ |"
+        ));
+        let glossary = text(Edition::E2024, "rules/rules-glossary-glossary-conventions");
+        for abbreviation in ["**M** | Material component", "**V** | Verbal component", "**XP** | Experience Point(s)"] {
+            assert!(glossary.contains(abbreviation), "{abbreviation}");
+        }
+        let purpose = text(Edition::E2014, "rules/sentient-magic-items");
+        assert!(purpose.contains("| 3 | _Protector:_ The item seeks to defend"));
+        assert!(
+            purpose.contains("| 7 | _Glory Seeker:_ The item seeks renown as the greatest magic item in the world")
+        );
+        assert!(
+            text(Edition::E2014, "magic-items/deck-of-many-things")
+                .contains("| 16 (+3) | 16 (+3) | 16 (+3) | 16 (+3) | 16 (+3) | 16 (+3) |")
+        );
+        assert!(
+            text(Edition::E2014, "magic-items/figurine-of-wondrous-power")
+                .contains("| 14 (+2) | 13 (+1) | 13 (+1) | 2 (−4) | 10 (+0) | 3 (−4) |")
+        );
+    }
+
+    /// The shapes a table broken over a page leaves: its dice header as a paragraph ("**1d100
+    /// Effect**"), or an SRD 5.1 ability table with no scores (its header is the STR | DEX | …
+    /// row; SRD 5.2.1 stat blocks have a row per ability instead, which this doesn't look at).
+    #[test]
+    fn no_table_left_broken() {
+        for edition in [Edition::E2014, Edition::E2024] {
+            for entry in &srd(edition).entries {
+                let lines: Vec<&str> = entry.body.as_deref().unwrap_or("").lines().collect();
+                for (i, line) in lines.iter().enumerate() {
+                    let dice_header = line.starts_with("**")
+                        && line.split("**").nth(1).is_some_and(|h| {
+                            let first = h.split(' ').next().unwrap_or("");
+                            first.trim_start_matches(char::is_numeric).starts_with('d')
+                                && first.len() > 1
+                                && first.trim_start_matches(|c: char| c.is_numeric() || c == 'd').is_empty()
+                        });
+                    assert!(!dice_header, "{}: {line}", entry.id);
+                    if line.starts_with("| **STR** |") {
+                        let row = lines.get(i + 2).copied().unwrap_or("");
+                        assert!(row.starts_with("| "), "{}: ability table with no scores", entry.id);
+                    }
+                }
+            }
+        }
+    }
+
     /// Text joined a letter at a time ("P, i, s, t, o, l") by the build scripts: four or more
     /// single letters in a row, between commas.
     #[test]
