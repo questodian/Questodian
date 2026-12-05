@@ -326,23 +326,34 @@ function SyncPanel() {
             Restoring makes this device's data what the backup holds, and sync takes it to your other devices; what's here now is backed up first.
           </p>
           {status.backupError && <p className="bad small">Couldn't back up: {status.backupError}</p>}
-          {status.backups?.length ? (
-            <ul className="backup-list small">
-              {status.backups.map((b) => (
-                <li key={b.name}>
-                  <span>
-                    {b.made ? b.made.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : new Date(`${b.date}T12:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium" })}
-                    {b.name.includes("before-restore") ? " (before a restore)" : ""}
-                  </span>
-                  <button type="button" className="btn ghost small" disabled={busy || status.phase === "syncing" || status.phase === "paused"} onClick={async () => {
-                    if (await confirm(`Restore the backup from ${b.made ? b.made.toLocaleString() : b.date}? This device's data becomes what it holds (what's here now is backed up first), and sync takes it to your other devices.`, { label: "Restore", danger: true })) {
-                      if (await act(() => restoreBackup(b.name))) toast("Restored");
-                    }
-                  }}>Restore</button>
-                </li>
-              ))}
-            </ul>
-          ) : (
+          {status.backups?.length ? (() => {
+            // The newest few; the rest folded away, as the list can get long.
+            const SHOWN = 3;
+            const busyNow = busy || status.phase === "syncing" || status.phase === "paused";
+            const when = (b: (typeof status.backups)[number]) => (b.made ? b.made.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : new Date(`${b.date}T12:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium" }));
+            const row = (b: (typeof status.backups)[number]) => (
+              <li key={b.name}>
+                <span>{when(b)}{b.name.includes("before-restore") ? " (before a restore)" : ""}</span>
+                <button type="button" className="btn ghost small" disabled={busyNow} onClick={async () => {
+                  if (await confirm(`Restore the backup from ${when(b)}? This device's data becomes what it holds (what's here now is backed up first), and sync takes it to your other devices.`, { label: "Restore", danger: true })) {
+                    if (await act(() => restoreBackup(b.name))) toast("Restored");
+                  }
+                }}>Restore</button>
+              </li>
+            );
+            const older = status.backups.slice(SHOWN);
+            return (
+              <>
+                <ul className="backup-list small">{status.backups.slice(0, SHOWN).map(row)}</ul>
+                {older.length > 0 && (
+                  <details className="older-backups">
+                    <summary className="small">Show {older.length} older backup{older.length > 1 ? "s" : ""}</summary>
+                    <ul className="backup-list small">{older.map(row)}</ul>
+                  </details>
+                )}
+              </>
+            );
+          })() : (
             <p className="muted small">
               {status.backups ? "None yet: the first is made at the next sync." : "Listed here once signed in to Google Drive."}
             </p>

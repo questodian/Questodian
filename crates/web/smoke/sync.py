@@ -339,6 +339,15 @@ def main():
         check("... and sync takes it back to B", back, titles(b))
         print("     restored", first)
 
+        # A fourth backup: the newest three show, the oldest is folded away.
+        panel = sync_panel(b)
+        b.get_by_role("button", name="Back up now").click()
+        synced(b)
+        older = panel.locator("details.older-backups")
+        check("the list shows the newest three and folds the rest away",
+              b.locator(".backup-list li").filter(visible=True).count() == 3 and older.locator("summary").inner_text() == "Show 1 older backup",
+              older.locator("summary").inner_text() if older.count() else "no summary")
+
         b.get_by_role("button", name="Disconnect").click()
         b.get_by_role("button", name="Connect Google Drive").wait_for(timeout=10000)
         check("disconnecting keeps the data here", api(b, "GET", f"campaigns/{campaign['id']}")["status"] == 200)
