@@ -11,9 +11,14 @@ import type { Rules } from "../lib/builder";
 import { setRules, useRules } from "./builder";
 
 const KINDS: [string, string][] = [
-  ["classes", "Classes"], ["species", "Species"], ["backgrounds", "Backgrounds"], ["feats", "Feats"],
+  ["classes", "Classes"], ["subclasses", "Subclasses"], ["species", "Species"], ["backgrounds", "Backgrounds"], ["feats", "Feats"],
   ["armor", "Armor"], ["weapons", "Weapons"], ["masteries", "Masteries"], ["items", "Items"], ["settings", "Settings"],
 ];
+/** One of each kind, for "Name of the new …". */
+const ONE: Record<string, string> = {
+  classes: "class", subclasses: "subclass", species: "species", backgrounds: "background", feats: "feat",
+  armor: "armor", weapons: "weapon", masteries: "mastery", items: "item",
+};
 const SETTINGS: [string, string][] = [
   ["point_buy", "Point buy"], ["standard_array", "Standard array"], ["rolled", "Rolled scores"], ["score_cap", "Highest score"],
   ["skills", "Skills and their abilities"], ["ability_uses", "What each ability is for"], ["alignments", "Alignments"], ["fighting_styles", "Fighting styles"],
@@ -65,7 +70,7 @@ function EntryList({ kind, rules }: { kind: string; rules: Rules }) {
     toast(`Saved ${name}`);
   };
   const add = async () => {
-    const name = (await prompt(`Name of the new ${kind === "species" ? "species" : kind.replace(/s$/, "")}`, { label: "Add" }))?.trim();
+    const name = (await prompt(`Name of the new ${ONE[kind] ?? kind}`, { label: "Add" }))?.trim();
     if (!name) return;
     if (entries.some((e) => e.name === name)) return toast(`${name} is already in the list`, "error");
     // Start from a copy of the one on screen, so every field is there to fill in.

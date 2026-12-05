@@ -30,11 +30,13 @@ use crate::repo::{Repo, new_id, now, valid_id};
 use crate::transfer::{handout_file, store_image};
 
 /// What a change file says it is, and the newest format this app reads. 2: characters with several
-/// classes, spells' classes and Hit Dice by size; a device on version 1 refuses these files (and so
-/// stops sending its own) until it's updated, so it can't rewrite what it doesn't know. Older files
-/// are still read, so changes already in the folder come through.
+/// classes, spells' classes and Hit Dice by size. 3: granted spells (a character's land type and
+/// species spell ability, and what the builder added), and subclasses in the rules data. A device on
+/// an older version refuses these files (and so stops sending its own) until it's updated, so it
+/// can't rewrite what it doesn't know. Older files are still read, so changes already in the folder
+/// come through.
 pub const FORMAT: &str = "questodian-sync";
-pub const VERSION: u64 = 2;
+pub const VERSION: u64 = 3;
 /// The kind name for the rules-data edits, whose id is `[kind, key]` as JSON.
 const RULES: &str = "rule_overrides";
 /// A change file holds at most this many changes, and stops growing past this size (Google

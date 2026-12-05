@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  FEATURE, MULTICLASS_SLOTS, apply, buildOf, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build,
+  FEATURE, MULTICLASS_SLOTS, addBack, apply, buildOf, grantNotes, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
 } from "./builder";
 
 const blank = {
@@ -407,5 +407,172 @@ describe("the Multiclass Spellcaster table", () => {
       .map((x) => (x === "—" ? 0 : Number(x))));
     expect(rows).toHaveLength(20);
     expect(MULTICLASS_SLOTS.map((r) => Array.from({ length: 9 }, (_, i) => r[i] ?? 0))).toEqual(rows);
+  });
+});
+
+describe("spells a class, subclass or species gives (always prepared)", () => {
+  /** One class at a level, with a subclass, unarmored. */
+  const as = (name: string, level: number, subclass = "", more: Partial<Build> = {}) =>
+    withClasses({ ...fighter, armor: "None (unarmored)", shield: false, weapons: [], ...more }, [{ name, level, subclass }]);
+  const names = (ch: Character) => ch.spellcasting.spells.map((x) => x.name);
+  const withSpells = (spells: Character["spellcasting"]["spells"]) => ({ ...blank, spellcasting: { ability: "", slots: {}, spells } }) as Character;
+  const life = as("Cleric", 3, "Life Domain");
+
+  it("adds a subclass's spells from the class level each comes at, for that class, not counted", () => {
+    const ch = apply(blank, life, rules);
+    expect(names(ch)).toEqual(["Bless", "Cure Wounds", "Aid", "Lesser Restoration"]);
+    expect(ch.spellcasting.spells.every((x) => x.class === "Cleric" && x.prepared && x.srd_id.startsWith("spells/"))).toBe(true);
+    const s = work(life, rules);
+    expect(classSpells(ch.spellcasting.spells, s)[0].prepared).toBe(0);
+    expect(grantNotes(ch.spellcasting.spells, s, madeBy(ch))).toEqual([]);
+    expect(work(as("Cleric", 2, "Life Domain"), rules).granted).toEqual([]);
+  });
+
+  it("knows a subclass whatever its case; any other name is homebrew and gives nothing", () => {
+    expect(work(as("Cleric", 3, " life domain "), rules).granted).toHaveLength(4);
+    expect(work(as("Cleric", 3, "Light Domain"), rules).granted).toEqual([]);
+  });
+
+  it("lists the spells a level up brings", () => {
+    const gained = levelUp(as("Cleric", 4, "Life Domain"), rules, null)!.entry.gained.join(" ");
+    expect(gained).toContain("Always prepared now");
+    expect(gained).toContain("Mass Healing Word (Life Domain Spells (Cleric 5))");
+  });
+
+  it("removes the spells it added when the subclass changes, and keeps the player's own", () => {
+    let ch = apply(blank, life, rules);
+    ch = { ...ch, spellcasting: { ...ch.spellcasting, spells: [...ch.spellcasting.spells, { name: "Guidance", level: 0, prepared: false, notes: "", srd_id: "spells/guidance", class: "Cleric" }] } };
+    ch = apply(ch, as("Cleric", 3, "Light Domain"), rules);
+    expect(names(ch)).toEqual(["Guidance"]);
+  });
+
+  it("takes a spell the player had as the granted one, says so, and leaves it theirs", () => {
+    const mine = { name: "Bless", level: 1, prepared: false, notes: "mine", srd_id: "spells/bless", class: "Cleric" };
+    const ch = apply(withSpells([mine]), life, rules);
+    expect(ch.spellcasting.spells.filter((x) => x.name === "Bless")).toEqual([{ ...mine, prepared: true }]);
+    expect(grantNotes(ch.spellcasting.spells, work(life, rules), madeBy(ch)).map((n) => n.text).join(" ")).toContain("Bless: you already had this spell");
+    expect(names(apply(ch, as("Cleric", 3, ""), rules))).toEqual(["Bless"]);
+  });
+
+  it("takes an older sheet's spell added with '+ From a feature' as the class's", () => {
+    const old = withSpells([{ name: "Speak with Animals", level: 1, prepared: true, notes: "", srd_id: "spells/speak-with-animals", class: FEATURE }]);
+    expect(apply(old, as("Druid", 1), rules).spellcasting.spells).toEqual([{ ...old.spellcasting.spells[0], class: "Druid" }]);
+  });
+
+  it("informs rather than forces: one unticked or removed stays so, with a note and a way back", () => {
+    let ch = apply(blank, life, rules);
+    ch = { ...ch, spellcasting: { ...ch.spellcasting, spells: ch.spellcasting.spells.filter((x) => x.name !== "Aid").map((x) => (x.name === "Bless" ? { ...x, prepared: false } : x)) } };
+    ch = apply(ch, buildOf(ch), rules);
+    expect(names(ch)).toEqual(["Bless", "Cure Wounds", "Lesser Restoration"]);
+    expect(ch.spellcasting.spells[0].prepared).toBe(false);
+    const notes = grantNotes(ch.spellcasting.spells, work(buildOf(ch), rules), madeBy(ch));
+    expect(notes.map((n) => n.text)).toContain("Bless is always prepared (Life Domain Spells (Cleric 3)), though it's unticked here.");
+    expect(notes.find((n) => n.restore)?.restore?.name).toBe("Aid");
+  });
+
+  it("adds Circle of the Land's spells for the land type chosen, and asks for one", () => {
+    const land = as("Druid", 3, "Circle of the Land");
+    expect(work(land, rules).warnings.join(" ")).toContain("Choose a land type for Circle of the Land");
+    let ch = apply(blank, { ...land, spell_options: { Druid: "Arid" } }, rules);
+    expect(names(ch)).toEqual(["Fire Bolt", "Burning Hands", "Speak with Animals", "Blur"]);
+    ch = apply(ch, { ...buildOf(ch), spell_options: { Druid: "Polar" } }, rules);
+    expect(names(ch)).toEqual(["Ray of Frost", "Fog Cloud", "Speak with Animals", "Hold Person"]);
+    expect(classSpells(ch.spellcasting.spells, work(buildOf(ch), rules))[0]).toMatchObject({ cantrips: 0, prepared: 0 });
+  });
+
+  it("gives a Fiend Warlock's spells as Warlock spells, though they aren't on its list", () => {
+    const fiend = as("Warlock", 5, "Fiend Patron");
+    const ch = apply(blank, fiend, rules);
+    const s = work(fiend, rules);
+    const fireball = ch.spellcasting.spells.find((x) => x.name === "Fireball")!;
+    expect(fireball.class).toBe("Warlock");
+    expect(cantPrepare(fireball, ch.spellcasting.spells, s)).toBe("");
+    expect(spellProblems(ch.spellcasting.spells, s)).toEqual([]);
+  });
+
+  it("gives a lineage's spells at character levels 1, 3 and 5, each with a free cast, in the ability chosen", () => {
+    const drow = as("Fighter", 3, "", { species: "Elf", lineage: "Drow", human_feat: "" });
+    expect(work(drow, rules).warnings.join(" ")).toContain("Choose the ability your Drow spells use");
+    const ch = apply(blank, { ...drow, spell_ability: "cha" }, rules);
+    expect(ch.spellcasting.spells.map((x) => [x.name, x.class])).toEqual([["Dancing Lights", FEATURE], ["Faerie Fire", FEATURE]]);
+    expect(ch.resources.find((r) => r.name === "Faerie Fire (free cast)")).toMatchObject({ max: 1, reset: "long" });
+    expect(work({ ...drow, spell_ability: "cha" }, rules).granted.every((g) => g.ability === "cha")).toBe(true);
+  });
+
+  it("gives a Forest Gnome Speak with Animals, free as many times as the Proficiency Bonus", () => {
+    const ch = apply(blank, as("Fighter", 5, "", { species: "Gnome", lineage: "Forest Gnome", human_feat: "" }), rules);
+    expect(names(ch)).toEqual(["Minor Illusion", "Speak with Animals"]);
+    expect(ch.resources.find((r) => r.name === "Speak with Animals (free cast)")?.max).toBe(3);
+  });
+
+  it("gives class features' spells: the Paladin's Divine Smite, with a free cast", () => {
+    const ch = apply(blank, as("Paladin", 2), rules);
+    expect(names(ch)).toEqual(["Divine Smite"]);
+    expect(ch.resources.find((r) => r.name === "Divine Smite (free cast)")).toMatchObject({ max: 1, reset: "long" });
+  });
+
+  it("keeps notes, ticks and removals through a subclass typed letter by letter, or a level lost and regained", () => {
+    let ch = apply(blank, life, rules);
+    ch = { ...ch, spellcasting: { ...ch.spellcasting, spells: ch.spellcasting.spells
+      .filter((x) => x.name !== "Aid").map((x) => (x.name === "Bless" ? { ...x, prepared: false, notes: "my note" } : x)) } };
+    ch = apply(ch, buildOf(ch), rules);
+    for (const typed of ["Life Domai", "Life Domain"]) ch = apply(ch, as("Cleric", 3, typed), rules);
+    for (const level of [2, 3]) ch = apply(ch, as("Cleric", level, "Life Domain"), rules);
+    expect(ch.spellcasting.spells.map((x) => [x.name, x.prepared, x.notes])).toEqual([
+      ["Bless", false, "my note"], ["Cure Wounds", true, ""], ["Lesser Restoration", true, ""],
+    ]);
+    expect(grantNotes(ch.spellcasting.spells, work(buildOf(ch), rules), madeBy(ch)).find((n) => n.restore)?.restore?.name).toBe("Aid");
+  });
+
+  it("gives a spell it took over back its own class and tick when the grant goes", () => {
+    const feat = { name: "Bless", level: 1, prepared: false, notes: "Magic Initiate", srd_id: "spells/bless", class: FEATURE };
+    let ch = apply(withSpells([feat]), life, rules);
+    expect(ch.spellcasting.spells.find((x) => x.name === "Bless")).toMatchObject({ class: "Cleric", prepared: true });
+    ch = apply(ch, as("Cleric", 3, ""), rules);
+    expect(ch.spellcasting.spells).toEqual([feat]);
+  });
+
+  it("puts a spell added back after the player removed it in the builder's keeping again", () => {
+    let ch = apply(blank, life, rules);
+    ch = { ...ch, spellcasting: { ...ch.spellcasting, spells: ch.spellcasting.spells.filter((x) => x.name !== "Aid") } };
+    ch = apply(ch, buildOf(ch), rules);
+    const note = grantNotes(ch.spellcasting.spells, work(buildOf(ch), rules), madeBy(ch)).find((n) => n.restore)!;
+    ch = apply(addBack(ch, note.restore!), buildOf(ch), rules);
+    expect(names(ch)).toContain("Aid");
+    expect(madeBy(ch).removed).toBeUndefined();
+    expect(names(apply(ch, as("Cleric", 3, ""), rules))).toEqual([]);
+  });
+
+  it("leaves a spell the player adds themselves theirs, even one they'd removed as granted", () => {
+    let ch = apply(blank, life, rules);
+    ch = { ...ch, spellcasting: { ...ch.spellcasting, spells: ch.spellcasting.spells.filter((x) => x.name !== "Bless") } };
+    ch = apply(ch, as("Cleric", 3, ""), rules);
+    const mine = { name: "Bless", level: 1, prepared: true, notes: "my own", srd_id: "spells/bless", class: "Cleric" };
+    ch = { ...ch, spellcasting: { ...ch.spellcasting, spells: [mine] } };
+    for (const sub of ["Life Domain", "Light Domain"]) ch = apply(ch, as("Cleric", 3, sub), rules);
+    expect(ch.spellcasting.spells).toEqual([mine]);
+  });
+
+  it("passes over what the builder saved when it's damaged", () => {
+    const damaged = { ...blank, build: { ...life, made: { features: [], attacks: [], resources: [], adopted: ["spells/bless|Cleric"], removed: 5, parked: [null] } } } as unknown as Character;
+    expect(() => apply(damaged, buildOf(damaged), rules)).not.toThrow();
+  });
+
+  it("works with a subclass added on the Rules data page without spells", () => {
+    const mud = { ...rules, subclasses: [...rules.subclasses!, { name: "Circle of Mud", class: "Druid", option_label: "Mud", options: ["Wet", "Dry"] }] } as Rules;
+    const b = as("Druid", 3, "Circle of Mud");
+    expect(() => apply(blank, b, mud)).not.toThrow();
+    expect(levelUp(b, mud, null)).not.toBeNull();
+  });
+
+  it("keeps build fields it doesn't know, from a newer version", () => {
+    const newer = { ...blank, build: { ...life, from_the_future: { a: 1 } } } as unknown as Character;
+    expect((buildOf(newer) as unknown as Record<string, unknown>).from_the_future).toEqual({ a: 1 });
+  });
+
+  it("comes out the same when worked out again", () => {
+    const b = { ...life, species: "Elf", lineage: "Drow", human_feat: "", spell_ability: "wis" as const };
+    const once = apply(blank, b, rules);
+    expect(apply(once, buildOf(once), rules)).toEqual(once);
   });
 });

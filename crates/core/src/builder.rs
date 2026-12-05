@@ -3,8 +3,8 @@
 //! user's own edits laid over the top.
 //!
 //! An edit is stored in `rule_overrides` as (kind, key, data):
-//! - a named entry (`classes`, `species`, `backgrounds`, `feats`, `armor`, `weapons`,
-//!   `masteries`, `items`) keyed by its name. `data` replaces the bundled entry, or adds a
+//! - a named entry (`classes`, `subclasses`, `species`, `backgrounds`, `feats`, `armor`,
+//!   `weapons`, `masteries`, `items`) keyed by its name. `data` replaces the bundled entry, or adds a
 //!   new one; `null` hides the bundled entry.
 //! - a setting (`settings`) keyed by its field (`point_buy`, `standard_array`, `skills`...).
 //!   `data` replaces the bundled value.
@@ -22,8 +22,8 @@ use crate::error::{Result, invalid};
 const RULES_2024: &[u8] = include_bytes!("../../../data/rules-2024.json.gz");
 
 /// The lists of named entries the user can edit, add to or hide.
-pub const ENTRY_KINDS: [&str; 8] =
-    ["classes", "species", "backgrounds", "feats", "armor", "weapons", "masteries", "items"];
+pub const ENTRY_KINDS: [&str; 9] =
+    ["classes", "subclasses", "species", "backgrounds", "feats", "armor", "weapons", "masteries", "items"];
 
 /// The other values the user can change.
 pub const SETTINGS: [&str; 8] =
@@ -106,7 +106,30 @@ fn type_of(value: &Value) -> &'static str {
 /// names, Expertise by level): any keys will do, as long as the values have the right shape.
 const LOOKUPS: [&str; 5] = ["costs", "by_level", "starting_gear", "skills", "expertise"];
 /// Fields an entry may leave out.
-const OPTIONAL: [&str; 2] = ["srd", "source"];
+const OPTIONAL: [&str; 4] = ["srd", "source", "granted_spells", "spell_abilities"];
+/// Fields added after edits could be saved: an edit made before them keeps the bundled entry's.
+const INHERITED: [&str; 2] = ["granted_spells", "spell_abilities"];
+
+/// Give an edit made before the INHERITED fields existed the bundled entry's (and each of a
+/// species' lineages the bundled lineage's of that name).
+fn inherit(edit: &mut Value, bundled: &Value) {
+    for field in INHERITED {
+        if edit.get(field).is_none()
+            && let Some(value) = bundled.get(field)
+        {
+            edit[field] = value.clone();
+        }
+    }
+    let theirs = bundled.get("choices").and_then(Value::as_array);
+    if let (Some(mine), Some(theirs)) = (edit.get_mut("choices").and_then(Value::as_array_mut), theirs) {
+        for choice in mine {
+            let name = name_of(choice).to_string();
+            if let Some(b) = theirs.iter().find(|b| name_of(b) == name) {
+                inherit(choice, b);
+            }
+        }
+    }
+}
 
 /// Whether an edited value has the shape of the bundled ones it stands in for, so the
 /// builder can read it: the same kinds of value, and every field the bundled ones all have.
@@ -220,7 +243,9 @@ pub fn merged(overrides: &[Override]) -> Value {
                 }
                 (None, None) => {}
                 (Some(data), Some(i)) => {
-                    entries[i] = data.clone();
+                    let mut data = data.clone();
+                    inherit(&mut data, &entries[i]);
+                    entries[i] = data;
                     entries[i]["source"] = json!("edited");
                 }
                 (Some(data), None) => {
@@ -422,5 +447,241 @@ mod tests {
         assert_eq!(check("classes", "Wizard", None).unwrap(), None);
         let sent_back = json!({"name": "Lucky", "type": "Origin", "text": "Reroll.", "source": "edited"});
         assert!(check("feats", "Lucky", Some(sent_back)).unwrap().unwrap().get("source").is_none());
+    }
+
+    /// A class or species edited before granted spells existed still loads, with the bundled
+    /// entry's granted spells (and its lineages' by name).
+    #[test]
+    fn an_edit_from_before_granted_spells_keeps_the_bundled_ones() {
+        let find = |kind: &str, name: &str| {
+            bundled()[kind].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone()
+        };
+        let mut paladin = find("classes", "Paladin");
+        paladin.as_object_mut().unwrap().remove("granted_spells");
+        let mut elf = find("species", "Elf");
+        elf.as_object_mut().unwrap().remove("granted_spells");
+        elf.as_object_mut().unwrap().remove("spell_abilities");
+        for c in elf["choices"].as_array_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("granted_spells");
+        }
+        let paladin = check("classes", "Paladin", Some(paladin)).unwrap();
+        let elf = check("species", "Elf", Some(elf)).unwrap();
+        let data = merged(&[edit("classes", "Paladin", paladin), edit("species", "Elf", elf)]);
+        let got =
+            |kind: &str, name: &str| data[kind].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone();
+        assert_eq!(got("classes", "Paladin")["source"], "edited");
+        assert_eq!(got("classes", "Paladin")["granted_spells"], find("classes", "Paladin")["granted_spells"]);
+        assert_eq!(got("species", "Elf")["spell_abilities"], json!(["int", "wis", "cha"]));
+        assert_eq!(got("species", "Elf")["choices"], find("species", "Elf")["choices"]);
+    }
+
+    /// Every spell a class, subclass, species or lineage grants is the SRD's (SRD 5.2.1), read from
+    /// the SRD's own words independently of the build script: each subclass's spell table row for
+    /// row, each class feature's text, each lineage's row of its table (or its paragraph). And the
+    /// other way round: every spell a class's text says you "always have" prepared is granted.
+    #[test]
+    fn granted_spells_match_the_srd() {
+        use crate::schemas::Edition;
+        /// A spell table's rows: the level, and the spells.
+        type Rows = Vec<(i64, Vec<String>)>;
+        let tidy = |t: &str| t.replace(['\u{2019}', '\u{2018}'], "'");
+        let body = |id: &str| {
+            tidy(&crate::srd::get(Edition::E2024, id).unwrap_or_else(|| panic!("{id}")).body.unwrap_or_default())
+        };
+        let italics = |text: &str| -> Vec<String> { text.split('_').skip(1).step_by(2).map(str::to_string).collect() };
+        let names = |g: &Value| -> Vec<String> {
+            g["spells"].as_array().unwrap().iter().map(|s| tidy(s["name"].as_str().unwrap())).collect()
+        };
+        // From a heading to the next heading.
+        let section = |text: &str, heading: &str| -> String {
+            let start = text.find(heading).unwrap_or_else(|| panic!("no {heading:?}"));
+            let rest = &text[start + heading.len()..];
+            rest[..rest.find("\n#").unwrap_or(rest.len())].to_string()
+        };
+        let data = bundled();
+        let mut granted = 0;
+        let every = |entry: &Value| entry["granted_spells"].as_array().cloned().unwrap_or_default();
+
+        // Each spell is the SRD's, with its id and level.
+        let mut sources: Vec<Value> = vec![];
+        for kind in ["classes", "subclasses", "species"] {
+            for e in data[kind].as_array().unwrap() {
+                sources.extend(every(e));
+                for c in e["choices"].as_array().into_iter().flatten() {
+                    sources.extend(every(c));
+                }
+            }
+        }
+        for g in &sources {
+            for sp in g["spells"].as_array().unwrap() {
+                let entry = crate::srd::get(Edition::E2024, sp["srd_id"].as_str().unwrap()).expect("a spell");
+                assert_eq!(entry.name, sp["name"].as_str().unwrap());
+                assert_eq!(entry.data["level"], sp["level"], "{}", entry.name);
+                granted += 1;
+            }
+        }
+        assert!(granted > 0);
+
+        // Subclasses: the SRD's, one per class; each spell table row for row (Circle of the Land's
+        // one per land type); grants with free casts by their feature's text.
+        let mut srd_subclasses = vec![];
+        for class in data["classes"].as_array().unwrap() {
+            let cname = name_of(class);
+            let text = body(&format!("classes/{}", cname.to_lowercase()));
+            srd_subclasses.extend(text.match_indices(&format!("### {cname} Subclass: ")).map(|(i, h)| {
+                let rest = &text[i + h.len()..];
+                (cname.to_string(), rest[..rest.find('\n').unwrap()].to_string())
+            }));
+        }
+        let ours: Vec<(String, String)> = data["subclasses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| (s["class"].as_str().unwrap().to_string(), name_of(s).to_string()))
+            .collect();
+        let mut sorted = srd_subclasses.clone();
+        sorted.sort();
+        let mut ours_sorted = ours.clone();
+        ours_sorted.sort();
+        assert_eq!(ours_sorted, sorted);
+        for sub in data["subclasses"].as_array().unwrap() {
+            let text = body(&format!("classes/{}", sub["class"].as_str().unwrap().to_lowercase()));
+            let mut tables: Vec<(String, Rows)> = vec![];
+            for g in every(sub) {
+                if !g["free"].is_null() {
+                    let words = section(&text, &format!(": {}\n", g["feature"].as_str().unwrap()));
+                    for n in names(&g) {
+                        assert!(words.contains(&format!("_{n}_")) && words.contains("without"), "{n}: {words}");
+                    }
+                    continue;
+                }
+                let option = g["option"].as_str().unwrap();
+                let heading = if option.is_empty() {
+                    format!("##### {}\n", g["feature"].as_str().unwrap())
+                } else {
+                    format!("##### {option} Land\n")
+                };
+                let row = (g["level"].as_i64().unwrap(), names(&g));
+                match tables.iter_mut().find(|(h, _)| *h == heading) {
+                    Some((_, rows)) => rows.push(row),
+                    None => tables.push((heading, vec![row])),
+                }
+            }
+            for (heading, rows) in tables {
+                let srd_rows: Rows = section(&text, &heading)
+                    .lines()
+                    .filter_map(|l| {
+                        let cells: Vec<&str> = l.split('|').map(str::trim).collect();
+                        let level = cells.get(1)?.parse().ok()?;
+                        Some((level, italics(cells[2])))
+                    })
+                    .collect();
+                assert_eq!(rows, srd_rows, "{heading}");
+            }
+        }
+
+        // Class features: each in its own words; and every "always have … prepared" spell is granted.
+        for class in data["classes"].as_array().unwrap() {
+            let cname = name_of(class);
+            let text = body(&format!("classes/{}", cname.to_lowercase()));
+            let mut all: Vec<String> = every(class).iter().flat_map(&names).collect();
+            for sub in data["subclasses"].as_array().unwrap().iter().filter(|s| s["class"] == cname) {
+                all.extend(every(sub).iter().flat_map(&names));
+            }
+            for g in every(class) {
+                let words = section(&text, &format!("#### Level {}: {}\n", g["level"], g["feature"].as_str().unwrap()));
+                assert!(words.contains("always have"), "{cname} {}", g["feature"]);
+                assert_eq!(
+                    g["free"].is_null(),
+                    !words.contains("without expending a spell slot") || cname == "Ranger",
+                    "{}",
+                    g["feature"]
+                );
+                for n in names(&g) {
+                    assert!(words.contains(&format!("_{n}_")), "{n}");
+                }
+            }
+            for sentence in text.split(". ").filter(|s| s.contains("always have") && s.contains("prepared")) {
+                for n in italics(sentence).into_iter().filter(|n| !n.ends_with('.')) {
+                    assert!(all.contains(&n), "{cname}: {n} is always prepared but not granted");
+                }
+            }
+        }
+
+        // Species: each lineage's spells are those in its row of the species' table (level 1, 3, 5)
+        // or in its paragraph; a species' own grant in its trait's paragraph.
+        for species in data["species"].as_array().unwrap() {
+            let text = body(&format!("species/{}", name_of(species).to_lowercase()));
+            let sname = name_of(species);
+            // The other way round: every spell the species' text says you know or always have
+            // prepared is granted, by the species or one of its lineages.
+            let mut all: Vec<String> = every(species).iter().flat_map(&names).collect();
+            for c in species["choices"].as_array().unwrap() {
+                all.extend(every(c).iter().flat_map(&names));
+            }
+            for sentence in text
+                .split(". ")
+                .filter(|s| (s.contains("know the") && s.contains("cantrip")) || s.contains("always have"))
+            {
+                for n in italics(sentence).into_iter().filter(|n| !n.ends_with('.')) {
+                    assert!(all.contains(&n), "{sname}: {n} isn't granted");
+                }
+            }
+            // The ability its spells use is the player's choice exactly when the SRD says so.
+            let choose = text.contains("Intelligence, Wisdom, or Charisma is your spellcasting ability");
+            assert_eq!(choose, species["spell_abilities"] == json!(["int", "wis", "cha"]), "{sname}");
+            assert_eq!(choose, !all.is_empty(), "{sname}");
+            // Free casts: once per Long Rest for the level 3 and 5 spells, or (the Forest Gnome) as many
+            // times as the Proficiency Bonus, as the text says.
+            for c in species["choices"].as_array().unwrap() {
+                for g in every(c) {
+                    let free = &g["free"]["max"];
+                    if g["level"].as_i64() > Some(1) {
+                        assert!(
+                            text.contains("You can cast it once without a spell slot") && free == &json!({"fixed": 1}),
+                            "{}",
+                            name_of(c)
+                        );
+                    } else if !free.is_null() {
+                        let line = text.lines().find(|l| l.starts_with(&format!("**{}.**", name_of(c)))).unwrap();
+                        assert!(
+                            line.contains("equal to your Proficiency Bonus")
+                                && free == &json!({"proficiency_bonus": true}),
+                            "{}",
+                            name_of(c)
+                        );
+                    }
+                }
+            }
+            for g in every(species) {
+                let line =
+                    text.lines().find(|l| l.contains(&format!("_{}._**", g["feature"].as_str().unwrap()))).unwrap();
+                assert_eq!(italics(line).iter().filter(|n| !n.ends_with('.')).cloned().collect::<Vec<_>>(), names(&g));
+            }
+            for choice in species["choices"].as_array().unwrap() {
+                let grants = every(choice);
+                let at = |level: i64| -> Vec<String> {
+                    grants.iter().filter(|g| g["level"] == level).flat_map(&names).collect()
+                };
+                let cname = name_of(choice);
+                if let Some(row) = text.lines().find(|l| l.starts_with(&format!("| {cname} |"))) {
+                    let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+                    assert_eq!(
+                        (italics(cells[2]), italics(cells[3]), italics(cells[4])),
+                        (at(1), at(3), at(5)),
+                        "{cname}"
+                    );
+                } else if let Some(paragraph) = text.lines().find(|l| l.starts_with(&format!("**{cname}.**"))) {
+                    let mut expected = at(1);
+                    expected.sort();
+                    let mut unique: Vec<String> = italics(paragraph);
+                    unique.sort();
+                    unique.dedup();
+                    assert_eq!(unique, expected, "{cname}");
+                } else {
+                    assert!(grants.is_empty(), "{cname}: granted spells but nothing in the SRD");
+                }
+            }
+        }
     }
 }

@@ -60,6 +60,31 @@ export interface ClassRules {
   primary_any?: boolean;
   /** What the class gives when it isn't the character's first (its "As a Multiclass Character"). */
   multiclass?: MulticlassRules;
+  /** Spells the class gives, always prepared (Druidic's Speak with Animals). */
+  granted_spells?: GrantRules[];
+  srd?: boolean;
+  source?: Source;
+}
+/** Spells a class, subclass, species or lineage gives from a level on (the class's level for a
+ *  class or subclass, the character's for a species): always prepared, not counted toward what a
+ *  class prepares (SRD 5.2.1, each class's Spellcasting). */
+export interface GrantRules {
+  feature: string;
+  level: number;
+  spells: { name: string; level: number; srd_id: string }[];
+  /** The subclass option it comes with ("Arid": Circle of the Land's land type), or "". */
+  option: string;
+  always_prepared: boolean;
+  /** Casts without a spell slot, if the feature gives any. */
+  free: { max: ResourceMax; short_rest: ShortRest } | null;
+}
+export interface SubclassRules {
+  name: string;
+  class: string;
+  /** A choice the subclass makes ("Land type"), and its options; "" and [] when it has none. */
+  option_label: string;
+  options: string[];
+  granted_spells: GrantRules[];
   srd?: boolean;
   source?: Source;
 }
@@ -71,7 +96,7 @@ export interface MulticlassRules {
   tools_text: string;
   text: string;
 }
-export interface Lineage { name: string; text: string; darkvision: number; extra_speed: number }
+export interface Lineage { name: string; text: string; darkvision: number; extra_speed: number; granted_spells?: GrantRules[] }
 export interface SpeciesRules {
   name: string;
   size: string;
@@ -85,6 +110,10 @@ export interface SpeciesRules {
   traits: string;
   choice_label: string | null;
   choices?: Lineage[];
+  /** Spells the species gives whatever its lineage (the Tiefling's Thaumaturgy). */
+  granted_spells?: GrantRules[];
+  /** The abilities its spells can use, chosen by the player; [] when it gives none. */
+  spell_abilities?: Ability[];
   resource: { name: string; max: ResourceMax; short_rest: ShortRest } | null;
   heroic_inspiration_on_long_rest: boolean;
   extra_origin_feat: boolean;
@@ -119,6 +148,8 @@ export interface Rules {
   alignments: string[];
   fighting_styles: string[];
   classes: ClassRules[];
+  /** Missing from rules data saved before subclasses were in it. */
+  subclasses?: SubclassRules[];
   species: SpeciesRules[];
   backgrounds: BackgroundRules[];
   feats: FeatRules[];
@@ -173,11 +204,23 @@ export interface Build {
   level_log: LevelLogEntry[];
   /** What the builder last wrote, so it replaces only its own rows and leaves the player's alone. */
   made?: Made;
+  /** A subclass's option, by class (Circle of the Land's land type: "Arid"). */
+  spell_options: Record<string, string>;
+  /** The ability the species' spells use (Elf, Gnome, Tiefling: the player chooses). */
+  spell_ability: Ability | "";
   /** Edited by hand: the builder keeps these choices but works nothing out until switched back on. */
   manual?: boolean;
 }
 
-export interface Made { features: string[]; attacks: string[]; resources: string[] }
+/** What the builder wrote last time, so it changes only its own rows. For granted spells (see
+ *  placeGranted), by grantKey: `spells` it added; `adopted`, the player's own it took as granted
+ *  ones, with their class and prepared box before; `removed`, ones the player removed; `parked`,
+ *  rows it took off when their grant went, to put back as they were. */
+export interface Made {
+  features: string[]; attacks: string[]; resources: string[];
+  spells?: string[]; adopted?: Adopted[]; removed?: string[]; parked?: Character["spellcasting"]["spells"];
+}
+export interface Adopted { key: string; name: string; srd_id: string; class: string; was: { class: string; prepared: boolean } }
 
 /** Whether the character has builder choices (worked out unless `manual`, or its class is missing). */
 export const isBuilt = (ch: Character) => {
@@ -204,6 +247,8 @@ export function buildOf(ch: Character): Build {
   }
   if (!classes.length) classes.push({ name: b.class ?? "", level: clampLevel(b.level), subclass: b.subclass ?? "" });
   return withClasses({
+    // Fields this version doesn't know (from a newer one) are kept, so saving here doesn't lose them.
+    ...b,
     method: b.method ?? "point_buy",
     base: { ...Object.fromEntries(ABILITIES.map((a) => [a, 8])), ...b.base } as Record<Ability, number>,
     background_bonus: { ...b.background_bonus },
@@ -224,6 +269,8 @@ export function buildOf(ch: Character): Build {
     weapons: [...(b.weapons ?? [])],
     extra_hp: Number(b.extra_hp) || 0,
     level_log: [...(b.level_log ?? [])],
+    spell_options: { ...(b.spell_options && typeof b.spell_options === "object" ? b.spell_options : {}) },
+    spell_ability: ABILITIES.includes(b.spell_ability as Ability) ? b.spell_ability as Ability : "",
     made: b.made,
     manual: b.manual,
   }, classes);
@@ -306,8 +353,9 @@ const baseName = (name: string) => (name.includes(" (") ? name.slice(0, name.ind
 /** Whether a weapon has a property ("Light", "Finesse"…: one word), as a whole word. */
 const hasProperty = (w: WeaponRules, prop: string) => w.properties.toLowerCase().split(/[^a-z]+/).includes(prop.toLowerCase());
 
-/** One of the character's classes with its rules: its row is the one for its own level. */
-export interface Taken { pick: ClassPick; cls?: ClassRules; row?: LevelRow; first: boolean }
+/** One of the character's classes with its rules: its row is the one for its own level, and `sub`
+ *  its subclass, if the rules data has one of that name for the class (any other is homebrew). */
+export interface Taken { pick: ClassPick; cls?: ClassRules; row?: LevelRow; sub?: SubclassRules; first: boolean }
 
 export interface Parts {
   /** The starting class (saves, skill list, full proficiencies and starting gear come from it). */
@@ -325,7 +373,8 @@ export interface Parts {
 export function parts(b: Build, rules: Rules): Parts {
   const taken = b.classes.map((pick, i): Taken => {
     const cls = find(rules.classes, pick.name);
-    return { pick, cls, row: cls?.levels.find((r) => r.level === pick.level), first: i === 0 };
+    const sub = pick.subclass.trim() ? subclassesOf(rules, pick.name).find((x) => x.name.toLowerCase() === pick.subclass.trim().toLowerCase()) : undefined;
+    return { pick, cls, row: cls?.levels.find((r) => r.level === pick.level), sub, first: i === 0 };
   });
   const species = find(rules.species, b.species);
   const background = find(rules.backgrounds, b.background);
@@ -343,6 +392,8 @@ export function parts(b: Build, rules: Rules): Parts {
   };
 }
 
+/** The subclasses the rules data has for a class. */
+export const subclassesOf = (rules: Rules, cls: string) => (rules.subclasses ?? []).filter((x) => x.class === cls);
 const hasFeat = (p: Parts, name: string) => p.feats.includes(name);
 /** A class among the character's, with its level. */
 const takenOf = (p: Parts, name: string) => p.taken.find((t) => t.pick.name === name && t.cls);
@@ -489,6 +540,10 @@ export function pickBackground(b: Build, rules: Rules, a: Ability, amount: 1 | 2
 export interface Explained<T> { value: T; how: string }
 export interface BuiltWeapon { name: string; attack: number; damage: string; mastery: string; notes: string; proficient: boolean; how: string; damageHow: string }
 export interface BuiltResource { name: string; max: number; reset: Resource["reset"]; how: string }
+/** A spell the character is given: always prepared, not counted toward a class's numbers. `class`
+ *  is the class it counts as (a class's or subclass's), or FEATURE (a species'); `ability` the one it
+ *  uses (null: not chosen yet). The same spell from two sources is one, with both sources. */
+export interface GrantedSpell { name: string; level: number; srd_id: string; class: string; sources: string[]; ability: Ability | null }
 export interface Sheet {
   pb: number;
   scores: Record<Ability, number>;
@@ -519,6 +574,8 @@ export interface Sheet {
   slotHow: string;
   pact: { slots: number; level: number };
   carry: Explained<number>;
+  /** Spells the classes, subclasses, species and lineage give. */
+  granted: GrantedSpell[];
   features: Feature[];
   proficiencies: Character["proficiencies"];
   checks: { abilities: string; background: string; points: string };
@@ -947,6 +1004,35 @@ export function work(b: Build, rules: Rules): Sheet {
     if (max > 0) resources.push({ name: r.name, max, reset: resetOf(r.short_rest, b.level), how: resourceHow(r.max, r.name, max, b.level, undefined, pb, mods) });
   }
 
+  // Spells the classes, subclasses, species and lineage give, from the level each comes at (a
+  // class's for a class or subclass, the character's for a species), with their free casts.
+  const granted: GrantedSpell[] = [];
+  const grant = (g: GrantRules, cls: string, ability: Ability | null, source: string, level: number, row?: LevelRow, owner?: ClassRules) => {
+    for (const sp of g.spells) {
+      const same = granted.find((x) => x.class === cls && sameSpell(x, sp));
+      if (!same) granted.push({ name: sp.name, level: sp.level, srd_id: sp.srd_id, class: cls, sources: [source], ability });
+      else if (!same.sources.includes(source)) same.sources.push(source);
+      const name = `${sp.name} (free cast)`;
+      const max = g.free ? resourceMax(g.free.max, level, row, mods, pb) : 0;
+      if (g.free && max > 0 && !resources.some((r) => r.name === name))
+        resources.push({ name, max, reset: resetOf(g.free.short_rest, level), how: `${resourceHow(g.free.max, name, max, level, owner, pb, mods)} (${source}: cast without a spell slot)` });
+    }
+  };
+  for (const t of taken) {
+    if (!t.cls) continue;
+    const where = (g: GrantRules) => `${g.feature} (${[g.option, `${t.pick.name} ${g.level}`].filter(Boolean).join(", ")})`;
+    const option = b.spell_options[t.pick.name] ?? "";
+    for (const g of [...(t.cls.granted_spells ?? []), ...(t.sub?.granted_spells ?? [])])
+      if (t.pick.level >= g.level && (!g.option || g.option === option)) grant(g, t.pick.name, t.cls.spell_ability, where(g), t.pick.level, t.row, t.cls);
+  }
+  const speciesAbility = b.spell_ability && species?.spell_abilities?.includes(b.spell_ability) ? b.spell_ability : null;
+  const fromSpecies: [GrantRules, string][] = [
+    ...(species?.granted_spells ?? []).map((g): [GrantRules, string] => [g, species!.name]),
+    ...(lineage?.granted_spells ?? []).map((g): [GrantRules, string] => [g, lineage!.name]),
+  ];
+  for (const [g, from] of fromSpecies)
+    if (b.level >= g.level) grant(g, FEATURE, speciesAbility, `${g.feature} (${from}${g.level > 1 ? `, level ${g.level}` : ""})`, b.level);
+
   const carryMult = species?.carry_multiplier ?? 1;
   const carry = sc.str * 15 * carryMult;
   const carryHow = `Carrying capacity ${carry} lb = Str ${sc.str} × 15${carryMult !== 1 ? ` × ${carryMult} (${species!.name})` : ""} (drag/lift ${carry * 2} lb)`;
@@ -1032,6 +1118,14 @@ export function work(b: Build, rules: Rules): Sheet {
   if (twice.length) warnings.push(`${[...new Set(twice)].join(", ")} is taken twice: each class's Fighting Style must be a different one.`);
   if (species?.extra_origin_feat && !b.human_feat) warnings.push(`Pick the ${species.name}'s extra Origin feat.`);
   if (needsLineage(p) && !lineage) warnings.push(`Pick your ${(species!.choice_label ?? "lineage").toLowerCase()}.`);
+  for (const t of taken) {
+    const sub = t.sub;
+    const option = b.spell_options[t.pick.name] ?? "";
+    if (sub?.options.length && !sub.options.includes(option) && (sub.granted_spells ?? []).some((g) => g.option && t.pick.level >= g.level))
+      warnings.push(`Choose a ${sub.option_label.toLowerCase()} for ${sub.name}: it decides which of its spells you have prepared.`);
+  }
+  if (!speciesAbility && species?.spell_abilities?.length && granted.some((g) => g.class === FEATURE))
+    warnings.push(`Choose the ability your ${lineage?.name ?? species.name} spells use (${species.spell_abilities.map((a) => ABILITY_NAMES[a]).join(", ")}).`);
   if (species?.extra_origin_feat && b.human_feat && b.human_feat === background?.feat && b.human_feat !== "Skilled" && !b.human_feat.startsWith("Magic Initiate"))
     warnings.push(`Your background already gives ${b.human_feat}: pick a different extra feat (only Skilled and Magic Initiate can be taken twice).`);
   if (abilitiesCheck !== "OK") warnings.push(`Ability scores: ${abilitiesCheck}.`);
@@ -1071,6 +1165,7 @@ export function work(b: Build, rules: Rules): Sheet {
     slotHow,
     pact,
     carry: { value: carry, how: carryHow },
+    granted,
     features,
     proficiencies,
     checks: { abilities: abilitiesCheck, background: backgroundCheck, points: pointsText },
@@ -1092,8 +1187,23 @@ function resourceHow(max: ResourceMax, name: string, value: number, level: numbe
 
 // ------------------------------------------------------------------ writing it to the character
 
-/** The attacks and resources the builder made, as opposed to ones the player added. */
-export const madeBy = (ch: Character): Made => (ch.build as { made?: Made }).made ?? { features: [], attacks: [], resources: [] };
+/** What the builder made, as opposed to what the player added: as saved, with anything of the
+ *  wrong shape (a damaged or hand-edited build) left out. */
+export function madeBy(ch: Character): Made {
+  const m = ((ch.build as { made?: unknown }).made ?? {}) as Record<string, unknown>;
+  const list = <T,>(v: unknown, ok: (x: unknown) => boolean) => (Array.isArray(v) ? (v.filter(ok) as T[]) : []);
+  const text = (x: unknown) => typeof x === "string";
+  const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object";
+  const optional = <T,>(v: T[]) => (v.length ? v : undefined);
+  return {
+    features: list(m.features, text), attacks: list(m.attacks, text), resources: list(m.resources, text),
+    spells: optional(list<string>(m.spells, text)),
+    adopted: optional(list<Adopted>(m.adopted, (a) => obj(a) && text(a.key) && text(a.name) && text(a.srd_id) && text(a.class)
+      && obj(a.was) && text(a.was.class) && typeof a.was.prepared === "boolean")),
+    removed: optional(list<string>(m.removed, text)),
+    parked: optional(list<SheetSpell>(m.parked, (x) => obj(x) && text(x.name) && text(x.srd_id) && typeof x.level === "number")),
+  };
+}
 
 /**
  * Copy what the builder works out into the character's own fields, so everything else (the DM
@@ -1150,6 +1260,8 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
     const used = Math.min(ch.spellcasting.slots[lvl]?.used || 0, max);
     if (max || ch.spellcasting.slots[lvl]) out.spellcasting.slots[lvl] = { max, used };
   }
+  const placed = placeGranted(ch.spellcasting.spells, s, before);
+  out.spellcasting.spells = placed.spells;
   const builtResources = s.pact.slots && spellcasting
     ? [...s.resources, { name: `Pact Magic slots (level ${s.pact.level})`, max: s.pact.slots, reset: "short" as const, how: "" }]
     : s.resources;
@@ -1169,7 +1281,7 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
     ...s.features.map((f) => ({ ...f, description: ch.features.find((x) => key(x) === key(f))?.description || f.description })),
     ...ch.features.filter((f) => !featureKeys.has(key(f))),
   ];
-  const made: Made = { features: s.features.map(key), attacks: attacks.map((a) => a.name), resources: builtResources.map((r) => r.name) };
+  const made: Made = { features: s.features.map(key), attacks: attacks.map((a) => a.name), resources: builtResources.map((r) => r.name), ...placed.made };
   out.build = { ...b, made } as unknown as Record<string, unknown>;
   return out;
 }
@@ -1218,6 +1330,8 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
     const old = before.resources.find((x) => x.name === r.name);
     if (!old || old.max !== r.max) gained.push(`${r.name}: ${r.max}`);
   }
+  const newly = after.granted.filter((g) => !before.granted.some((x) => grantKey(x) === grantKey(g)));
+  if (newly.length) gained.push(`Always prepared now (added to your spells, not counted): ${newly.map((g) => `${g.name} (${g.sources.join("; ")})`).join(", ")}`);
   const todo: string[] = [];
   const has = (text: string) => feats.some((f) => f.toLowerCase().includes(text.toLowerCase()));
   if (isNew && cls?.multiclass?.skill_picks) {
@@ -1228,6 +1342,9 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
   if (has("Epic Boon")) todo.push("Choose an Epic Boon feat.");
   if (has("Subclass") && !has("Subclass feature")) todo.push(`Choose your ${className} subclass.`);
   if (has("Subclass feature")) todo.push("Read your new subclass feature in the reference.");
+  const sub = taken?.sub;
+  if (sub?.options.length && !sub.options.includes(next.spell_options[className] ?? "") && (sub.granted_spells ?? []).some((g) => g.option && classNow >= g.level))
+    todo.push(`Choose a ${sub.option_label.toLowerCase()} for ${sub.name} (Spells).`);
   const moreExpertise = after.expertise.allowed - before.expertise.allowed;
   if (moreExpertise > 0) todo.push(`Expertise: choose ${moreExpertise} more of your proficient skills${cls?.expertise_options ? ` (${cls.expertise_options.join(", ")})` : ""}.`);
   if (has("Fighting Style") && !styleOf(next, className)) todo.push(`Choose a Fighting Style for ${className}${chosenStyles(next, parts(next, rules)).length ? ": not one you already have" : ""}.`);
@@ -1309,19 +1426,16 @@ export function spellGuide(b: Build, s: Sheet): string[] {
   const lines: string[] = [];
   for (const c of s.casters) {
     const change = SPELL_CHANGE[c.name] ?? "After a Long Rest you can change any of your prepared spells.";
-    const always = [
-      c.name === "Druid" ? "Speak with Animals" : "",
-      c.name === "Paladin" && c.level >= 2 ? `Divine Smite${c.level >= 5 ? ", Find Steed" : ""}` : "",
-      c.name === "Ranger" ? "Hunter's Mark" : "",
-      c.name === "Warlock" && c.level >= 9 ? "Contact Other Plane" : "",
-    ].filter(Boolean);
+    const always = s.granted.filter((g) => g.class === c.name).map((g) => g.name);
     lines.push(
       c.cantrips ? `Cantrips: pick ${c.cantrips} level 0 spells from the ${c.name} list. Casting them costs nothing.` : "",
       `${several ? `${c.name}: p` : "P"}repared spells: pick ${c.prepared} spells of level 1${c.highest > 1 ? `–${c.highest}` : ""} from the ${c.name} list and mark them prepared${several ? `; they use ${ABILITY_NAMES[c.ability]} (DC ${c.dc}, attack ${signed(c.attack)})` : ""}. ${change}`,
       c.name === "Wizard" ? "Wizard: list every spell in your spellbook (6 level 1 spells at level 1, +2 each level); only the ones marked prepared count." : "",
-      always.length ? `Always prepared${several ? ` for the ${c.name}` : ""}, not counted: ${always.join(", ")}.` : "",
+      always.length ? `Always prepared${several ? ` for the ${c.name}` : ""}, not counted (added for you): ${always.join(", ")}.` : "",
     );
   }
+  const fromSpecies = s.granted.filter((g) => g.class === FEATURE).map((g) => g.name);
+  if (fromSpecies.length) lines.push(`From your species, added for you and not counted toward a class: ${fromSpecies.join(", ")}.`);
   const pact = s.casters.some((c) => c.name === "Warlock");
   const slotsToo = s.slots.some((n) => n > 0);
   lines.push(
@@ -1341,6 +1455,112 @@ export const extraSpell = (sp: { class?: string }) => sp.class === FEATURE;
 
 type SheetSpell = Character["spellcasting"]["spells"][number];
 
+/** Whether two spells are the same: by SRD id when both have one, else by name. */
+export function sameSpell(a: { name: string; srd_id: string }, b: { name: string; srd_id: string }) {
+  if (a.srd_id && b.srd_id) return a.srd_id === b.srd_id;
+  const plain = (n: string) => n.trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  return plain(a.name) === plain(b.name);
+}
+/** A granted spell's key: the spell and the class it counts as. */
+export const grantKey = (g: { name: string; srd_id: string; class?: string }) =>
+  `${g.srd_id || g.name.trim().toLowerCase()}|${g.class ?? ""}`;
+/** The grant a spell on the list is, if it's one: the same spell, for the class it counts as. */
+export const grantOf = (sp: SheetSpell, s: Sheet) => s.granted.find((g) => sameSpell(sp, g) && spellClassOf(sp, s) === g.class);
+
+/**
+ * The spell list with the granted spells on it, and what the builder remembers about them (Made).
+ * - A granted spell is added once, always prepared. If the player has it already for that class (or
+ *   from a feature, or with no class), theirs is taken as it, and given back its own class and
+ *   prepared box when the grant goes.
+ * - A row the builder added whose grant has gone (another subclass, or one half typed; a lowered
+ *   level; another land type) is put aside with its notes, and comes back as it was with the grant.
+ * - One the player removed isn't added again, whatever changes, until they add it back.
+ * The player's own rows are never removed.
+ */
+export function placeGranted(spells: SheetSpell[], s: Sheet, before: Made): { spells: SheetSpell[]; made: Partial<Made> } {
+  const wanted = new Map(s.granted.map((g) => [grantKey(g), g]));
+  const removed = new Set(before.removed ?? []);
+  let parked = [...(before.parked ?? [])];
+  const out = [...spells];
+  const at = (g: { name: string; srd_id: string; class: string }) => out.findIndex((sp) => sameSpell(sp, g) && (sp.class ?? "") === g.class);
+  const made: string[] = [];
+  for (const k of before.spells ?? []) {
+    const i = out.findIndex((sp) => grantKey(sp) === k);
+    if (i < 0) removed.add(k);
+    else if (wanted.has(k)) made.push(k);
+    else parked = [...parked.filter((x) => grantKey(x) !== k), ...out.splice(i, 1)];
+  }
+  const adopted: Adopted[] = [];
+  for (const a of before.adopted ?? []) {
+    const i = at(a);
+    if (i < 0) removed.add(a.key);
+    else if (wanted.has(a.key)) adopted.push(a);
+    else out[i] = { ...out[i], class: a.was.class, prepared: a.was.prepared };
+  }
+  for (const [k, g] of wanted) {
+    if (made.includes(k) || adopted.some((a) => a.key === k)) continue;
+    const i = at(g);
+    // A row of theirs for one they'd removed is their own now (only "Add it back", which marks
+    // it, gives one back to the builder).
+    if (i >= 0) removed.delete(k);
+    const mine = i >= 0 ? i : out.findIndex((sp) => sameSpell(sp, g) && (!sp.class || sp.class === FEATURE));
+    if (mine >= 0) {
+      adopted.push({ key: k, name: g.name, srd_id: g.srd_id, class: g.class, was: { class: out[mine].class ?? "", prepared: out[mine].prepared } });
+      out[mine] = { ...out[mine], class: g.class, prepared: out[mine].prepared || g.level > 0 };
+    } else if (!removed.has(k)) {
+      const old = parked.find((x) => grantKey(x) === k);
+      parked = parked.filter((x) => x !== old);
+      out.push(old ?? { name: g.name, level: g.level, prepared: g.level > 0, notes: "", srd_id: g.srd_id, class: g.class });
+      made.push(k);
+    }
+  }
+  const changed = JSON.stringify(out) !== JSON.stringify(spells);
+  return {
+    spells: changed ? out.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)) : spells,
+    // Left out when empty, so a character with no granted spells is saved as it was.
+    made: {
+      spells: made.length ? made : undefined, adopted: adopted.length ? adopted : undefined,
+      removed: removed.size ? [...removed] : undefined, parked: parked.length ? parked : undefined,
+    },
+  };
+}
+
+/** The character with a granted spell the player removed put back, in the builder's keeping again
+ *  (a spell the player adds some other way stays theirs). */
+export function addBack(ch: Character, g: GrantedSpell): Character {
+  const made = madeBy(ch);
+  const spells = [...ch.spellcasting.spells, { name: g.name, level: g.level, prepared: g.level > 0, notes: "", srd_id: g.srd_id, class: g.class }]
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  const removed = made.removed?.filter((k) => k !== grantKey(g));
+  return {
+    ...ch,
+    spellcasting: { ...ch.spellcasting, spells },
+    build: { ...ch.build, made: { ...made, spells: [...(made.spells ?? []), grantKey(g)], removed: removed?.length ? removed : undefined } },
+  };
+}
+
+/** A note about a granted spell, and the spell to add back if the player removed it. */
+export interface GrantNote { text: string; restore?: GrantedSpell }
+
+/** What the player should know about their granted spells: one they had already (now given by a
+ *  feature, so not counted), one unticked though it's always prepared, one they removed. */
+export function grantNotes(spells: SheetSpell[], s: Sheet, made: Made): GrantNote[] {
+  const notes: GrantNote[] = [];
+  for (const g of s.granted) {
+    const by = g.sources.join(" and ");
+    const k = grantKey(g);
+    const row = spells.find((sp) => grantOf(sp, s) === g);
+    if (!row) {
+      if (made.removed?.includes(k)) notes.push({ text: `${g.name} isn't on your list, but ${by} gives it, always prepared.`, restore: g });
+      continue;
+    }
+    if (made.adopted?.some((a) => a.key === k))
+      notes.push({ text: `${g.name}: you already had this spell, and ${by} now gives it too. It's the same spell, so it's listed once: always prepared, and not counted toward ${g.class === FEATURE ? "a class's" : `your ${g.class}`} prepared spells.` });
+    if (g.level > 0 && !row.prepared) notes.push({ text: `${g.name} is always prepared (${by}), though it's unticked here.` });
+  }
+  return notes;
+}
+
 /** The class a spell counts for: its own, or the only one that casts; FEATURE if it's from a
  *  feature; "" when it must be chosen (several casting classes and none given, or one the
  *  character doesn't have). */
@@ -1356,7 +1576,8 @@ export interface ClassSpells { name: string; cantrips: number; maxCantrips: numb
 
 export function classSpells(spells: SheetSpell[], s: Sheet): ClassSpells[] {
   return s.casters.map((c) => {
-    const mine = spells.filter((sp) => spellClassOf(sp, s) === c.name);
+    // Granted spells don't count (SRD 5.2.1, each class's Spellcasting).
+    const mine = spells.filter((sp) => spellClassOf(sp, s) === c.name && !grantOf(sp, s));
     return {
       name: c.name, maxCantrips: c.cantrips, maxPrepared: c.prepared, highest: c.highest,
       cantrips: mine.filter((sp) => sp.level === 0).length,
@@ -1370,6 +1591,7 @@ export function cantPrepare(sp: SheetSpell, spells: SheetSpell[], s: Sheet): str
   const cls = spellClassOf(sp, s);
   if (cls === FEATURE) return "";
   if (sp.level === 0) return "Cantrips are always ready: no need to prepare them";
+  if (grantOf(sp, s)) return "";
   if (!cls) return "Choose which of your classes this spell is for first";
   const mine = classSpells(spells, s).find((c) => c.name === cls)!;
   const caster = s.casters.find((c) => c.name === cls)!;
@@ -1388,7 +1610,7 @@ export function cantPrepare(sp: SheetSpell, spells: SheetSpell[], s: Sheet): str
  */
 export function enforceSpells(before: SheetSpell[], after: SheetSpell[], s: Sheet): SheetSpell[] {
   const untouched = new Set(before);
-  const checked = (sp: SheetSpell) => !untouched.has(sp) && sp.prepared && spellClassOf(sp, s) !== FEATURE;
+  const checked = (sp: SheetSpell) => !untouched.has(sp) && sp.prepared && spellClassOf(sp, s) !== FEATURE && !grantOf(sp, s);
   // The changed ones start unprepared and are let in one at a time, in list order, so a batch of
   // them can't each count the others and the first ones that fit are kept.
   const out = after.map((sp) => (checked(sp) ? { ...sp, prepared: false } : sp));
@@ -1417,7 +1639,7 @@ export function spellProblems(spells: SheetSpell[], s: Sheet): string[] {
   if (untagged.length) problems.push(`Choose the class for ${untagged.map((sp) => sp.name).join(", ")}: each spell is for one of your classes.`);
   for (const c of classSpells(spells, s)) {
     if (c.cantrips > c.maxCantrips) problems.push(`${c.name}: ${c.cantrips} cantrips, but ${c.name} knows ${c.maxCantrips}.`);
-    const high = spells.filter((sp) => sp.level > c.highest && spellClassOf(sp, s) === c.name);
+    const high = spells.filter((sp) => sp.level > c.highest && spellClassOf(sp, s) === c.name && !grantOf(sp, s));
     if (high.length) problems.push(`${c.name} can only have spells up to level ${c.highest}: ${high.map((sp) => `${sp.name} (${sp.level})`).join(", ")}.`);
   }
   return problems;

@@ -101,7 +101,7 @@ rather than editing the file by hand.
 ## The character builder's rules data
 
 `rules-2024.json.gz` holds:
-- classes with their level tables;
+- classes with their level tables, and their subclasses;
 - species, backgrounds and feats;
 - skills, point-buy costs, the standard array and starting gear.
 
@@ -118,6 +118,24 @@ class. They're in `scripts/build_rules_2024.py` (`MULTICLASS`). Like every field
 must have them: one saved without them (from before they existed) is passed over, and the class
 needs editing again. A test (`builder.rs`) checks every class's against the SRD's own words. Edits
 that arrive from another device without the shape the builder reads are passed over too.
+
+The spells a class, subclass, species or lineage gives (`granted_spells`: the feature, the level
+it comes at, the spells with their SRD ids and levels, a subclass option such as Circle of the
+Land's land type, and any free casts) and the SRD's subclasses (`subclasses`) are in the same script
+(`CLASS_GRANTS`, `SUBCLASSES`, `LINEAGE_GRANTS`), each spell looked up in `data/srd-2024.json.gz`
+(the build stops on one it can't find). A test (`builder.rs`, `granted_spells_match_the_srd`) reads
+them from the SRD's own words independently: each subclass's spell table row for row, each class
+feature's text, each lineage's row of its table; and every spell a class's text says you "always
+have" prepared must be granted. To change only these, without the character sheet:
+
+```bash
+python3 scripts/build_rules_2024.py --spells
+```
+
+It rewrites the classes', species' and subclasses' granted spells (and the lineages' text, which
+describes them) in the file already built, and stops if anything else would change. An edit saved
+before these fields existed keeps the bundled entry's (`inherit` in `builder.rs`), so leaving the
+field out of an edit keeps the bundled spells: to have none, give an empty list.
 
 Anyone can change it in the app instead (**Characters → Rules data**). Those edits are stored in
 the database (`rule_overrides`), included in backups, and checked against the shape of the bundled

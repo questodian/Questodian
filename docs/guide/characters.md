@@ -31,6 +31,27 @@ out, and **warnings** list anything still to choose.
 
 ![Further down the same sheet: skills with the class's picks and the background's, hit dice and death saves, and attacks worked out from the weapon](../images/builder-sheet.webp)
 
+- **Spells you're given** are added to your spell list for you: those your subclass gives (Life
+  Domain, Oath of Devotion, Draconic Sorcery, Fiend Patron, and Circle of the Land for the land type
+  you choose after each Long Rest), your class's own (Speak with Animals for a Druid, Divine Smite
+  and Find Steed for a Paladin, Hunter's Mark for a Ranger, Contact Other Plane for a Warlock), and
+  your species' and lineage's (an Elf's lineage, a Gnome's, a Tiefling's legacy, from the character
+  level each comes at). Each is marked **Always prepared** and, as the rules say, doesn't count
+  toward the spells your class prepares; a class's or subclass's counts as that class's spell (it
+  uses its ability), and a species' uses the ability you choose for it. Free casts (Divine Smite once
+  per Long Rest, a lineage's spells, a Forest Gnome's Speak with Animals) are added as resources.
+  - Choose the subclass from the list in the Subclass box (or type any other: a subclass that isn't
+    in the [rules data](#rules-data) adds nothing, so add its spells yourself, or add it on the
+    Rules data page).
+  - Nothing is forced: untick one, or remove it, and the sheet notes that the rules have it
+    prepared (with **Add it back** for one you removed). A spell you'd already added that a
+    feature now gives is taken as that one, and the sheet tells you so.
+  - Spells you choose from a feat or feature (Magic Initiate, a Bard's Magical Discoveries, a
+    Warlock's Mystic Arcanum) are still added with **+ From a feature**.
+  - A character made before this gets its spells the first time it's opened; one you'd already
+    added is taken as the granted one (and the sheet says so). To sync, every device needs this
+    version or newer: an older one stops syncing and asks to be updated, so it can't undo your
+    choices (such as a land type) on a sheet it doesn't understand.
 - **Level up** walks through the new level: which class it's in, hit points (roll, or take the
   fixed value), new features and choices. Each level is kept in the **level log** at the bottom of
   the sheet.
@@ -60,8 +81,8 @@ out, and **warnings** list anything still to choose.
     redundant, and so is the Warlock's Thirsting Blade beside it (add the invocation yourself under
     Features; the builder notes it). Each class keeps its own Channel Divinity;
   - Armor Class without armor: Unarmored Defense comes from the first class that gave it (a later
-    class's isn't gained), and a Draconic Sorcerer from level 3 has Draconic Resilience (name the
-    subclass "Draconic Sorcery"). Each way is worked out and the highest is used.
+    class's isn't gained), and a Draconic Sorcerer from level 3 has Draconic Resilience (choose
+    the subclass "Draconic Sorcery"). Each way is worked out and the highest is used.
 
   Multiclassing needs 13 in the primary ability of each of your classes. The builder warns when a
   score is short, and lets you go ahead if your DM allows it.
@@ -108,7 +129,8 @@ The sheet follows the rules edition of the character's campaign.
 ## Rules data
 
 **Rules data** (on the Characters page) lists everything the builder works from, in tabs:
-**Classes** (with what each level gives), **Species**, **Backgrounds**, **Feats**, **Armor**,
+**Classes** (with what each level gives), **Subclasses** (with the spells each gives: add your own
+subclass here, with its spells, and the builder adds them like the SRD's), **Species**, **Backgrounds**, **Feats**, **Armor**,
 **Weapons**, **Masteries**, **Items**, and **Settings** (such as point-buy costs, the standard
 array and the highest score).
 

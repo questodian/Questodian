@@ -10,7 +10,7 @@ import {
 import { useApp } from "../context/app";
 import { Modal, useToast } from "../context/ui";
 import {
-  FEATURE, cantPrepare, classSpells, enforceSpells, itemWeight, resetText, spellClassOf, type Build, type Rules, type Sheet as Built,
+  FEATURE, cantPrepare, classSpells, enforceSpells, addBack, grantNotes, grantOf, itemWeight, madeBy, resetText, sameSpell, spellClassOf, type Build, type Rules, type Sheet as Built,
 } from "../lib/builder";
 import { type Derived } from "../lib/derive";
 import { useLoad } from "../lib/hooks";
@@ -483,6 +483,8 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
   const refuseSpell = (cls: string) => (e: SrdEntry) => {
     if (!built || !built.spell) return null;
     if (sc.spells.some((sp) => sp.srd_id === e.id && spellClassOf(sp, built) === cls)) return `${e.name} is already one of your ${several ? `${cls} ` : ""}spells`;
+    // A spell the class is given (a subclass's, say) can be added for it whatever its list.
+    if (built.granted.some((g) => g.class === cls && sameSpell(g, { name: e.name, srd_id: e.id }))) return null;
     const mine = perClass.find((c) => c.name === cls);
     // Only the class's own list (the picker's "Only … spells" can be turned off to browse).
     const lists = (e.data.classes ?? []) as string[];
@@ -555,6 +557,14 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
       </div>
       {several && <p className="small muted">Each spell uses the ability of the class it's for: {built!.casters.map((c) => `${c.name} ${ABILITY_NAMES[c.ability]}`).join(", ")}.</p>}
       {built && b && <BuilderSpellNotes b={b} s={built} ch={ch} />}
+      {built && grantNotes(sc.spells, built, madeBy(ch)).map((n) => (
+        <p key={n.text} className="check-result small">
+          {n.text}{" "}
+          {n.restore && (
+            <button type="button" className="link small" onClick={() => edit((x) => void Object.assign(x, addBack(x, n.restore!)))}>Add it back</button>
+          )}
+        </p>
+      ))}
       <h3>Spell slots</h3>
       <div className="slots">
         {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
@@ -608,6 +618,7 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
           // An SRD spell's name and level are the SRD's, and its class the list it came from: to
           // change them, remove it and add it again (so none can be typed past the rules).
           const locked = !!built && !!sp.srd_id;
+          const given = built ? grantOf(sp, built) : undefined;
           const cells = [
             <NumInput className="num-input tiny" min={0} max={9} aria-label="Spell level" value={sp.level} onChange={(v) => set({ level: v })}
               disabled={locked} title={locked ? "The SRD's level for this spell" : undefined} />,
@@ -615,8 +626,10 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
               <TextInput value={sp.name} onChange={(v) => set({ name: v })} placeholder="Spell name" aria-label="Spell name"
                 disabled={locked} title={locked ? "From the SRD: its name, level and list are the SRD's" : undefined} />
               {sp.srd_id && <button type="button" className="btn small" title="Read spell" aria-label="Read spell" onClick={() => showStatblock(sp.srd_id, sp.name)}><Icon name="book" /></button>}
+              {given && <span className="tag" title={`Always prepared, not counted toward your prepared spells: ${given.sources.join("; ")}`}>Always prepared</span>}
             </div>,
-            <Checkbox aria-label="Prepared" checked={sp.prepared} onChange={(v) => set({ prepared: v })} {...prepareLimit(sp)} />,
+            <Checkbox aria-label="Prepared" checked={sp.prepared} onChange={(v) => set({ prepared: v })} {...prepareLimit(sp)}
+              {...(given && sp.level > 0 ? { title: `Always prepared (${given.sources.join("; ")}): you can untick it, but the rules have it prepared` } : {})} />,
           ];
           if (classColumn) {
             const current = spellClassOf(sp, built!);

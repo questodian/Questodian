@@ -8,12 +8,15 @@ import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../co
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
   METHODS, canStep, changeClass, classSpells, laterClassText, noneOf, overlapNotes, removeClass, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
-  parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
+  FEATURE, parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, subclassesOf, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
 } from "../lib/builder";
 import { ABILITIES, ABILITY_NAMES, damageRoll, signed, d20 } from "../lib/util";
 import type { Ability, Campaign, Character, Resource } from "../types";
 import type { Edit, Roll } from "./sheet-panels";
 import { Icon } from "../components/icons";
+
+/** The subclass box: one from the list (its spells are added for you) or any other name. */
+const SUBCLASS_HINT = "Pick from the list to have its spells added for you, or type any other subclass (add its spells yourself, or add it on the Rules data page)";
 
 export type EditBuild = (fn: (b: Build) => Build) => void;
 
@@ -98,7 +101,8 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
               <Select value={b.class} options={rules.classes.map((c): Option => [c.name, label(c)])} onChange={(v) => editBuild((x) => changeClass(x, 0, { name: v }))} />
             </Field>
             <Field label="Subclass">
-              <TextInput value={b.subclass} onChange={(v) => editBuild((x) => changeClass(x, 0, { subclass: v }))} placeholder={b.level >= 3 ? "Choose at level 3" : "From level 3"} />
+              <TextInput value={b.subclass} list={`dl-subclasses-${b.class}`} onChange={(v) => editBuild((x) => changeClass(x, 0, { subclass: v }))}
+                placeholder={b.level >= 3 ? "Choose at level 3" : "From level 3"} title={SUBCLASS_HINT} />
             </Field>
           </>
         )}
@@ -117,20 +121,33 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
                     options={rules.classes.filter((k) => k.name === c.name || !b.classes.some((x) => x.name === k.name)).map((k): Option => [k.name, label(k)])}
                     onChange={(v) => editBuild((x) => changeClass(x, i, { name: v }))} />
                   <span className="tag" title={`${c.name} level`}>Level {c.level}</span>
-                  <TextInput aria-label={`${c.name} subclass`} value={c.subclass} onChange={(v) => editBuild((x) => changeClass(x, i, { subclass: v }))}
-                    placeholder={c.level >= 3 ? "Subclass: choose at level 3" : "Subclass from level 3"} />
+                  <TextInput aria-label={`${c.name} subclass`} value={c.subclass} list={`dl-subclasses-${c.name}`} onChange={(v) => editBuild((x) => changeClass(x, i, { subclass: v }))}
+                    placeholder={c.level >= 3 ? "Subclass: choose at level 3" : "Subclass from level 3"} title={SUBCLASS_HINT} />
                   {i > 0 ? <button type="button" className="btn small ghost" aria-label={`Remove ${c.name}`} title={`Remove ${c.name}`} onClick={() => void remove(i)}><Icon name="close" /></button> : <span />}
                 </div>
               ))}
             </div>
           </Field>
         )}
+        {b.classes.map((c) => <datalist key={c.name} id={`dl-subclasses-${c.name}`}>{subclassesOf(rules, c.name).map((x) => <option key={x.name} value={x.name} />)}</datalist>)}
+        {p.taken.filter((t) => t.sub?.options.length).map((t) => (
+          <Field key={t.pick.name} label={`${t.sub!.option_label} (${t.sub!.name})`} hint="Change it after each Long Rest: its spells change with it">
+            <Select value={b.spell_options[t.pick.name] ?? ""} options={[dash, ...t.sub!.options.map((o): Option => [o, o])]}
+              onChange={(v) => editBuild((x) => ({ ...x, spell_options: { ...x.spell_options, [t.pick.name]: v } }))} />
+          </Field>
+        ))}
         <Field label="Species">
           <Select value={b.species} options={[dash, ...rules.species.map((x): Option => [x.name, label(x)])]} onChange={(v) => editBuild((x) => ({ ...x, species: v, lineage: "", human_feat: "" }))} />
         </Field>
         <Field label={p.species?.choice_label ?? "Lineage"} hint={needsLineage(p) ? undefined : "No choice for this species"}>
           <Select value={b.lineage} disabled={!needsLineage(p)} options={[dash, ...(p.species?.choices ?? []).map((c): Option => [c.name, c.name])]} onChange={(v) => set("lineage", v)} />
         </Field>
+        {!!p.species?.spell_abilities?.length && (
+          <Field label={`Ability for ${p.species.name} spells`} hint="Chosen with the lineage">
+            <Select value={b.spell_ability} options={[dash, ...p.species.spell_abilities.map((a): Option => [a, ABILITY_NAMES[a]])]}
+              onChange={(v) => set("spell_ability", v as Build["spell_ability"])} />
+          </Field>
+        )}
         <Field label="Background">
           <Select value={b.background} options={[dash, ...rules.backgrounds.map((x): Option => [x.name, label(x)])]} onChange={(v) => set("background", v)} />
         </Field>
@@ -502,6 +519,7 @@ export function BuilderSpellNotes({ b, s, ch }: { b: Build; s: Sheet; ch: Charac
   // Each class on its own: its cantrips, its prepared spells, its highest level. No sharing.
   const perClass = classSpells(spells, s);
   const problems = spellProblems(spells, s);
+  const speciesAbility = s.granted.find((g) => g.class === FEATURE && g.ability)?.ability;
   return (
     <div className="spell-notes">
       {perClass.map((c) => {
@@ -518,7 +536,10 @@ export function BuilderSpellNotes({ b, s, ch }: { b: Build; s: Sheet; ch: Charac
       {s.pact.slots > 0 && <p className="muted small">{s.pact.slots} Pact Magic slot{s.pact.slots > 1 ? "s" : ""}, {ordinal(s.pact.level)} level</p>}
       {problems.map((x) => <p key={x} className="check-result bad">{x}</p>)}
       <ul className="small muted">{spellGuide(b, s).map((line) => <li key={line}>{line}</li>)}</ul>
-      <p className="small muted">Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): add them with "+ From a feature", and they don't count toward a class.</p>
+      {speciesAbility && (
+        <p className="small muted">Spells from your species use {ABILITY_NAMES[speciesAbility]}: save DC {8 + s.pb + s.mods[speciesAbility]}, attack {signed(s.pb + s.mods[speciesAbility])}.</p>
+      )}
+      <p className="small muted">Spells your class, subclass, species and lineage give are added for you: always prepared, and not counted toward a class. Spells a feat or another feature gives (Magic Initiate, Thaumaturge, Mystic Arcanum): add them with "+ From a feature", and they don't count toward a class either.</p>
     </div>
   );
 }
