@@ -128,8 +128,7 @@ characters and handbook entries.
 - `crates/core/tests/database.rs`: upgrading real old databases (see
   [Database and migrations](database.md));
 - the frontend's Vitest tests (`*.test.ts` next to the code they test);
-- `scripts/tests/`: the SRD build scripts' text handling (`make test-scripts`; CI doesn't run
-  these yet).
+- `scripts/tests/`: the SRD build scripts' text handling (`make test-scripts`).
 
 The web version has two tests in a real browser, not part of `make check`:
 - the core alone: after `make wasm`, `uv run --with playwright python crates/web/smoke/smoke.py`;
