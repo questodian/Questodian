@@ -6,19 +6,43 @@ Used by build_srd.py (SRD 5.1) and build_srd_2024.py (SRD 5.2.1, with srd_2024_t
 
 from __future__ import annotations
 
+import gzip
+import json
 import re
+from collections import defaultdict
 from pathlib import Path
 
 from build_srd import entry
 
 
+# Misprints in the PDFs, corrected, each by the SRD's own rule:
+# - SRD 5.1's Grappled condition hyphenates "thunderwave" mid-line, which every other mention,
+#   and the spell, spells whole.
+# - SRD 5.2.1 gives the Archmage, CR 12, 8,000 XP; its Experience Points by Challenge Rating
+#   table, and every other CR 12 stat block, give 8,400.
+# - SRD 5.2.1 says an Initiative score is 10 plus the Initiative modifier, but prints the Gray
+#   Ooze's −2 (Dex) as −2 (13) and the Invisible Stalker's +7 (Dex +4, PB +3) as +7 (22).
+MISPRINTS = {
+    "5.1": [("_thunder-wave_", "_thunderwave_")],
+    "5.2.1": [("**CR** 12 (XP 8,000; PB +4)", "**CR** 12 (XP 8,400; PB +4)"),
+              ("**Initiative** −2 (13)", "**Initiative** −2 (8)"),
+              ("**Initiative** +7 (22)", "**Initiative** +7 (17)")],
+}
+
+
 def srd_lines(path: Path, edition: str) -> list[str]:
     """An SRD as Markdown lines: converted from its PDF ("5.1" or "5.2.1"), or from a conversion
-    saved earlier (srd_pdf.py writes one)."""
+    saved earlier (srd_pdf.py writes one); its misprints corrected."""
     if path.suffix.lower() == ".pdf":
         from srd_pdf import to_markdown
-        return to_markdown(path, edition).splitlines()
-    return path.read_text(encoding="utf-8").splitlines()
+        text = to_markdown(path, edition)
+    else:
+        text = path.read_text(encoding="utf-8")
+    for wrong, right in MISPRINTS[edition]:
+        if text.count(wrong) != 1:
+            raise SystemExit(f"misprint {wrong!r} found {text.count(wrong)} times: check MISPRINTS")
+        text = text.replace(wrong, right)
+    return text.splitlines()
 
 
 def depth(line: str) -> int:
@@ -105,6 +129,104 @@ def plain(text: str) -> str:
 
 def tidy(parts: list[str]) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n\n".join(p for p in parts if p.strip())).strip()
+
+
+def pounds(text: str) -> float:
+    """Pounds, from "1½ lb.", "1/4 lb.", "5 lb. (full)", "—" or "Varies" (0: not one number)."""
+    m = re.match(r"^([\d,]+)?(?:\s*(½)|/(\d+))?\s*lb\.", text.strip())
+    if not m or not (m.group(1) or m.group(2)):
+        return 0
+    whole = int(m.group(1).replace(",", "")) if m.group(1) else 0
+    if m.group(3):
+        return whole / int(m.group(3))
+    value = whole + (0.5 if m.group(2) else 0)
+    return int(value) if value == int(value) else value
+
+
+def labelled_items(bl: list[str]) -> list[tuple[str, str]]:
+    """The items of a section that names each in bold at the start of its paragraph ("**_Acid._**
+    The corrosive spray..."): (name, its text), the text running on over the paragraphs and lists
+    after it, up to the next item or heading."""
+    out: list[tuple[str, list[str]]] = []
+    for b in bl:
+        m = re.match(r"^\*\*_(.+?)\._\*\*\s*(.*)$", b, re.S)
+        if m:
+            out.append((m.group(1), [m.group(2)]))
+        elif depth(b):
+            out.append(("", []))  # (a heading ends the item before it)
+        elif out and out[-1][0]:
+            out[-1][1].append(b)
+    return [(name, tidy(parts)) for name, parts in out if name]
+
+
+# --------------------------------------------------------------------------- entry ids
+
+
+def entry_id(name: str, ids: dict[str, str]) -> str:
+    """The id an earlier build gave this name, else one made from it. ("Weapon, +1, +2, or +3"
+    was "weapon".)"""
+    return ids.get(norm(name)) or ids.get(norm(re.sub(r",\s*\+1, \+2, or \+3$", "", name))) or slug(name)
+
+
+def previous_ids(path: Path) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+    """The ids the data file an earlier build wrote gives its entries, by category and name in
+    lower case ("equipment" > "pike" > "pike"), and its aliases. A build keeps them, so the links,
+    encounters and sheets that point at an entry keep working; none for a first build."""
+    ids: dict[str, dict[str, str]] = defaultdict(dict)
+    if not path.exists():
+        return ids, {}
+    data = json.loads(gzip.decompress(path.read_bytes()))
+    for e in data["entries"]:
+        ids[e["category"]][norm(e["name"])] = e["id"].split("/", 1)[1]
+    return ids, data.get("aliases", {})
+
+
+def keep_ids(path: Path, entries: list[dict], aliases: dict[str, str]) -> dict[str, str]:
+    """The aliases to write: the earlier file's, those given, and none that an entry now has
+    as its id. Stops the build if an entry's id is taken twice, an alias leads nowhere, or an
+    id or alias in the earlier file would no longer find anything."""
+    ids = [e["id"] for e in entries]
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        raise SystemExit(f"duplicate ids: {dupes[:10]}")
+    have = set(ids)
+    old_ids = set()
+    old_aliases: dict[str, str] = {}
+    if path.exists():
+        data = json.loads(gzip.decompress(path.read_bytes()))
+        old_ids = {e["id"] for e in data["entries"]}
+        old_aliases = data.get("aliases", {})
+    out = {k: v for k, v in {**old_aliases, **aliases}.items() if k not in have}
+    nowhere = sorted(k for k, v in out.items() if v not in have)
+    if nowhere:
+        raise SystemExit(f"aliases that lead nowhere: {[(k, out[k]) for k in nowhere][:20]}")
+    old = old_ids | set(old_aliases)
+    lost = sorted(i for i in old if i not in have and i not in out)
+    if lost:
+        raise SystemExit(f"ids an earlier build gave that would no longer find anything: {lost}")
+    return dict(sorted(out.items()))
+
+
+def keep_names(path: Path, entries: list[dict], aliases: dict[str, str]) -> None:
+    """Give each entry the names the earlier file knew it by, where it's now called otherwise
+    ("Drow" is "Elf, Drow"), in `data.former_names`: search finds it by them, so a [[Drow]] link
+    written in a note still does. Not a name another entry in its category now has."""
+    if not path.exists():
+        return
+    data = json.loads(gzip.decompress(path.read_bytes()))
+    by_id = {e["id"]: e for e in entries}
+    taken = {(e["category"], norm(e["name"])) for e in entries}
+    for old in data["entries"]:
+        now = by_id.get(old["id"]) or by_id.get(aliases.get(old["id"], ""))
+        if not now:
+            continue
+        names = now["data"].setdefault("former_names", [])
+        for name in [old["name"], *old["data"].get("former_names", [])]:
+            if (now["category"], norm(name)) not in taken and norm(name) not in map(norm, names):
+                names.append(name)
+    for e in entries:
+        if not e["data"].get("former_names", True):
+            del e["data"]["former_names"]
 
 
 # --------------------------------------------------------------------------- page breaks

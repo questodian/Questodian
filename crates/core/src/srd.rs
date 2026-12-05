@@ -76,6 +76,9 @@ pub struct Srd {
     by_id: HashMap<String, usize>,
     /// Lowercased name, and name + summary + tags + body, for each entry.
     search_text: Vec<(String, String)>,
+    /// Lowercased names an earlier file gave each entry (`data.former_names`): "drow" for
+    /// "Elf, Drow". A search for one finds the entry as if it were its name.
+    former_names: Vec<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -108,7 +111,15 @@ impl Srd {
                 (fold(&e.name), fold(&all))
             })
             .collect();
-        Srd { meta: file.meta, entries: file.entries, by_id, search_text }
+        let former_names = file
+            .entries
+            .iter()
+            .map(|e| {
+                let names = e.data.get("former_names").and_then(Value::as_array);
+                names.into_iter().flatten().filter_map(Value::as_str).map(fold).collect()
+            })
+            .collect();
+        Srd { meta: file.meta, entries: file.entries, by_id, search_text, former_names }
     }
 
     pub fn get(&self, id: &str) -> Option<&Entry> {
@@ -158,7 +169,8 @@ pub struct SearchResults {
     pub results: Vec<Entry>,
 }
 
-/// Search one edition. Results rank by where the words match: exact name, name prefix,
+/// Search one edition. Results rank by where the words match: exact name (or a former name),
+/// name prefix,
 /// name contains, all words in the name, then all words anywhere; ties sort by name.
 ///
 /// `filters` match an entry's structured `data`, e.g. `level=3` for spells or
@@ -177,7 +189,7 @@ pub fn search(
     let query = fold(query.trim());
     let words: Vec<&str> = query.split_whitespace().collect();
     let mut ranked: Vec<(u8, &str, &Entry)> = Vec::new();
-    for (entry, (name, text)) in srd.entries.iter().zip(&srd.search_text) {
+    for ((entry, (name, text)), former) in srd.entries.iter().zip(&srd.search_text).zip(&srd.former_names) {
         if !category.is_empty() && entry.category != category {
             continue;
         }
@@ -186,7 +198,7 @@ pub fn search(
         }
         let rank = if words.is_empty() {
             9
-        } else if *name == query {
+        } else if *name == query || former.contains(&query) {
             0
         } else if name.starts_with(&query) {
             1
@@ -267,6 +279,21 @@ mod tests {
         assert!(entry.body.unwrap_or_default().contains("Standard Exchange Rates"));
     }
 
+    /// A [[link]] written with an entry's former name finds it: the frontend looks for the name
+    /// among the first results' names and `former_names`.
+    #[test]
+    fn former_names_find_the_entry_first() {
+        for (query, id) in
+            [("Drow", "monsters/drow"), ("plate armor", "equipment/plate-armor"), ("Mule", "equipment/donkey")]
+        {
+            let found = search(Edition::E2014, query, "", &[], 5, 0);
+            let first = found.results.first().expect(query);
+            let formers = first.data["former_names"].as_array().cloned().unwrap_or_default();
+            assert_eq!(first.id, id, "{query}");
+            assert!(formers.iter().any(|n| n.as_str().is_some_and(|n| n.eq_ignore_ascii_case(query))), "{query}");
+        }
+    }
+
     #[test]
     fn apostrophes_match_either_way() {
         for query in ["hunter's mark", "Hunter’s Mark"] {
@@ -283,6 +310,8 @@ mod tests {
         assert_eq!(data("equipment/trident")["damage"], "1d8");
         assert_eq!(data("equipment/javelin")["cost"], "5 SP");
         assert_eq!(data("equipment/bolts")["weight"], 1.5);
+        // The short lists too: Druidic is in the Rare Languages table.
+        assert_eq!(get(Edition::E2024, "languages/druidic").map(|e| e.summary).as_deref(), Some("Rare language"));
         assert_eq!(data("equipment/warhorse")["cost"], "400 GP");
         // 5e-database had a Spellbook item; the SRD describes one only in the Wizard's text.
         let entry = get(Edition::E2024, "equipment/spellbook").expect("the old id still works");
@@ -305,6 +334,28 @@ mod tests {
         assert!(text("magic-items/deck-of-many-things").contains("Your soul is drawn from your body"));
         assert!(text("classes/paladin").contains("Breaking Your Oath"));
         assert!(text("rules/half-dragon-template").contains("The half-dragon gains blindsight"));
+        // A spell's classes are the Spell Lists'; a magic item's rarity is its first line's.
+        assert_eq!(data("spells/divination")["classes"], serde_json::json!(["Cleric"]));
+        assert_eq!(data("spells/arcane-eye")["classes"], serde_json::json!(["Wizard"]));
+        assert_eq!(data("magic-items/staff-of-the-python")["rarity"], "Uncommon");
+        assert_eq!(data("magic-items/staff-of-swarming-insects")["rarity"], "Rare");
+        // The equipment is the PDF's tables.
+        assert_eq!(data("equipment/caltrops")["cost"], "1 gp");
+        assert_eq!(data("equipment/spike-iron")["cost"], "1 gp");
+        assert_eq!(data("equipment/saddle-exotic")["weight"], 40);
+        // Entries an earlier source made up, or split by form, lead to the SRD's own.
+        for (old, now) in [("equipment/mule", "equipment/donkey"), ("monsters/werewolf-wolf", "monsters/werewolf")] {
+            assert_eq!(get(Edition::E2014, old).map(|e| e.id).as_deref(), Some(now), "{old}");
+        }
+    }
+
+    /// Misprints in SRD 5.2.1, corrected by its own rules (scripts/srd_markdown.py, MISPRINTS).
+    #[test]
+    fn srd_5_2_1_misprints_corrected() {
+        let entry = |id: &str| get(Edition::E2024, id).expect(id);
+        assert_eq!(entry("monsters/archmage").data["xp"], 8400);
+        assert!(entry("monsters/gray-ooze").body.unwrap_or_default().contains("**Initiative** −2 (8)"));
+        assert!(entry("monsters/invisible-stalker").body.unwrap_or_default().contains("**Initiative** +7 (17)"));
     }
 
     /// Text joined a letter at a time ("P, i, s, t, o, l") by the build scripts: four or more

@@ -52,9 +52,6 @@ page. On Linux, only the AppImage is known to update itself: see [Updates](updat
 
 ## Known issues
 
-- **Equipment in the bundled SRD 5.1 (2014) data hasn't been checked against the SRD.** It still
-  comes from a third-party conversion, while the rest of both SRDs, and the 2024 equipment, is
-  read from the official PDFs.
 - **Touchpad pinch-to-zoom** on maps and handout images hasn't been tested on every system. Two-finger
   scrolling zooms.
 - **Dragging panels in Arrange** has been tested in a browser but not yet in every desktop window.

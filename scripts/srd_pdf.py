@@ -322,6 +322,17 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
 
 
+def compact(rows: list[list[str]]) -> list[list[str]]:
+    """A table whose text isn't lined up with its columns comes out in more columns than it has
+    (Exhaustion's "| | 1 | Disadvantage on ability checks | |"): where the header and every row
+    fill as many cells as each other, fewer than there are, those cells in order. (Not always the
+    same columns: Exhaustion's last row is set further right.)"""
+    filled = {sum(1 for c in row if c) for row in rows}
+    if rows and len(filled) == 1 and 0 < min(filled) < len(rows[0]):
+        return [[c for c in row if c] for row in rows]
+    return rows
+
+
 def table_markdown(table: Table, chars, edition: str) -> str:
     """The table's characters, sorted into its rows and columns, as a Markdown table. The rows
     between shaded ones are the gaps between their bands; a cell's lines are joined up."""
@@ -370,6 +381,8 @@ def table_markdown(table: Table, chars, edition: str) -> str:
     # Columns no row uses (a rectangle edge with nothing in it) are dropped.
     used = [c for c in range(ncols) if any(row[c] for row in out_rows)]
     out_rows = [[row[c] for c in used] for row in out_rows]
+    out_rows = compact(out_rows)
+    used = used[:len(out_rows[0])] if out_rows else used
     if not out_rows:
         return ""
     prose = ""
@@ -875,7 +888,8 @@ class Writer:
                 table[-1][k] = (table[-1][k] + " " + cells[k]).strip()
             else:
                 table.append(cells)
-        width = len(starts)
+        table = compact(table)
+        width = len(table[0])
         out = ["| " + " | ".join(table[0]) + " |", "|" + "---|" * width]
         out += ["| " + " | ".join(r) + " |" for r in table[1:]]
         self.blocks.append("\n".join(out))

@@ -1,17 +1,14 @@
 """Build the bundled SRD 5.2.1 (D&D 2024 rules) reference data.
 
 Usage:
-    git clone --depth 1 https://github.com/5e-bits/5e-database.git
-    python3 scripts/build_srd_2024.py path/to/5e-database path/to/SRD_CC_v5.2.1.pdf
+    python3 scripts/build_srd_2024.py path/to/SRD_CC_v5.2.1.pdf
 
 Needs pdfminer.six (pip install pdfminer.six) to read the PDF. A Markdown conversion saved by
 srd_pdf.py can be given instead of the PDF.
 
-The text comes from the official SRD 5.2.1 PDF (srd_pdf.py turns it into Markdown;
-srd_2024_text.py reads the entries from that): the rules chapters, classes, species, backgrounds,
-feats, spells, magic items, monsters, conditions and equipment. The short lists (skills,
-languages, damage types...) come from 5e-bits/5e-database (src/2024/en), whose entry ids the
-PDF's entries keep where the names match.
+Everything comes from the official SRD 5.2.1 PDF: srd_pdf.py turns it into Markdown, and
+srd_markdown.py and srd_2024_text.py read the entries from that. Each entry keeps the id the
+data file it replaces gave it (srd_markdown.keep_ids).
 
 Writes data/srd-2024.json.gz in the same format as build_srd.py.
 """
@@ -20,15 +17,14 @@ from __future__ import annotations
 
 import gzip
 import json
-import re
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_srd import build_sections, entry, names  # noqa: E402
+from build_srd import build_sections  # noqa: E402
 import srd_2024_text as srd_text  # noqa: E402
-from srd_markdown import norm, rules_entries, srd_lines  # noqa: E402
+from srd_markdown import keep_ids, keep_names, previous_ids, rules_entries, srd_lines  # noqa: E402
 
 OUT = Path(__file__).resolve().parent.parent / "data" / "srd-2024.json.gz"
 
@@ -38,52 +34,6 @@ ATTRIBUTION = (
     "The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International "
     "License, available at https://creativecommons.org/licenses/by/4.0/legalcode."
 )
-
-
-def text(desc) -> str:
-    """5e-bits 2024 uses `description` strings with "\\n  " paragraph breaks."""
-    if desc is None:
-        return ""
-    if isinstance(desc, list):
-        desc = "\n".join(desc)
-    return re.sub(r"\n\s*", "\n\n", str(desc).strip())
-
-
-def load(src: Path, name: str):
-    return json.loads((src / f"5e-SRD-{name}.json").read_text(encoding="utf-8"))
-
-
-# --------------------------------------------------------------------------- simple lists
-
-
-def build_simple(src, file, category, summary_fn=None, name_fn=None):
-    out = []
-    for item in load(src, file):
-        body = text(item.get("description") or item.get("desc"))
-        name = name_fn(item) if name_fn else item.get("full_name") or item["name"]
-        out.append(entry(category, item["index"], name, body, summary_fn(item) if summary_fn else ""))
-    return out
-
-
-def build_skills(src):
-    out = []
-    for s in load(src, "Skills"):
-        ability = s["ability_score"]["name"]
-        out.append(entry("skills", s["index"], s["name"], text(s.get("description")), ability, [ability],
-                         {"ability": ability.lower()}))
-    return out
-
-
-def build_languages(src):
-    out = []
-    for lang in load(src, "Languages"):
-        kind = "Rare language" if lang.get("is_rare") else "Standard language"
-        body = f"*{kind}*" + (f"\n\n{lang['note']}" if lang.get("note") else "")
-        out.append(entry("languages", lang["index"], lang["name"], body, kind))
-    return out
-
-
-# --------------------------------------------------------------------------- equipment
 
 
 # --------------------------------------------------------------------------- rules prose
@@ -108,66 +58,37 @@ CHAPTERS = {
 # --------------------------------------------------------------------------- main
 
 
-def known_ids(src: Path, file: str) -> dict[str, str]:
-    """5e-database's ids by name, for the entries read from the PDF to keep."""
-    return {norm(item["name"]): item["index"] for item in load(src, file)}
-
-
 def main(argv):
-    if len(argv) != 3:
+    if len(argv) != 2:
         print(__doc__)
         return 2
-    src = Path(argv[1]) / "src" / "2024" / "en"
-    lines = srd_lines(Path(argv[2]), "5.2.1")
-    monster_ids = known_ids(src, "Monsters")
-    monsters = srd_text.build_monsters(lines, monster_ids)
-    spells, summoned = srd_text.build_spells(lines, known_ids(src, "Spells"), monster_ids)
-    items, item_creatures = srd_text.build_magic_items(lines, known_ids(src, "Magic-Items"), monster_ids)
+    lines = srd_lines(Path(argv[1]), "5.2.1")
+    ids, _ = previous_ids(OUT)
+    monsters = srd_text.build_monsters(lines, ids["monsters"])
+    spells, summoned = srd_text.build_spells(lines, ids["spells"], ids["monsters"])
+    items, item_creatures = srd_text.build_magic_items(lines, ids["magic-items"], ids["monsters"])
     entries = []
     entries += rules_entries(lines, CHAPTERS, prefix=True, heading=False)
     entries += build_sections("5.2.1", slug_prefix="Character Creation")
-    entries += srd_text.build_conditions(lines, known_ids(src, "Conditions"))
-    entries += build_simple(src, "Ability-Scores", "abilities", lambda a: a["name"], lambda a: a["full_name"])
-    entries += build_skills(src)
-    entries += srd_text.build_classes(lines, known_ids(src, "Classes"))
-    entries += srd_text.build_species(lines, known_ids(src, "Species"))
-    entries += srd_text.build_backgrounds(lines, known_ids(src, "Backgrounds"))
-    entries += srd_text.build_feats(lines, known_ids(src, "Feats"))
+    entries += srd_text.build_conditions(lines, ids["conditions"])
+    entries += srd_text.build_classes(lines, ids["classes"])
+    entries += srd_text.build_species(lines, ids["species"])
+    entries += srd_text.build_backgrounds(lines, ids["backgrounds"])
+    entries += srd_text.build_feats(lines, ids["feats"])
     entries += spells
     entries += monsters + summoned + item_creatures
-    equipment_ids = known_ids(src, "Equipment")
-    entries += srd_text.build_equipment(lines, equipment_ids)
+    entries += srd_text.build_equipment(lines, ids["equipment"])
     entries += items
-    entries += build_simple(src, "Weapon-Mastery-Properties", "weapon-mastery")
-    entries += build_simple(src, "Weapon-Properties", "weapon-properties")
-    entries += build_simple(src, "Damage-Types", "damage-types")
-    entries += build_simple(src, "Magic-Schools", "magic-schools")
-    entries += build_simple(src, "Alignments", "alignments", lambda a: a["abbreviation"])
-    entries += build_simple(src, "Poisons", "poisons", lambda p: f"{p['type'].title()} · {p['cost']} GP")
-    entries += build_languages(src)
-    ids = [e["id"] for e in entries]
-    dupes = {i for i in ids if ids.count(i) > 1}
-    if dupes:
-        raise SystemExit(f"duplicate ids: {sorted(dupes)[:10]}")
-    # 5e-database has a stat block for each of a lycanthrope's or a vampire's forms ("werewolf-
-    # wolf"); the SRD has one with all of them. Old ids still find it.
-    have = set(ids)
-    aliases = {f"monsters/{index}": f"monsters/{index.rsplit('-', 1)[0]}" for index in monster_ids.values()
-               if f"monsters/{index}" not in have and f"monsters/{index.rsplit('-', 1)[0]}" in have}
-    aliases["rules/gameplay-toolbox-magical-contagions"] = "rules/gameplay-toolbox-curses-and-magical-contagions"
-    # 5e-database had a Spellbook item; the SRD describes one only in the Wizard's text.
-    aliases["equipment/spellbook"] = "classes/wizard"
-    lost = sorted(f"{kind}/{i}" for kind, known in (("monsters", monster_ids), ("equipment", equipment_ids))
-                  for i in known.values() if f"{kind}/{i}" not in have and f"{kind}/{i}" not in aliases)
-    if lost:
-        raise SystemExit(f"entries that would lose their id: {lost}")
+    entries += srd_text.build_lists(lines, ids)
+    aliases = keep_ids(OUT, entries, {})
+    keep_names(OUT, entries, aliases)
     payload = {
         "meta": {
             "title": "System Reference Document 5.2.1",
             "edition": "2024",
             "license": "CC-BY-4.0",
             "attribution": ATTRIBUTION,
-            "source": "Converted from the SRD 5.2.1 and https://github.com/5e-bits/5e-database (MIT) by scripts/build_srd_2024.py",
+            "source": "Converted from the SRD 5.2.1 by scripts/build_srd_2024.py",
         },
         "aliases": aliases,
         "entries": entries,

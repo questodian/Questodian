@@ -27,12 +27,19 @@ into sections and makes the rules chapters into entries, and `scripts/srd_2014_t
 `scripts/srd_2024_text.py` read the spells, magic items, monsters and the rest. The numbers the app
 uses (a monster's AC and challenge, a spell's level and range) are read from the same text.
 
-[5e-bits/5e-database](https://github.com/5e-bits/5e-database) (MIT) supplies:
-- each entry's id, so links, encounters and sheets that point at an entry keep working;
-- what the PDFs don't list with each entry: a spell's classes in SRD 5.1, and the 2014 classes'
-  and races' numbers (hit die, spell slots, speed);
-- the 2014 equipment and conditions, and the short lists (skills, languages, damage types and so
-  on). The 2024 equipment is read from the PDF's tables.
+Everything in them is read from the PDFs: each spell's classes from SRD 5.1's Spell Lists, the
+classes' and races' numbers from their text and tables, the equipment from the PDFs' tables, and
+the short lists (skills, languages, damage types and so on) from the chapters that set them out.
+
+A few misprints in the PDFs are corrected, each by the SRD's own rule, before anything is read:
+they're listed, with the reason for each, in `MISPRINTS` in `scripts/srd_markdown.py`, and the
+build stops if one is no longer found exactly once.
+
+Layout the converter can't take at face value is handled by hand, with the PDF checked for each:
+in SRD 5.1's tables of adventuring gear and tools, which items an indented group (Ammunition,
+Artisan's tools, Saddle and so on) holds is set in `GROUPS` in `scripts/srd_2014_text.py`. (The
+PDF also indents Disguise kit and Forgery kit under Artisan's tools, out of alphabetical order;
+they're tools of their own, with their own descriptions, and kept so.)
 
 The converter needs pdfminer.six:
 
@@ -41,15 +48,11 @@ pip install pdfminer.six
 ```
 
 ```bash
-git clone --depth 1 https://github.com/5e-bits/5e-database.git
+python3 scripts/build_srd.py path/to/SRD_CC_v5.1.pdf
 ```
 
 ```bash
-python3 scripts/build_srd.py path/to/5e-database path/to/SRD_CC_v5.1.pdf
-```
-
-```bash
-python3 scripts/build_srd_2024.py path/to/5e-database path/to/SRD_CC_v5.2.1.pdf
+python3 scripts/build_srd_2024.py path/to/SRD_CC_v5.2.1.pdf
 ```
 
 Converting a PDF takes about half a minute. To try changes to a build script without waiting, save the
@@ -67,12 +70,20 @@ Each file is a list of entries (category, name, summary, tags, a Markdown body, 
 with the numbers features need), plus the licence attribution and `aliases`: ids an earlier build
 gave that now lead to another entry (`monsters/werewolf-wolf` to `monsters/werewolf` in 2024, where
 the SRD prints one stat block for every form; `equipment/spellbook` to the Wizard, the only place
-SRD 5.2.1 describes a spellbook). `srd.rs` follows them. The build stops if an id from
-5e-database would no longer find anything.
+SRD 5.2.1 describes a spellbook). `srd.rs` follows them.
+
+An entry keeps the id the previous file gave it (read from `data/` by the build), so links,
+encounters and sheets that point at it keep working; a new entry's id is made from its name. The
+build stops if two entries would share an id, if an alias leads nowhere, or if an id or alias in
+the previous file would no longer find anything: give that id an alias to the entry that now
+covers it (for SRD 5.1, in `old_entries` in `build_srd.py`).
+
+Names carry over the same way: an entry the previous file called otherwise keeps those names in
+`data.former_names` ("Drow" on SRD 5.1's "Elf, Drow"). Search ranks a former name like the
+entry's own, so a `[[Drow]]` link written in a campaign's notes still opens it.
 
 After a rebuild, check what changed before committing: compare the entries and their `data` with
-the previous file. Known conversion errors are listed in
-[Troubleshooting](../guide/troubleshooting.md#known-issues). Fix them in the scripts and rebuild,
+the previous file, and each change with the PDF. Fix conversion errors in the scripts and rebuild,
 rather than editing the file by hand.
 
 ## The character builder's rules data

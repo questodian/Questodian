@@ -13,17 +13,13 @@ import re
 from pathlib import Path
 
 from build_srd import entry
-from srd_markdown import blocks, depth, labelled, norm, part, plain, sections, shift, slug, table_rows, tidy
+from srd_markdown import (blocks, depth, entry_id, labelled, labelled_items, norm, part, plain, pounds, sections,
+                          shift, slug, table_rows, tidy)
 
 ABILITY_NAMES = {"strength": "str", "dexterity": "dex", "constitution": "con",
                  "intelligence": "int", "wisdom": "wis", "charisma": "cha"}
 SIZES = ("Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan")
 
-
-def entry_id(name: str, ids: dict[str, str]) -> str:
-    """The id an earlier build gave this name, else one made from it. ("Weapon, +1, +2, or +3"
-    was "weapon".)"""
-    return ids.get(norm(name)) or ids.get(norm(re.sub(r",\s*\+1, \+2, or \+3$", "", name))) or slug(name)
 
 
 def abilities(text: str) -> list[str]:
@@ -392,17 +388,6 @@ def build_conditions(lines: list[str], ids: dict[str, str]) -> list[dict]:
 
 
 
-def _weight(text: str) -> float:
-    """Pounds, from "1½ lb.", "1/4 lb.", "5 lb. (full)", "—" or "Varies" (0: not one number)."""
-    m = re.match(r"^([\d,]+)?(?:\s*(½)|/(\d+))?\s*lb\.", text.strip())
-    if not m or not (m.group(1) or m.group(2)):
-        return 0
-    whole = int(m.group(1).replace(",", "")) if m.group(1) else 0
-    if m.group(3):
-        return whole / int(m.group(3))
-    value = whole + (0.5 if m.group(2) else 0)
-    return int(value) if value == int(value) else value
-
 
 def _table(lines: list[str], caption: str) -> list[list[str]]:
     """The rows of the table under a caption ("###### Weapons"), its header first."""
@@ -418,7 +403,7 @@ def _equipment(name: str, category: str, ids: dict[str, str], fields: list[tuple
     body = "\n".join(lines).rstrip() + (f"\n\n{text}" if text else "")
     cost = dict(fields).get("Cost", "—")
     return entry("equipment", entry_id(name, ids).split("/")[-1], name, body, summary or cost, [category, *tags],
-                 {"category": category, "weight": _weight(dict(fields).get("Weight", "")), "cost": cost, **data})
+                 {"category": category, "weight": pounds(dict(fields).get("Weight", "")), "cost": cost, **data})
 
 
 def _gear_texts(lines: list[str]) -> dict[str, tuple[str, str, str]]:
@@ -502,7 +487,7 @@ def build_equipment(lines: list[str], ids: dict[str, str]) -> list[dict]:
                     vname = _title(re.sub(r"-(\w)", lambda c: "-" + c.group(1).upper(), v.strip()))  # ("Three-Dragon Ante")
                     vfields = [("Cost", vcost), ("Weight", vweight or "—")]
                     vfields += [(k, x) for k, x in fields if k in ("Ability", "Utilize")]
-                    out.append(_equipment(vname, kind, ids, vfields, f"A {name}. Each kind needs its own proficiency."))
+                    out.append(_equipment(vname, kind, ids, vfields, text))  # (the description of the kind, if any)
 
     # Adventuring gear: its table, with each item's description (a pack's contents, a focus's
     # forms...). Ammunition and the focuses are tables of their own.
@@ -547,4 +532,55 @@ def build_equipment(lines: list[str], ids: dict[str, str]) -> list[dict]:
         values = dict(zip(header, row))
         fields = [("Cost", values["Cost"])] + [(k, values[k]) for k in header[1:-1]]
         out.append(_equipment(row[0], "Airborne and Waterborne Vehicles", ids, fields))
+    return out
+
+
+# --------------------------------------------------------------------------- short lists
+
+
+def _named(category: str, name: str, ids: dict[str, str], body: str, summary: str = "", tags=(), **data) -> dict:
+    return entry(category, entry_id(name, ids).split("/")[-1], name, body, summary, list(tags), data)
+
+
+def build_lists(lines: list[str], ids: dict[str, dict[str, str]]) -> list[dict]:
+    """The abilities, skills, damage types, schools of magic, alignments, languages, poisons,
+    weapon properties and weapon masteries, from the tables and sections that list them."""
+    play, creation = part(lines, "# Playing the Game"), part(lines, "# Character Creation")
+    equipment = part(lines, "# Equipment")
+    out = []
+    for name, measures in _table(play, "###### Ability Descriptions")[1:]:
+        out.append(_named("abilities", name, ids["abilities"], measures, name[:3].upper()))
+    for name, ability, uses in _table(play, "###### Skills")[1:]:
+        short = ABILITY_NAMES[ability.lower()]
+        out.append(_named("skills", name, ids["skills"], uses, short.upper(), [short.upper()], ability=short))
+    for name, examples in _table(part(lines, "# Rules Glossary"), "###### Damage Types")[1:]:
+        out.append(_named("damage-types", name, ids["damage-types"], examples))
+    for name, effects in _table(part(lines, "# Spells"), "###### Schools of Magic")[1:]:
+        out.append(_named("magic-schools", name, ids["magic-schools"], effects))
+
+    nine = part(creation, "##### The Nine Alignments")
+    for label, text in labelled_items(blocks(nine)):
+        name, short = re.match(r"^(.+) \((\w+)\)$", label).groups()
+        out.append(_named("alignments", name, ids["alignments"], text, short))
+    out.append(_named("alignments", "Unaligned", ids["alignments"], tidy(blocks(part(nine, "###### Unaligned Creatures")))))
+
+    languages = part(creation, "##### Choose Languages")
+    notes = {norm(m.group(1)): m.group(0)[1:] for b in blocks(languages) for m in [re.match(r"^\*(\w+) includes .*", b)] if m}
+    for caption, kind in (("###### Standard Languages", "Standard language"), ("###### Rare Languages", "Rare language")):
+        rows = _table(languages, caption)[1:]
+        cells = [r[-1] for r in rows] if kind.startswith("Standard") else [c for r in rows for c in r]
+        for cell in filter(None, cells):
+            name = cell.rstrip("*")
+            out.append(_named("languages", name, ids["languages"], tidy([f"*{kind}*", notes.get(norm(name), "")]), kind))
+
+    for title, body in sections(part(part(lines, "# Gameplay Toolbox"), "#### Sample Poisons"), 5):
+        name, price = re.match(r"^(.+?) \((.+)\)$", title).groups()
+        bl = blocks(body)
+        kind = re.match(r"^_(\w+) Poison_$", bl[0]).group(1)
+        out.append(_named("poisons", name, ids["poisons"], tidy(bl), f"{kind} · {price}", [kind]))
+
+    for heading, category in (("#### Properties", "weapon-properties"), ("#### Mastery Properties", "weapon-mastery")):
+        for name, body in sections(part(equipment, heading), 5):
+            prose = [b for b in blocks(body) if not b.startswith(("#", "|"))]  # (not the Weapons table after)
+            out.append(_named(category, name, ids[category], tidy(prose)))
     return out

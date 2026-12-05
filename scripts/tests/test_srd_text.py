@@ -6,15 +6,19 @@ chapters (srd_markdown.py) and the numbers read from the text (srd_2014_text.py)
 They need no PDF and no pdfminer.six.
 """
 
+import gzip
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import srd_pdf  # noqa: E402
-from srd_2014_text import monster_numbers, spell_numbers  # noqa: E402
-from srd_2024_text import _tool_fields, _weight  # noqa: E402
+from srd_2014_text import monster_numbers, spell_classes, spell_numbers  # noqa: E402
+from srd_2024_text import _tool_fields  # noqa: E402
+from srd_markdown import MISPRINTS, keep_ids, keep_names, labelled_items, pounds, previous_ids, srd_lines  # noqa: E402
 from srd_markdown import rules_entries, without  # noqa: E402
 
 
@@ -61,6 +65,14 @@ class Tables(unittest.TestCase):
         self.assertEqual(srd_pdf._cut_prose(rows), 2)
         self.assertIsNone(srd_pdf._cut_prose([["1", "Acid"], ["2", "cold damage"], ["3", "fire"], ["4", "force"]]))
 
+    def test_cells_off_their_columns_close_up(self):
+        rows = [["", "**Level**", "**Effect**", ""], ["", "1", "Disadvantage on ability checks", ""],
+                ["", "2", "Speed halved", ""]]
+        self.assertEqual(srd_pdf.compact(rows), [["**Level**", "**Effect**"],
+                                                 ["1", "Disadvantage on ability checks"], ["2", "Speed halved"]])
+        uneven = [["d4", "Effect", ""], ["1", "Fire", ""], ["2", "", ""]]
+        self.assertEqual(srd_pdf.compact(uneven), uneven)
+
     def test_side_by_side_tables_are_parted(self):
         block = ("| Temperature | Wind |\n|---|---|\n| | **Stage** | **Condition** |\n|---|---|\n"
                  "| 1 | Heat wave |\n| 2 | Hot | | | **Stage** | **Condition** |\n|---|---|\n"
@@ -89,7 +101,78 @@ class Rules(unittest.TestCase):
         self.assertNotIn("Ape", entry["body"])
 
 
+    def test_labelled_items_run_on_until_the_next_item_or_heading(self):
+        bl = ["**_Acid._** A spray.", "It corrodes.", "- a list", "**_Cold._** Ice.", "#### Next", "Not Cold's."]
+        self.assertEqual(labelled_items(bl), [("Acid", "A spray.\n\nIt corrodes.\n\n- a list"), ("Cold", "Ice.")])
+
+
+class Misprints(unittest.TestCase):
+    def test_each_is_corrected_once_and_a_missing_one_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "srd.md"
+            wrong, right = MISPRINTS["5.1"][0]
+            path.write_text(f"Grappled by {wrong}.\n", encoding="utf-8")
+            self.assertEqual(srd_lines(path, "5.1"), [f"Grappled by {right}."])
+            path.write_text("Nothing here.\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                srd_lines(path, "5.1")
+
+
+class Ids(unittest.TestCase):
+    def write(self, d, entries, aliases):
+        path = Path(d) / "srd.json.gz"
+        path.write_bytes(gzip.compress(json.dumps({"entries": entries, "aliases": aliases}).encode()))
+        return path
+
+    def test_ids_and_aliases_carry_over(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self.write(d, [{"id": "monsters/werewolf", "category": "monsters", "name": "Werewolf"},
+                                  {"id": "equipment/mule", "category": "equipment", "name": "Mule"}],
+                              {"monsters/werewolf-wolf-form": "monsters/werewolf"})
+            ids, aliases = previous_ids(path)
+            self.assertEqual(ids["monsters"], {"werewolf": "werewolf"})
+            new = [{"id": "monsters/werewolf"}, {"id": "equipment/donkey"}]
+            self.assertEqual(keep_ids(path, new, {"equipment/mule": "equipment/donkey"}),
+                             {"equipment/mule": "equipment/donkey", "monsters/werewolf-wolf-form": "monsters/werewolf"})
+
+    def test_an_entry_keeps_the_names_it_had(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self.write(d, [{"id": "monsters/drow", "category": "monsters", "name": "Drow", "data": {}},
+                                  {"id": "equipment/mule", "category": "equipment", "name": "Mule", "data": {}},
+                                  {"id": "equipment/pike", "category": "equipment", "name": "Pike", "data": {}}], {})
+            new = [{"id": "monsters/drow", "category": "monsters", "name": "Elf, Drow", "data": {}},
+                   {"id": "equipment/donkey", "category": "equipment", "name": "Donkey or mule", "data": {}},
+                   {"id": "equipment/pike", "category": "equipment", "name": "Pike", "data": {}}]
+            keep_names(path, new, {"equipment/mule": "equipment/donkey"})
+            self.assertEqual([e["data"] for e in new], [{"former_names": ["Drow"]}, {"former_names": ["Mule"]}, {}])
+
+    def test_a_lost_id_a_dead_alias_or_a_duplicate_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self.write(d, [{"id": "equipment/mule", "category": "equipment", "name": "Mule"}], {})
+            for entries, aliases in (([{"id": "equipment/donkey"}], {}),  # mule lost
+                                     ([{"id": "equipment/mule"}], {"equipment/ox": "equipment/cow"}),
+                                     ([{"id": "equipment/mule"}, {"id": "equipment/mule"}], {})):
+                with self.assertRaises(SystemExit):
+                    keep_ids(path, entries, aliases)
+            # Two entries of one name: losing either stops it.
+            path = self.write(d, [{"id": "rules/a-proficiency", "category": "rules", "name": "Proficiency"},
+                                  {"id": "rules/b-proficiency", "category": "rules", "name": "Proficiency"}], {})
+            for entries, aliases in (([{"id": "rules/a-proficiency"}], {}), ([{"id": "rules/b-proficiency"}], {})):
+                with self.assertRaises(SystemExit):
+                    keep_ids(path, entries, aliases)
+
+
 class Numbers(unittest.TestCase):
+    def test_spell_lists_are_split_by_the_names_of_that_level(self):
+        lines = ["## Spell Lists", "### Bard Spells", "#### Cantrips (0 Level)", "Dancing Lights Light Mage Hand",
+                 "#### 1st Level", "Charm Person", "### Wizard Spells", "#### 1st Level", "Charm Person"]
+        levels = {"dancing lights": 0, "light": 0, "mage hand": 0, "charm person": 1, "lightning bolt": 3}
+        self.assertEqual(spell_classes(lines, levels), {"dancing lights": ["Bard"], "light": ["Bard"],
+                                                        "mage hand": ["Bard"], "charm person": ["Bard", "Wizard"]})
+        with self.assertRaises(SystemExit):
+            spell_classes(lines[:3] + ["Lightning Bolt"], levels)  # 3rd level, not a cantrip
+
+
     def test_spell(self):
         text = ("_2nd-level illusion (ritual)_\n\n**Casting Time:** 1 reaction, which you take when _you_ fall  \n"
                 "**Range:** Self (15-foot cone)  \n**Components:** V, S, M (a bit of honeycomb)  \n"
@@ -112,7 +195,7 @@ class Numbers(unittest.TestCase):
 
 class Equipment(unittest.TestCase):
     def test_weight(self):
-        self.assertEqual([_weight(w) for w in ("18 lb.", "1½ lb.", "½ lb.", "1/4 lb.", "5 lb. (full)", "—", "Varies")],
+        self.assertEqual([pounds(w) for w in ("18 lb.", "1½ lb.", "½ lb.", "1/4 lb.", "5 lb. (full)", "—", "Varies")],
                          [18, 1.5, 0.5, 0.25, 5, 0, 0])
 
     def test_a_tool_box_and_its_overflow(self):
