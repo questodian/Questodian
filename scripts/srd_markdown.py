@@ -20,13 +20,13 @@ from build_srd import entry
 #   and the spell, spells whole.
 # - SRD 5.2.1 gives the Archmage, CR 12, 8,000 XP; its Experience Points by Challenge Rating
 #   table, and every other CR 12 stat block, give 8,400.
-# - SRD 5.2.1 says an Initiative score is 10 plus the Initiative modifier, but prints the Gray
-#   Ooze's −2 (Dex) as −2 (13) and the Invisible Stalker's +7 (Dex +4, PB +3) as +7 (22).
+# - SRD 5.2.1 says an Initiative score is 10 plus the Initiative modifier (plus 5 with Advantage on
+#   Initiative), but prints the Gray Ooze's −2 as −2 (13); D&D Beyond's Monster Manual gives −2 (8).
+#   The Invisible Stalker's +7 (22) is right: it's always Invisible, which gives that Advantage.
 MISPRINTS = {
     "5.1": [("_thunder-wave_", "_thunderwave_")],
     "5.2.1": [("**CR** 12 (XP 8,000; PB +4)", "**CR** 12 (XP 8,400; PB +4)"),
-              ("**Initiative** −2 (13)", "**Initiative** −2 (8)"),
-              ("**Initiative** +7 (22)", "**Initiative** +7 (17)")],
+              ("**Initiative** −2 (13)", "**Initiative** −2 (8)")],
 }
 
 

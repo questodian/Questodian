@@ -355,7 +355,10 @@ mod tests {
         let entry = |id: &str| get(Edition::E2024, id).expect(id);
         assert_eq!(entry("monsters/archmage").data["xp"], 8400);
         assert!(entry("monsters/gray-ooze").body.unwrap_or_default().contains("**Initiative** −2 (8)"));
-        assert!(entry("monsters/invisible-stalker").body.unwrap_or_default().contains("**Initiative** +7 (17)"));
+        assert!(
+            entry("monsters/invisible-stalker").body.unwrap_or_default().contains("**Initiative** +7 (22)"),
+            "Invisible: Advantage on Initiative"
+        );
     }
 
     /// Where the PDFs' typesetting misled the converter: words broken at a line's end, a letter in
