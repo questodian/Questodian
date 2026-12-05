@@ -928,8 +928,13 @@ def place_captions(blocks: list[str]) -> list[str]:
     return blocks
 
 
+def fractions(text: str) -> str:
+    """"1½" as the SRD 5.2.1 sets it, a 1 and a small "1/2", which come through as "11/2"."""
+    return re.sub(r"\b11/2\b", "1½", text)
+
+
 def to_markdown(pdf: Path, edition: str, pages: list[int] | None = None) -> str:
-    return Writer(read_lines(pdf, edition, pages)).run()
+    return fractions(Writer(read_lines(pdf, edition, pages)).run())
 
 
 if __name__ == "__main__":

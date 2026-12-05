@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import srd_pdf  # noqa: E402
 from srd_2014_text import monster_numbers, spell_numbers  # noqa: E402
+from srd_2024_text import _tool_fields, _weight  # noqa: E402
 from srd_markdown import rules_entries, without  # noqa: E402
 
 
@@ -32,6 +33,10 @@ class Hyphens(unittest.TestCase):
         self.assertTrue(srd_pdf.keeps_hyphen("a 10-foot-", "cube portion", self.words))
         self.assertTrue(srd_pdf.keeps_hyphen("in hand-", "to-hand combat", self.words))
         self.assertTrue(srd_pdf.keeps_hyphen("with white-", "hot embers", self.words))  # COMPOUNDS
+
+    def test_fractions(self):
+        self.assertEqual(srd_pdf.fractions("holds up to 11/2 pints, 1/2 a cup or 211/2 feet"),
+                         "holds up to 1½ pints, 1/2 a cup or 211/2 feet")
 
     def test_a_chain_ending_in_a_suffix_is_joined(self):
         self.assertFalse(srd_pdf.keeps_hyphen("a foul-smell-", "ing cloud", self.words))
@@ -103,6 +108,19 @@ class Numbers(unittest.TestCase):
             "cr": 0.25, "cr_label": "1/4", "xp": 50, "type": "humanoid", "size": "Medium", "ac": 11, "hp": 33,
             "hp_roll": "6d8+6", "init_bonus": -1,
             "abilities": {"str": 15, "dex": 8, "con": 14, "int": 10, "wis": 11, "cha": 10}})
+
+
+class Equipment(unittest.TestCase):
+    def test_weight(self):
+        self.assertEqual([_weight(w) for w in ("18 lb.", "1½ lb.", "½ lb.", "1/4 lb.", "5 lb. (full)", "—", "Varies")],
+                         [18, 1.5, 0.5, 0.25, 5, 0, 0])
+
+    def test_a_tool_box_and_its_overflow(self):
+        text = ("| **Ability:** Charisma **Utilize:** Play a known tune (DC 10) **Variants:** Bagpipes (30 GP), dul- | "
+                "**Weight:** Varies |\n|---|---|\n\ncimer (25 GP), lute (35 GP)\n\nA tool for music.")
+        self.assertEqual(_tool_fields(text), ([("Ability", "Charisma"), ("Utilize", "Play a known tune (DC 10)"),
+                                               ("Variants", "Bagpipes (30 GP), dulcimer (25 GP), lute (35 GP)"),
+                                               ("Weight", "Varies")], "A tool for music."))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 """The SRD 5.2.1's entries, read from its text: spells, monsters, magic items, classes, species,
-backgrounds, feats and conditions, from a Markdown conversion of the official PDF (srd_pdf.py,
+backgrounds, feats, conditions and equipment, from a Markdown conversion of the official PDF (srd_pdf.py,
 read with srd_markdown.py).
 
 Used by build_srd_2024.py. Each builder returns entries in the format of build_srd.entry; `ids`
@@ -385,4 +385,166 @@ def build_conditions(lines: list[str], ids: dict[str, str]) -> list[dict]:
         m = re.match(r"^(.+?) \[Condition\]$", title)
         if m:
             out.append(entry("conditions", entry_id(m.group(1), ids).split("/")[-1], m.group(1), tidy(blocks(body))))
+    return out
+
+
+# --------------------------------------------------------------------------- equipment
+
+
+
+def _weight(text: str) -> float:
+    """Pounds, from "1½ lb.", "1/4 lb.", "5 lb. (full)", "—" or "Varies" (0: not one number)."""
+    m = re.match(r"^([\d,]+)?(?:\s*(½)|/(\d+))?\s*lb\.", text.strip())
+    if not m or not (m.group(1) or m.group(2)):
+        return 0
+    whole = int(m.group(1).replace(",", "")) if m.group(1) else 0
+    if m.group(3):
+        return whole / int(m.group(3))
+    value = whole + (0.5 if m.group(2) else 0)
+    return int(value) if value == int(value) else value
+
+
+def _table(lines: list[str], caption: str) -> list[list[str]]:
+    """The rows of the table under a caption ("###### Weapons"), its header first."""
+    i = lines.index(caption)
+    block = next(b for b in blocks(lines[i + 1:]) if b.startswith("|"))
+    return table_rows(block)
+
+
+def _equipment(name: str, category: str, ids: dict[str, str], fields: list[tuple[str, str]], text: str = "",
+               summary: str = "", tags=(), **data) -> dict:
+    """An equipment entry: its category, labelled lines (Cost, Weight...) and description."""
+    lines = [f"*{category}*", ""] + [f"**{k}:** {v}  " for k, v in fields if v]
+    body = "\n".join(lines).rstrip() + (f"\n\n{text}" if text else "")
+    cost = dict(fields).get("Cost", "—")
+    return entry("equipment", entry_id(name, ids).split("/")[-1], name, body, summary or cost, [category, *tags],
+                 {"category": category, "weight": _weight(dict(fields).get("Weight", "")), "cost": cost, **data})
+
+
+def _gear_texts(lines: list[str]) -> dict[str, tuple[str, str, str]]:
+    """Each item described under a heading with its price ("##### Rope (1 GP)"), by name in lower
+    case: its name, price and text."""
+    out = {}
+    for heading in ("## Tools", "## Adventuring Gear"):
+        for title, body in sections(part(lines, heading), 5):
+            m = re.match(r"^(.+?) \((.+)\)$", title)
+            if m:
+                bl = blocks(body)
+                if "###### Adventuring Gear" in bl:  # (the PDF prints the whole table inside Ammunition)
+                    i = bl.index("###### Adventuring Gear")
+                    del bl[i:i + 2]
+                out[norm(m.group(1))] = (m.group(1), m.group(2), tidy(bl))
+    return out
+
+
+def _tool_fields(text: str) -> tuple[list[tuple[str, str]], str]:
+    """A tool's box ("| **Ability:** Wisdom **Utilize:** ... | **Weight:** 2 lb. |") and what
+    ran on past it, as labelled lines, and the text after them."""
+    bl = blocks(text.splitlines())
+    cells = [c for row in table_rows(bl[0]) for c in row if c] if bl and bl[0].startswith("|") else []
+    rest = bl[1:] if cells else bl
+    main, weight = (cells[0], " ".join(cells[1:])) if cells else ("", "")
+    while rest and (re.match(r"^[a-z]", rest[0]) or rest[0].startswith("**Craft:**")):
+        main += " " + rest.pop(0)  # (a box's last line printed below it: "cimer (25 GP, 10 lb.)...")
+    box = re.sub(r"([a-z])- ([a-z])", r"\1\2", f"{main} {weight}")  # ("alco- hol", "dul- cimer")
+    fields = [(k, v.strip()) for k, v in re.findall(r"\*\*(\w+):\*\*\s*(.*?)(?=\s*\*\*\w+:\*\*|$)", box)]
+    return fields, tidy(rest)
+
+
+def _title(name: str) -> str:
+    """A name from a table's sentence case ("Sprig of mistletoe") in the title case the other
+    items' names have."""
+    small = {"a", "an", "and", "of", "or", "per", "the"}
+    return " ".join(w if i and w in small else w[:1].upper() + w[1:] for i, w in enumerate(name.split(" ")))
+
+
+def build_equipment(lines: list[str], ids: dict[str, str]) -> list[dict]:
+    """The Equipment chapter's items: weapons and armor from their tables, tools from their
+    descriptions, adventuring gear from its table and descriptions, ammunition, spellcasting
+    focuses, mounts and vehicles from theirs."""
+    chapter = part(lines, "# Equipment")
+    texts = _gear_texts(chapter)
+    out = []
+
+    category = ""
+    for row in _table(chapter, "###### Weapons")[1:]:
+        if row[0].startswith("_"):
+            category = plain(row[0])
+            continue
+        name, dice, kind = re.match(r"^(.+?) (\d+d\d+|\d+) (\w+)$", row[0]).groups()
+        props, mastery, weight, cost = row[1:]
+        out.append(_equipment(name, category, ids, [("Cost", cost), ("Weight", weight), ("Damage", f"{dice} {kind}"),
+                                                     ("Properties", props), ("Mastery", mastery)],
+                              summary=f"{dice} {kind} · {cost}", tags=[mastery], damage=dice, mastery=mastery))
+
+    for row in _table(chapter, "###### Armor")[1:]:
+        if row[0].startswith("_"):
+            category, don = re.match(r"^(.+?) \((.+)\)$", plain(row[0])).groups()
+            continue
+        name, ac = re.match(r"^(.+?) ([+\d].*)$", row[0]).groups()
+        strength, stealth, weight, cost = row[1:]
+        out.append(_equipment(name, category, ids, [("Cost", cost), ("Weight", weight), ("Armor Class", ac),
+                                                     ("Strength", strength), ("Stealth", stealth), ("Don and doff", don)],
+                              summary=f"AC {ac} · {cost}"))
+
+    # Tools: each Artisan's Tool, and each variant of a Gaming Set or Musical Instrument.
+    for group, members in (("Artisan’s Tools", "#### Artisan’s Tools"), ("Other Tools", "#### Other Tools")):
+        for title, body in sections(part(chapter, members), 5):
+            name, cost = re.match(r"^(.+?) \((.+)\)$", title).groups()
+            fields, text = _tool_fields("\n".join(body))
+            fields = [("Cost", cost)] + fields
+            out.append(_equipment(name, group, ids, fields, text))
+            variants = dict(fields).get("Variants")
+            if variants:
+                kind = {"Gaming Set": "Gaming Sets", "Musical Instrument": "Musical Instruments"}[name]
+                for v, price in re.findall(r"([\w’' -]+?) \(([^)]+)\)(?:,|$)", variants):
+                    vcost, _, vweight = price.partition(", ")
+                    vname = _title(re.sub(r"-(\w)", lambda c: "-" + c.group(1).upper(), v.strip()))  # ("Three-Dragon Ante")
+                    vfields = [("Cost", vcost), ("Weight", vweight or "—")]
+                    vfields += [(k, x) for k, x in fields if k in ("Ability", "Utilize")]
+                    out.append(_equipment(vname, kind, ids, vfields, f"A {name}. Each kind needs its own proficiency."))
+
+    # Adventuring gear: its table, with each item's description (a pack's contents, a focus's
+    # forms...). Ammunition and the focuses are tables of their own.
+    tables = {caption: _table(chapter, f"###### {caption}") for caption in
+              ("Adventuring Gear", "Ammunition", "Arcane Focuses", "Druidic Focuses", "Holy Symbols")}
+    parts = {"Ammunition": ("Ammunition", "Ammunition"), "Arcane Focus": ("Arcane Focuses", "Arcane Foci"),
+             "Druidic Focus": ("Druidic Focuses", "Druidic Foci"), "Holy Symbol": ("Holy Symbols", "Holy Symbols")}
+    for name, weight, cost in tables["Adventuring Gear"][1:]:
+        name = plain(name)
+        scroll = re.match(r"^Spell Scroll \((Cantrip|Level 1)\)$", name)
+        if scroll:
+            name = f"Spell Scroll, {scroll.group(1)}"  # (one description for both)
+        _, price, text = texts.get(norm(name.split(",")[0] if scroll else name), (name, cost, ""))
+        if name in parts:
+            caption, kind = parts[name]
+            header = tables[caption][0]
+            for row in tables[caption][1:]:
+                values = dict(zip((plain(h) for h in header), row))
+                full = row[0]
+                base = re.sub(r"\s*\(.*\)$", "", full)
+                note = re.search(r"\((.+)\)$", full)
+                vfields = [("Cost", values["Cost"]), ("Weight", values["Weight"])]
+                vfields += [(k, values[k]) for k in ("Amount", "Storage") if k in values]
+                vtext = (note.group(1)[:1].upper() + note.group(1)[1:] + ".\n\n" if note else "") + text
+                out.append(_equipment(_title(base), kind, ids, vfields, vtext.strip()))
+        else:
+            out.append(_equipment(name, "Adventuring Gear", ids, [("Cost", cost), ("Weight", weight)], text))
+
+    # Mounts, tack and vehicles: their tables only.
+    for row in _table(chapter, "###### Mounts and Other Animals")[1:]:
+        out.append(_equipment(_title(row[0]), "Mounts and Other Animals", ids,
+                              [("Cost", row[2]), ("Carrying Capacity", row[1])]))
+    sub = ""
+    for row in _table(chapter, "###### Tack, Harness, and Drawn Vehicles")[1:]:
+        if row[0].startswith("_"):
+            sub = plain(row[0])
+            continue
+        name = f"{sub}, {row[0]}" if sub and row[0] in ("Exotic", "Military", "Riding") else _title(row[0])
+        out.append(_equipment(name, "Tack, Harness, and Drawn Vehicles", ids, [("Cost", row[2]), ("Weight", row[1])]))
+    header = [plain(h) for h in _table(chapter, "###### Airborne and Waterborne Vehicles")[0]]
+    for row in _table(chapter, "###### Airborne and Waterborne Vehicles")[1:]:
+        values = dict(zip(header, row))
+        fields = [("Cost", values["Cost"])] + [(k, values[k]) for k in header[1:-1]]
+        out.append(_equipment(row[0], "Airborne and Waterborne Vehicles", ids, fields))
     return out

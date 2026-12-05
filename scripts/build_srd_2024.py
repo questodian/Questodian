@@ -9,7 +9,7 @@ srd_pdf.py can be given instead of the PDF.
 
 The text comes from the official SRD 5.2.1 PDF (srd_pdf.py turns it into Markdown;
 srd_2024_text.py reads the entries from that): the rules chapters, classes, species, backgrounds,
-feats, spells, magic items, monsters and conditions. Equipment and the short lists (skills,
+feats, spells, magic items, monsters, conditions and equipment. The short lists (skills,
 languages, damage types...) come from 5e-bits/5e-database (src/2024/en), whose entry ids the
 PDF's entries keep where the names match.
 
@@ -86,57 +86,6 @@ def build_languages(src):
 # --------------------------------------------------------------------------- equipment
 
 
-def build_equipment(src):
-    out = []
-    for e in load(src, "Equipment"):
-        cats = [c["name"] for c in e.get("equipment_categories", [])]
-        cat = cats[0] if cats else "Equipment"
-        cost = f"{e['cost']['quantity']} {e['cost']['unit'].upper()}" if e.get("cost") else "—"
-        lines = [f"*{cat}*", "", f"**Cost:** {cost}  "]
-        if e.get("weight") is not None:
-            lines.append(f"**Weight:** {e['weight']} lb.  ")
-        summary = cost
-        if e.get("damage"):
-            dmg = f"{e['damage']['damage_dice']} {e['damage']['damage_type']['name']}"
-            lines.append(f"**Damage:** {dmg}  ")
-            summary = f"{dmg} · {cost}"
-        if e.get("two_handed_damage"):
-            lines.append(f"**Versatile:** {e['two_handed_damage']['damage_dice']}  ")
-        if e.get("range", {}).get("long"):
-            lines.append(f"**Range:** {e['range']['normal']}/{e['range']['long']} ft.  ")
-        if e.get("throw_range"):
-            lines.append(f"**Thrown:** {e['throw_range']['normal']}/{e['throw_range']['long']} ft.  ")
-        if e.get("properties"):
-            lines.append(f"**Properties:** {names(e['properties'])}  ")
-        if e.get("mastery"):
-            lines.append(f"**Mastery:** {e['mastery']['name']}  ")
-        if e.get("armor_class"):
-            ac = e["armor_class"]
-            txt = f"+{ac['base']}" if e["index"] == "shield" else f"{ac['base']}"
-            if ac.get("dex_bonus") and e["index"] != "shield":
-                txt += " + Dex modifier" + (f" (max {ac['max_bonus']})" if ac.get("max_bonus") else "")
-            lines.append(f"**Armor Class:** {txt}  ")
-            summary = f"AC {txt} · {cost}"
-            if e.get("str_minimum"):
-                lines.append(f"**Strength:** {e['str_minimum']}  ")
-            if e.get("stealth_disadvantage"):
-                lines.append("**Stealth:** Disadvantage  ")
-            if e.get("don_time"):
-                lines.append(f"**Don/Doff:** {e['don_time']} / {e.get('doff_time', '')}  ")
-        if e.get("contents"):
-            lines.append("\n**Contents:** " + ", ".join(
-                f"{c.get('quantity', 1)}× {(c.get('item') or {}).get('name', '')}" for c in e["contents"]))
-        if e.get("description"):
-            lines.append("\n" + text(e["description"]))
-        out.append(
-            entry("equipment", e["index"], e["name"], "\n".join(lines), summary,
-                  [cat, *(e.get("mastery") or {}).get("name", "").split()],
-                  {"category": cat, "weight": e.get("weight"), "cost": cost,
-                   "damage": (e.get("damage") or {}).get("damage_dice"), "mastery": (e.get("mastery") or {}).get("name")})
-        )
-    return out
-
-
 # --------------------------------------------------------------------------- rules prose
 
 # The chapters taken whole (srd_markdown.rules_entries): the heading level each entry starts at,
@@ -186,7 +135,8 @@ def main(argv):
     entries += srd_text.build_feats(lines, known_ids(src, "Feats"))
     entries += spells
     entries += monsters + summoned + item_creatures
-    entries += build_equipment(src)
+    equipment_ids = known_ids(src, "Equipment")
+    entries += srd_text.build_equipment(lines, equipment_ids)
     entries += items
     entries += build_simple(src, "Weapon-Mastery-Properties", "weapon-mastery")
     entries += build_simple(src, "Weapon-Properties", "weapon-properties")
@@ -205,9 +155,12 @@ def main(argv):
     aliases = {f"monsters/{index}": f"monsters/{index.rsplit('-', 1)[0]}" for index in monster_ids.values()
                if f"monsters/{index}" not in have and f"monsters/{index.rsplit('-', 1)[0]}" in have}
     aliases["rules/gameplay-toolbox-magical-contagions"] = "rules/gameplay-toolbox-curses-and-magical-contagions"
-    lost = sorted(f"monsters/{i}" for i in monster_ids.values() if f"monsters/{i}" not in have and f"monsters/{i}" not in aliases)
+    # 5e-database had a Spellbook item; the SRD describes one only in the Wizard's text.
+    aliases["equipment/spellbook"] = "classes/wizard"
+    lost = sorted(f"{kind}/{i}" for kind, known in (("monsters", monster_ids), ("equipment", equipment_ids))
+                  for i in known.values() if f"{kind}/{i}" not in have and f"{kind}/{i}" not in aliases)
     if lost:
-        raise SystemExit(f"monsters that would lose their id: {lost}")
+        raise SystemExit(f"entries that would lose their id: {lost}")
     payload = {
         "meta": {
             "title": "System Reference Document 5.2.1",

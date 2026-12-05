@@ -105,7 +105,7 @@ impl Srd {
             .iter()
             .map(|e| {
                 let all = [e.name.as_str(), &e.summary, &e.tags.join(" "), e.body.as_deref().unwrap_or("")].join(" ");
-                (e.name.to_lowercase(), all.to_lowercase())
+                (fold(&e.name), fold(&all))
             })
             .collect();
         Srd { meta: file.meta, entries: file.entries, by_id, search_text }
@@ -114,6 +114,12 @@ impl Srd {
     pub fn get(&self, id: &str) -> Option<&Entry> {
         self.by_id.get(id).map(|&i| &self.entries[i])
     }
+}
+
+/// Text as search compares it: lower case, with the SRD's curly apostrophes ("Hunter’s Mark")
+/// as typed ones.
+fn fold(text: &str) -> String {
+    text.to_lowercase().replace(['’', '‘'], "'")
 }
 
 /// The reference for an edition, loaded on first use.
@@ -168,7 +174,7 @@ pub fn search(
     offset: usize,
 ) -> SearchResults {
     let srd = srd(edition);
-    let query = query.trim().to_lowercase();
+    let query = fold(query.trim());
     let words: Vec<&str> = query.split_whitespace().collect();
     let mut ranked: Vec<(u8, &str, &Entry)> = Vec::new();
     for (entry, (name, text)) in srd.entries.iter().zip(&srd.search_text) {
@@ -259,6 +265,28 @@ mod tests {
         let entry = get(Edition::E2014, "rules/standard-exchange-rates").expect("the old id still works");
         assert_eq!(entry.id, "rules/equipment");
         assert!(entry.body.unwrap_or_default().contains("Standard Exchange Rates"));
+    }
+
+    #[test]
+    fn apostrophes_match_either_way() {
+        for query in ["hunter's mark", "Hunter’s Mark"] {
+            let found = search(Edition::E2024, query, "spells", &[], 5, 0);
+            assert_eq!(found.results.first().map(|e| e.id.as_str()), Some("spells/hunters-mark"), "{query}");
+        }
+    }
+
+    /// The 2024 equipment is the SRD 5.2.1's tables, where an earlier source strayed.
+    #[test]
+    fn srd_5_2_1_equipment() {
+        let data = |id: &str| get(Edition::E2024, id).map(|e| e.data).unwrap_or_default();
+        assert_eq!(data("equipment/pike")["weight"], 18);
+        assert_eq!(data("equipment/trident")["damage"], "1d8");
+        assert_eq!(data("equipment/javelin")["cost"], "5 SP");
+        assert_eq!(data("equipment/bolts")["weight"], 1.5);
+        assert_eq!(data("equipment/warhorse")["cost"], "400 GP");
+        // 5e-database had a Spellbook item; the SRD describes one only in the Wizard's text.
+        let entry = get(Edition::E2024, "equipment/spellbook").expect("the old id still works");
+        assert_eq!(entry.id, "classes/wizard");
     }
 
     /// The 2014 entries' text and numbers are the SRD 5.1's, where an earlier source strayed.

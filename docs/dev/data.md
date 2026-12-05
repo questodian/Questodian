@@ -31,7 +31,8 @@ uses (a monster's AC and challenge, a spell's level and range) are read from the
 - each entry's id, so links, encounters and sheets that point at an entry keep working;
 - what the PDFs don't list with each entry: a spell's classes in SRD 5.1, and the 2014 classes'
   and races' numbers (hit die, spell slots, speed);
-- equipment, conditions (2014) and the short lists (skills, languages, damage types and so on).
+- the 2014 equipment and conditions, and the short lists (skills, languages, damage types and so
+  on). The 2024 equipment is read from the PDF's tables.
 
 The converter needs pdfminer.six:
 
@@ -65,7 +66,8 @@ add them as rules entries.
 Each file is a list of entries (category, name, summary, tags, a Markdown body, and a `data` object
 with the numbers features need), plus the licence attribution and `aliases`: ids an earlier build
 gave that now lead to another entry (`monsters/werewolf-wolf` to `monsters/werewolf` in 2024, where
-the SRD prints one stat block for every form). `srd.rs` follows them. The build stops if an id from
+the SRD prints one stat block for every form; `equipment/spellbook` to the Wizard, the only place
+SRD 5.2.1 describes a spellbook). `srd.rs` follows them. The build stops if an id from
 5e-database would no longer find anything.
 
 After a rebuild, check what changed before committing: compare the entries and their `data` with
