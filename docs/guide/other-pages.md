@@ -8,8 +8,8 @@ The whole System Reference Document for the open campaign's edition, with search
 
 | Edition | What's in it |
 |---|---|
-| SRD 5.1 (2014 rules) | 319 spells, 334 monsters, classes, races, equipment, conditions, rules and more |
-| SRD 5.2.1 (2024 rules) | 339 spells, 341 monsters, classes, species, weapon mastery, feats, rules and more |
+| SRD 5.1 (2014 rules) | 319 spells, 317 monsters, classes, races, equipment, conditions, rules and more |
+| SRD 5.2.1 (2024 rules) | 339 spells, 336 monsters, classes, species, weapon mastery, feats, rules and more |
 
 ## Handbook
 

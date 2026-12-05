@@ -359,6 +359,40 @@ mod tests {
             entry("monsters/invisible-stalker").body.unwrap_or_default().contains("**Initiative** +7 (22)"),
             "Invisible: Advantage on Initiative"
         );
+        // The class spell lists give each spell to the classes its description does.
+        let classes = ["bard", "sorcerer", "wizard"];
+        for class in classes {
+            let body = entry(&format!("classes/{class}")).body.unwrap_or_default();
+            assert!(body.contains("| _Phantasmal Force_ | Illusion | C |"), "{class}");
+        }
+        assert!(entry("classes/sorcerer").body.unwrap_or_default().contains("| _Mind Spike_ | Divination | C |"));
+    }
+
+    /// Wizards' text standardised where it varies without meaning anything (STANDARD in
+    /// scripts/srd_markdown.py): curly apostrophes, the CR line, durations.
+    #[test]
+    fn text_standardised() {
+        for edition in [Edition::E2014, Edition::E2024] {
+            for entry in &srd(edition).entries {
+                let body = entry.body.as_deref().unwrap_or("");
+                // Including the hand-transcribed sections (scripts/srd_sections/), which STANDARD
+                // doesn't reach.
+                let text = format!("{} {} {body}", entry.name, entry.summary);
+                assert!(!text.contains('\''), "{}: a straight apostrophe", entry.id);
+                assert!(!body.contains("Concentration up to"), "{}", entry.id);
+                if let Some(duration) = entry.data.get("duration").and_then(Value::as_str) {
+                    let capital = duration.chars().next().is_some_and(|c| !c.is_lowercase());
+                    assert!(capital && !duration.starts_with("Concentration"), "{}: {duration}", entry.id);
+                }
+            }
+        }
+        for entry in srd(Edition::E2024).entries.iter().filter(|e| e.category == "monsters") {
+            let body = entry.body.as_deref().unwrap_or("");
+            for (i, _) in body.match_indices("**CR** ") {
+                let rest = body[i..].split('(').nth(1).unwrap_or("");
+                assert!(rest.starts_with("XP "), "{}", entry.id);
+            }
+        }
     }
 
     /// Where the PDFs' typesetting misled the converter: words broken at a line's end, a letter in

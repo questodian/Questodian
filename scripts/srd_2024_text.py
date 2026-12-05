@@ -198,7 +198,7 @@ def build_spells(lines: list[str], ids: dict[str, str], monster_ids: dict[str, s
                 "concentration": concentration,
                 "casting_time": plain(re.sub(r"\s+or Ritual\b", "", casting)),
                 "range": plain(fields["Range"]),
-                "duration": plain(re.sub(r"^Concentration,?\s*(?=[Uu]p to|\d)", "", duration)),  # (",": one misprint lacks it)
+                "duration": plain(re.sub(r"^Concentration, (\w)", lambda c: c.group(1).upper(), duration)),
                 "components": components,
             },
         ))

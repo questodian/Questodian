@@ -23,10 +23,37 @@ from build_srd import entry
 # - SRD 5.2.1 says an Initiative score is 10 plus the Initiative modifier (plus 5 with Advantage on
 #   Initiative), but prints the Gray Ooze's −2 as −2 (13); D&D Beyond's Monster Manual gives −2 (8).
 #   The Invisible Stalker's +7 (22) is right: it's always Invisible, which gives that Advantage.
+# - SRD 5.2.1's spell lists leave out Phantasmal Force (Bard, Sorcerer, Wizard) and, for the
+#   Sorcerer, Mind Spike, which the spells' own descriptions give those classes. D&D Beyond's
+#   2024 rules list both spells for those classes too (in their descriptions, and Phantasmal
+#   Force for the Bard and Sorcerer and Mind Spike for the Sorcerer in its spell lists).
 MISPRINTS = {
     "5.1": [("_thunder-wave_", "_thunderwave_")],
     "5.2.1": [("**CR** 12 (XP 8,000; PB +4)", "**CR** 12 (XP 8,400; PB +4)"),
-              ("**Initiative** −2 (13)", "**Initiative** −2 (8)")],
+              ("**Initiative** −2 (13)", "**Initiative** −2 (8)"),
+              ("| _Mirror Image_ | Illusion | — |\n| _See Invisibility_ | Divination | — |",
+               "| _Mirror Image_ | Illusion | — |\n| _Phantasmal Force_ | Illusion | C |\n| _See Invisibility_ | Divination | — |"),
+              ("| _Magic Weapon_ | Transmutation | — |\n| _Mirror Image_ | Illusion | — |\n| _Misty Step_ | Conjuration | — |\n| _Scorching Ray_ |",
+               "| _Magic Weapon_ | Transmutation | — |\n| _Mind Spike_ | Divination | C |\n| _Mirror Image_ | Illusion | — |\n"
+               "| _Misty Step_ | Conjuration | — |\n| _Phantasmal Force_ | Illusion | C |\n| _Scorching Ray_ |"),
+              ("| _Misty Step_ | Conjuration | — |\n| _Ray of Enfeeblement_ | Necromancy | C |\n| _Rope Trick_ |",
+               "| _Misty Step_ | Conjuration | — |\n| _Phantasmal Force_ | Illusion | C |\n| _Ray of Enfeeblement_ | Necromancy | C |\n"
+               "| _Rope Trick_ |")],
+}
+
+# Wizards' text, standardised where it varies without meaning anything (each rule says how many
+# times it applies, and the build stops if that changes):
+# - apostrophes, curly as the SRDs mostly have them ("it's" in a few 5.1 paragraphs);
+# - "Concentration, up to", with the comma every other spell has, and a number as a numeral;
+# - the CR line's XP before its number ("CR 3 (XP 700; …)"), as all but four 5.2.1 stat blocks;
+# - "Templar:" in italics, as the other purposes in its table.
+STANDARD = {
+    "5.1": [(r"(?<=[A-Za-z])'(?=[A-Za-z])", "’", 23),
+            (r"Concentration up to", "Concentration, up to", 1),
+            (r"Concentration, up to one minute", "Concentration, up to 1 minute", 1),
+            (r"\| 5 \| Templar: ", "| 5 | _Templar:_ ", 1)],
+    "5.2.1": [(r"Concentration up to", "Concentration, up to", 1),
+              (r"(\*\*CR\*\* \S+) \(([\d,]+) XP;", r"\1 (XP \2;", 4)],
 }
 
 
@@ -207,17 +234,32 @@ TYPESETTING = {
 
 def srd_lines(path: Path, edition: str) -> list[str]:
     """An SRD as Markdown lines: converted from its PDF ("5.1" or "5.2.1"), or from a conversion
-    saved earlier (srd_pdf.py writes one); its misprints and typesetting slips put right."""
+    saved earlier (srd_pdf.py writes one); its misprints and typesetting slips put right, and its
+    text standardised (STANDARD)."""
     if path.suffix.lower() == ".pdf":
         from srd_pdf import to_markdown
         text = to_markdown(path, edition)
     else:
         text = path.read_text(encoding="utf-8")
+    return standardise(put_right(text, edition), edition).splitlines()
+
+
+def put_right(text: str, edition: str) -> str:
+    """`text` with each of MISPRINTS and TYPESETTING put right; each must be found exactly once."""
     for wrong, right in MISPRINTS[edition] + TYPESETTING[edition]:
         if text.count(wrong) != 1:
             raise SystemExit(f"{wrong!r} found {text.count(wrong)} times: check MISPRINTS and TYPESETTING")
         text = text.replace(wrong, right)
-    return text.splitlines()
+    return text
+
+
+def standardise(text: str, edition: str) -> str:
+    """`text` with STANDARD applied; each pattern must match the number of times it gives."""
+    for pattern, replacement, times in STANDARD[edition]:
+        text, n = re.subn(pattern, replacement, text)
+        if n != times:
+            raise SystemExit(f"{pattern!r} found {n} times, not {times}: check STANDARD")
+    return text
 
 
 def depth(line: str) -> int:

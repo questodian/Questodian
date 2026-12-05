@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import srd_pdf  # noqa: E402
 from srd_2014_text import monster_numbers, spell_classes, spell_numbers  # noqa: E402
 from srd_2024_text import _tool_fields  # noqa: E402
-from srd_markdown import MISPRINTS, TYPESETTING, keep_ids, keep_names, labelled_items, pounds, previous_ids, srd_lines  # noqa: E402
+from srd_markdown import MISPRINTS, TYPESETTING, keep_ids, keep_names, labelled_items, pounds, previous_ids, put_right, standardise  # noqa: E402
 from srd_markdown import rules_entries, without  # noqa: E402
 
 
@@ -122,15 +122,19 @@ class Rules(unittest.TestCase):
 
 class Misprints(unittest.TestCase):
     def test_each_is_put_right_once_and_a_missing_one_stops_the_build(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "srd.md"
-            for edition in ("5.1", "5.2.1"):
-                fixes = MISPRINTS[edition] + TYPESETTING[edition]
-                path.write_text("\n\n".join(wrong for wrong, _ in fixes), encoding="utf-8")
-                self.assertEqual(srd_lines(path, edition), "\n\n".join(right for _, right in fixes).splitlines())
-                path.write_text("\n\n".join(wrong for wrong, _ in fixes[1:]), encoding="utf-8")
-                with self.assertRaises(SystemExit):
-                    srd_lines(path, edition)
+        for edition in ("5.1", "5.2.1"):
+            fixes = MISPRINTS[edition] + TYPESETTING[edition]
+            text = "\n\n".join(wrong for wrong, _ in fixes)
+            self.assertEqual(put_right(text, edition), "\n\n".join(right for _, right in fixes))
+            with self.assertRaises(SystemExit):
+                put_right("\n\n".join(wrong for wrong, _ in fixes[1:]), edition)
+
+    def test_standard_wording_and_a_changed_count_stops_the_build(self):
+        cr = "\n**CR** 17 (18,000 XP; PB +6)"
+        self.assertEqual(standardise("Concentration up to 1 minute" + cr * 4, "5.2.1"),
+                         "Concentration, up to 1 minute" + "\n**CR** 17 (XP 18,000; PB +6)" * 4)
+        with self.assertRaises(SystemExit):
+            standardise("Concentration up to 1 minute" + cr * 3, "5.2.1")
 
 
 class Ids(unittest.TestCase):

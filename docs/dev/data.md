@@ -37,7 +37,15 @@ build stops if one is no longer found exactly once. `TYPESETTING`, beside it, pu
 places where the PDFs' typesetting misleads the converter (a letter set in the wrong font, a
 space glyph over a letter, a table header spanning columns, a table carried over a column or page
 break, a word broken at a line's end inside italics), each checked against the PDF's own
-characters and fonts.
+characters and fonts. SRD 5.2.1's class spell lists leave out Phantasmal Force (Bard, Sorcerer,
+Wizard) and Mind Spike (Sorcerer), though both spells' own descriptions name those classes;
+`MISPRINTS` adds the rows.
+
+`STANDARD`, after those, evens out wording the PDFs print two ways with no difference in meaning:
+straight apostrophes inside words become ’ (as the rest of the text has them), "Concentration up
+to" gets its comma, and SRD 5.2.1's four dragons that print "(N XP;" take the "(XP N;" form of
+every other stat block. Each is a regular expression with the number of times it must match; the
+build stops if the count changes, so a new PDF or converter change is checked by hand.
 
 Layout the converter can't take at face value is handled by hand, with the PDF checked for each:
 in SRD 5.1's tables of adventuring gear and tools, which items an indented group (Ammunition,
