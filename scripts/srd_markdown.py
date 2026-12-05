@@ -30,17 +30,48 @@ MISPRINTS = {
 }
 
 
+# Where the PDF's typesetting misleads the converter, put right by hand (each checked against the
+# PDF's own characters and fonts):
+# - a letter of a word set in the wrong font, in a run of italics ("s" roman in "suggestion",
+#   "t" italic in "blast"), set as the same words are everywhere else;
+# - a space glyph printed over a drop letter ("D etermine");
+# - the Travel Pace tables, whose header spans three columns ("Distance Traveled per . . .",
+#   over Minute, Hour and Day) and, in SRD 5.1, whose cells are two lines ("400" over "feet").
+_PACE = ("| **Pace** | **Distance Traveled per Minute** | **per Hour** | **per Day** |")
+TYPESETTING = {
+    "5.1": [
+        ("_Prerequisite:_ eldritch blas_t cantrip_", "_Prerequisite:_ eldritch blast _cantrip_"),
+        ("H_it:_ 10 (2d6 + 3) piercing damage plus 7 (2d6) poison", "_Hit:_ 10 (2d6 + 3) piercing damage plus 7 (2d6) poison"),
+        ("_major image_, s_uggestion_", "_major image_, _suggestion_"),
+        ("""| **Pace** | **Distance Traveled per . . . Minute Hour Day** | **Effect** |
+|---|---|---|
+| Fast | 400 4 30 feet miles miles | −5 penalty to passive Wisdom (Perception) scores |
+| Normal | 300 3 24 feet miles miles | — |
+| Slow | 200 2 18 feet miles miles | Able to use stealth |""", _PACE + """ **Effect** |
+|---|---|---|---|---|
+| Fast | 400 feet | 4 miles | 30 miles | −5 penalty to passive Wisdom (Perception) scores |
+| Normal | 300 feet | 3 miles | 24 miles | — |
+| Slow | 200 feet | 2 miles | 18 miles | Able to use stealth |"""),
+    ],
+    "5.2.1": [
+        ("_Cure Wound_s,", "_Cure Wounds_,"),
+        ("**2: D etermine Origin.**", "**2: Determine Origin.**"),
+        ("| **Pace** | **Distance Tr Minute** | **aveled Per … Hour** | **Day** |", _PACE.replace("per", "Per")),
+    ],
+}
+
+
 def srd_lines(path: Path, edition: str) -> list[str]:
     """An SRD as Markdown lines: converted from its PDF ("5.1" or "5.2.1"), or from a conversion
-    saved earlier (srd_pdf.py writes one); its misprints corrected."""
+    saved earlier (srd_pdf.py writes one); its misprints and typesetting slips put right."""
     if path.suffix.lower() == ".pdf":
         from srd_pdf import to_markdown
         text = to_markdown(path, edition)
     else:
         text = path.read_text(encoding="utf-8")
-    for wrong, right in MISPRINTS[edition]:
+    for wrong, right in MISPRINTS[edition] + TYPESETTING[edition]:
         if text.count(wrong) != 1:
-            raise SystemExit(f"misprint {wrong!r} found {text.count(wrong)} times: check MISPRINTS")
+            raise SystemExit(f"{wrong!r} found {text.count(wrong)} times: check MISPRINTS and TYPESETTING")
         text = text.replace(wrong, right)
     return text.splitlines()
 

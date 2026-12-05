@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import srd_pdf  # noqa: E402
 from srd_2014_text import monster_numbers, spell_classes, spell_numbers  # noqa: E402
 from srd_2024_text import _tool_fields  # noqa: E402
-from srd_markdown import MISPRINTS, keep_ids, keep_names, labelled_items, pounds, previous_ids, srd_lines  # noqa: E402
+from srd_markdown import MISPRINTS, TYPESETTING, keep_ids, keep_names, labelled_items, pounds, previous_ids, srd_lines  # noqa: E402
 from srd_markdown import rules_entries, without  # noqa: E402
 
 
@@ -42,6 +42,15 @@ class Hyphens(unittest.TestCase):
         self.assertEqual(srd_pdf.fractions("holds up to 11/2 pints, 1/2 a cup or 211/2 feet"),
                          "holds up to 1½ pints, 1/2 a cup or 211/2 feet")
 
+    def test_a_number_keeps_its_hyphen(self):
+        self.assertTrue(srd_pdf.keeps_hyphen("in a 15-", "foot radius", self.words))
+
+    def test_a_table_cells_lines(self):
+        self.assertEqual(srd_pdf.join_lines("identify alco-", "hol (DC 10)"), "identify alcohol (DC 10)")
+        self.assertEqual(srd_pdf.join_lines("Three-", "Quarters"), "Three-Quarters")
+        self.assertEqual(srd_pdf.join_lines("Half", "Cover"), "Half Cover")
+        self.assertEqual(srd_pdf.join_lines("", "Cover"), "Cover")
+
     def test_a_chain_ending_in_a_suffix_is_joined(self):
         self.assertFalse(srd_pdf.keeps_hyphen("a foul-smell-", "ing cloud", self.words))
 
@@ -53,6 +62,11 @@ class Tables(unittest.TestCase):
                          [["d8", "Trait"], ["1", "I idolize a hero, and constantly refer to their deeds."]])
         rows = [["Size", "Breath"], ["Large or", "As a wyrmling"], ["smaller", ""]]
         self.assertEqual(srd_pdf.merge_wrapped(rows)[1], ["Large or smaller", "As a wyrmling"])
+
+    def test_a_first_cell_ending_in_a_comma_goes_on(self):
+        rows = [["Class", "HP"], ["Barbarian", "12"], ["Bard, Cleric, Monk,", "8"], ["Rogue, or Warlock", ""],
+                ["Wizard", "6"]]
+        self.assertEqual(srd_pdf.merge_wrapped(rows)[2:], [["Bard, Cleric, Monk, Rogue, or Warlock", "8"], ["Wizard", "6"]])
 
     def test_a_row_after_the_header_is_not_merged(self):
         rows = [["**Level**", "**Effect**"], ["", "1"], ["2", "Speed halved"]]
@@ -107,15 +121,16 @@ class Rules(unittest.TestCase):
 
 
 class Misprints(unittest.TestCase):
-    def test_each_is_corrected_once_and_a_missing_one_stops_the_build(self):
+    def test_each_is_put_right_once_and_a_missing_one_stops_the_build(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "srd.md"
-            wrong, right = MISPRINTS["5.1"][0]
-            path.write_text(f"Grappled by {wrong}.\n", encoding="utf-8")
-            self.assertEqual(srd_lines(path, "5.1"), [f"Grappled by {right}."])
-            path.write_text("Nothing here.\n", encoding="utf-8")
-            with self.assertRaises(SystemExit):
-                srd_lines(path, "5.1")
+            for edition in ("5.1", "5.2.1"):
+                fixes = MISPRINTS[edition] + TYPESETTING[edition]
+                path.write_text("\n\n".join(wrong for wrong, _ in fixes), encoding="utf-8")
+                self.assertEqual(srd_lines(path, edition), "\n\n".join(right for _, right in fixes).splitlines())
+                path.write_text("\n\n".join(wrong for wrong, _ in fixes[1:]), encoding="utf-8")
+                with self.assertRaises(SystemExit):
+                    srd_lines(path, edition)
 
 
 class Ids(unittest.TestCase):

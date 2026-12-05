@@ -358,6 +358,22 @@ mod tests {
         assert!(entry("monsters/invisible-stalker").body.unwrap_or_default().contains("**Initiative** +7 (17)"));
     }
 
+    /// Where the PDFs' typesetting misled the converter: words broken at a line's end, a letter in
+    /// the wrong font, a table cell over two lines.
+    #[test]
+    fn typesetting_put_right() {
+        let text = |edition, id: &str| get(edition, id).and_then(|e| e.body).unwrap_or_default();
+        assert!(text(Edition::E2014, "spells/web").contains("fill a 20-foot cube"));
+        assert!(text(Edition::E2014, "monsters/rakshasa").contains("_major image_, _suggestion_"));
+        assert!(text(Edition::E2014, "rules/movement").contains("| Fast | 400 feet | 4 miles | 30 miles |"));
+        assert!(text(Edition::E2024, "rules/equipment-tools").contains("identify alcohol (DC 10)"));
+        assert!(
+            text(Edition::E2024, "rules/character-creation-level-advancement")
+                .contains("| Bard, Cleric, Druid, Monk, Rogue, or Warlock | 5 + Con. modifier |")
+        );
+        assert!(text(Edition::E2024, "spells/wall-of-stone").contains("ten 10-foot-by-10-foot panels"));
+    }
+
     /// Text joined a letter at a time ("P, i, s, t, o, l") by the build scripts: four or more
     /// single letters in a row, between commas.
     #[test]

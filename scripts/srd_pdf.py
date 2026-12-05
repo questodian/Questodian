@@ -250,15 +250,28 @@ def split_rows(rows, xs, chars, shaded=()):
     return out
 
 
+def join_lines(a: str, b: str) -> str:
+    """A table cell's line and the next: a word broken at the line's end mended ("alco-" "hol"),
+    a compound kept whole ("Three-" "Quarters"), otherwise a space between."""
+    if re.search(r"[A-Za-z0-9]-$", a) and b[:1].islower():
+        return (a if keeps_hyphen(a, b, set()) else a[:-1]) + b
+    if re.search(r"[A-Za-z0-9]-$", a) and b[:1].isalnum():
+        return a + b
+    return f"{a} {b}".strip()
+
+
 def merge_wrapped(rows: list[list[str]]) -> list[list[str]]:
     """A row with nothing in its first column, after a row of the table's body, is the end of
     that row's cells, wrapped ("I idolize a particular hero of my faith, and constantly" /
-    "refer to that person's deeds and example.")."""
+    "refer to that person's deeds and example."), or a first cell that ends in a comma and goes on
+    in the next row's, alone."""
     out: list[list[str]] = []
     for row in rows:
-        wrapped = not row[0] or row[0][:1].islower() and not any(row[1:])  # ("Large or" / "smaller")
+        wrapped = not row[0] or (row[0][:1].islower() or len(row) > 1 and out and out[-1][0].endswith(",")) \
+            and not any(row[1:])
+        # ("Large or" / "smaller", "Bard, Cleric, Druid, Monk," / "Rogue, or Warlock")
         if len(out) > 1 and wrapped and out[-1][0] and len(row) == len(out[-1]):
-            out[-1] = [f"{a} {b}".strip() for a, b in zip(out[-1], row)]
+            out[-1] = [join_lines(a, b) for a, b in zip(out[-1], row)]
         else:
             out.append(row)
     return out
@@ -371,10 +384,7 @@ def table_markdown(table: Table, chars, edition: str) -> str:
             text = ""
             for base in sorted(lines, reverse=True):
                 part = render([(sp.role, sp.text) for sp in spans_of(sorted(lines[base], key=lambda c: c.x0), edition)])
-                if text.endswith("-") and re.match(r"^[a-z]", part):
-                    text = (text if keeps_hyphen(text, part, set()) else text[:-1]) + part
-                else:
-                    text = f"{text} {part}".strip()
+                text = join_lines(text, part)
             cells.append(re.sub(r"\*\* \*\*", " ", text).replace("|", "\\|"))
         if any(cells):
             out_rows.append(cells)
@@ -664,10 +674,13 @@ COMPOUNDS = {"all-night", "briar-choked", "fast-talk", "fog-shrouded", "life-thr
 def keeps_hyphen(before: str, after: str, words: set[str]) -> bool:
     """Whether a line ending in a hyphen (`before`) and the next line (`after`) are a compound
     broken at its hyphen, to keep it, rather than a word broken into syllables ("abil-", "ity").
-    It is when the word is seen hyphenated elsewhere ("half-orc") and never whole, starts with
+    It is when it follows a number ("15-foot"), when the word is seen hyphenated elsewhere
+    ("half-orc") and never whole, starts with
     "self-", is one of a longer chain ("10-foot-cube", "hand-to-hand"; not "foul-smell-ing"), or is in
     COMPOUNDS. (In a table, with no `words`, a chain's next piece is a word if it's over three
     letters.)"""
+    if re.search(r"\d-\s*$", before):
+        return True  # ("15-" "foot radius")
     m = re.search(r"(-?)([A-Za-z]+)-\s*$", before)
     n = re.match(r"^\s*([a-z]+)(-?)", after)
     if not m or not n:
@@ -710,10 +723,14 @@ class Writer:
     def _join(self, text: str) -> None:
         """Add a line's text to the paragraph, mending a word hyphenated at the line break."""
         spans = self.cur_spans
-        if self.para and self.para[-1][1].rstrip().endswith("-") and re.match(r"^[a-z]", text.lstrip()):
+        broken = self.para and re.search(r"\w-$", self.para[-1][1].rstrip())
+        if broken and re.match(r"^[a-z]", text.lstrip()):
             role, last = self.para[-1]
             keep = keeps_hyphen(last, text, self.words)
             self.para[-1] = (role, last.rstrip() if keep else last.rstrip()[:-1])
+            spans = [(spans[0][0], spans[0][1].lstrip())] + spans[1:] if spans else spans
+        elif broken and re.match(r"^[A-Z0-9]", text.lstrip()):  # ("Shape-" "Shift", "10-foot-by-" "10-foot")
+            self.para[-1] = (self.para[-1][0], self.para[-1][1].rstrip())
             spans = [(spans[0][0], spans[0][1].lstrip())] + spans[1:] if spans else spans
         elif self.para and not self.para[-1][1].endswith(" "):
             self.para.append(("body", " "))
@@ -882,10 +899,10 @@ class Writer:
             cells = [""] * len(starts)
             for c in r:
                 k = max((k for k, x in enumerate(starts) if x <= c.x0 + 4), default=0)
-                cells[k] = (cells[k] + " " + render([(s.role, s.text) for s in c.spans])).strip()
+                cells[k] = join_lines(cells[k], render([(s.role, s.text) for s in c.spans]))
             if len(r) == 1 and table:
                 k = cells.index(next(c for c in cells if c)) if any(cells) else 0
-                table[-1][k] = (table[-1][k] + " " + cells[k]).strip()
+                table[-1][k] = join_lines(table[-1][k], cells[k])
             else:
                 table.append(cells)
         table = compact(table)

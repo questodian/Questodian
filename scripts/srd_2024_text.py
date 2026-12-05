@@ -493,8 +493,8 @@ def build_equipment(lines: list[str], ids: dict[str, str]) -> list[dict]:
     # forms...). Ammunition and the focuses are tables of their own.
     tables = {caption: _table(chapter, f"###### {caption}") for caption in
               ("Adventuring Gear", "Ammunition", "Arcane Focuses", "Druidic Focuses", "Holy Symbols")}
-    parts = {"Ammunition": ("Ammunition", "Ammunition"), "Arcane Focus": ("Arcane Focuses", "Arcane Foci"),
-             "Druidic Focus": ("Druidic Focuses", "Druidic Foci"), "Holy Symbol": ("Holy Symbols", "Holy Symbols")}
+    parts = {"Ammunition": ("Ammunition", "Ammunition"), "Arcane Focus": ("Arcane Focuses", "Arcane Focuses"),
+             "Druidic Focus": ("Druidic Focuses", "Druidic Focuses"), "Holy Symbol": ("Holy Symbols", "Holy Symbols")}
     for name, weight, cost in tables["Adventuring Gear"][1:]:
         name = plain(name)
         scroll = re.match(r"^Spell Scroll \((Cantrip|Level 1)\)$", name)

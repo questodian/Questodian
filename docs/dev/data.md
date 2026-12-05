@@ -33,7 +33,10 @@ the short lists (skills, languages, damage types and so on) from the chapters th
 
 A few misprints in the PDFs are corrected, each by the SRD's own rule, before anything is read:
 they're listed, with the reason for each, in `MISPRINTS` in `scripts/srd_markdown.py`, and the
-build stops if one is no longer found exactly once.
+build stops if one is no longer found exactly once. `TYPESETTING`, beside it, puts right the few
+places where the PDFs' typesetting misleads the converter (a letter set in the wrong font, a
+space glyph over a letter, a table header spanning columns), each checked against the PDF's own
+characters and fonts.
 
 Layout the converter can't take at face value is handled by hand, with the PDF checked for each:
 in SRD 5.1's tables of adventuring gear and tools, which items an indented group (Ammunition,
