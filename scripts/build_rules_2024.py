@@ -169,11 +169,17 @@ LINEAGES = [  # species, choice, what it gives, darkvision (0 = species default)
     ("Tiefling", "Infernal", "Resistance to Fire damage. You know the Fire Bolt cantrip." + LATER.format(a="Hellish Rebuke", b="Darkness") + SPELLS_NOTE, 0, 0),
 ]
 
+# SRD 5.2.1's Magic Initiate, for each list it can be taken with.
+MAGIC_INITIATE = ("You learn two {x} cantrips, and choose one level 1 {x} spell, which you always have prepared: "
+                  "you can cast it once without a spell slot (again after a Long Rest), and with any spell slots you have. "
+                  "Intelligence, Wisdom or Charisma is your spellcasting ability for them (choose with the feat). "
+                  "Whenever you gain a level, you can replace one of these spells with another of the same level from the {x} list. "
+                  "You can take this feat again, with a different list each time.")
 FEATS = [  # origin feats
     ("Alert", "Add your Proficiency Bonus to Initiative (included). Swap Initiative with a willing ally after rolling."),
-    ("Magic Initiate (Cleric)", "Two Cleric cantrips and one level 1 Cleric spell (cast once free per Long Rest). Choose Int, Wis or Cha as the ability."),
-    ("Magic Initiate (Druid)", "Two Druid cantrips and one level 1 Druid spell (cast once free per Long Rest). Choose Int, Wis or Cha as the ability."),
-    ("Magic Initiate (Wizard)", "Two Wizard cantrips and one level 1 Wizard spell (cast once free per Long Rest). Choose Int, Wis or Cha as the ability."),
+    ("Magic Initiate (Cleric)", MAGIC_INITIATE.format(x="Cleric")),
+    ("Magic Initiate (Druid)", MAGIC_INITIATE.format(x="Druid")),
+    ("Magic Initiate (Wizard)", MAGIC_INITIATE.format(x="Wizard")),
     ("Savage Attacker", "Once per turn when you hit with a weapon, roll its damage dice twice and use either roll."),
     ("Skilled", "Proficiency in any three skills or tools (skills: mark them as skill picks)."),
     ("Crafter", "Proficiency with three kinds of Artisan's Tools. 20% off nonmagical items you buy. After a Long Rest you can make one simple item (e.g. a ladder, torch or rope) with tools you're proficient with; it lasts until your next Long Rest."),
@@ -221,6 +227,9 @@ ALIGNMENTS = ["Lawful Good", "Neutral Good", "Chaotic Good", "Lawful Neutral", "
 # None when the spell has none (or a class resource counts them: the Ranger's Favored Enemy).
 # Checked against the SRD's own text and tables by a test (crates/core/src/builder.rs).
 ONCE = ({"fixed": 1}, "none")
+# Other classes' lists a class may prepare its own spells from, from a class level (each chosen
+# spell counts as the class's): the Bard's Magical Secrets.
+CLASS_LISTS = {"Bard": [("Magical Secrets", 10, ["Cleric", "Druid", "Wizard"])]}
 CLASS_GRANTS = {
     "Bard": [("Words of Creation", 20, ["Power Word Heal", "Power Word Kill"], "", None)],
     "Druid": [("Druidic", 1, ["Speak with Animals"], "", None)],
@@ -297,6 +306,47 @@ LINEAGE_GRANTS = {
 }
 # Species whose spells use an ability the player chooses (with the lineage).
 SPELL_ABILITY_CHOICE = {"Elf", "Gnome", "Tiefling"}
+
+
+def choice(key: str, feature: str, level: int, count: int, lists: list[str], low: int, high: int, *, up_to_slots=False,
+           ritual=False, casting_time="", spellbook=False, always_prepared=True, free=None, at_will=False,
+           change="level", replaces="") -> dict:
+    """Spells the player chooses: `count` of them, from `lists` ([] any), of level `low` to `high`.
+    `up_to_slots`: no higher than the class has slots for; `spellbook`: from the Wizard's own
+    spells; `change`: when the rules let a choice be swapped ("level", "long_rest", "rest" or
+    "never"); `replaces`: a spell the same entry gives that the choice stands in for."""
+    return {"key": key, "feature": feature, "level": level, "count": count, "lists": lists, "min_level": low,
+            "max_level": high, "up_to_slots": up_to_slots, "ritual": ritual, "casting_time": casting_time,
+            "spellbook": spellbook, "always_prepared": always_prepared,
+            "free": {"max": free[0], "short_rest": free[1]} if free else None, "at_will": at_will, "change": change,
+            "replaces": replaces}
+
+
+# Spells a class, subclass, feat or lineage lets the player choose. Checked against the SRD by a
+# test (crates/core/src/builder.rs, spell_choices_match_the_srd).
+CLASS_CHOICES = {
+    "Warlock": [choice(f"arcanum-{n}", "Mystic Arcanum", lv, 1, ["Warlock"], n, n, always_prepared=False, free=ONCE)
+                for n, lv in ((6, 11), (7, 13), (8, 15), (9, 17))],
+    "Wizard": [choice("mastery-1", "Spell Mastery", 18, 1, ["Wizard"], 1, 1, casting_time="Action", spellbook=True,
+                      at_will=True, change="long_rest"),
+               choice("mastery-2", "Spell Mastery", 18, 1, ["Wizard"], 2, 2, casting_time="Action", spellbook=True,
+                      at_will=True, change="long_rest"),
+               choice("signature", "Signature Spells", 20, 2, ["Wizard"], 3, 3, spellbook=True,
+                      free=({"fixed": 1}, "all"), change="never")],
+}
+SUBCLASS_CHOICES = {
+    "College of Lore": [choice("discoveries", "Magical Discoveries", 6, 2, ["Cleric", "Druid", "Wizard"], 0, 9,
+                               up_to_slots=True)],
+}
+FEAT_CHOICES = {
+    f"Magic Initiate ({x})": [choice("cantrips", f"Magic Initiate ({x})", 1, 2, [x], 0, 0, always_prepared=False),
+                               choice("spell", f"Magic Initiate ({x})", 1, 1, [x], 1, 1, free=ONCE)]
+    for x in ("Cleric", "Druid", "Wizard")
+}
+LINEAGE_CHOICES = {
+    "High Elf": [choice("cantrip", "Elven Lineage", 1, 1, ["Wizard"], 0, 0, always_prepared=False, change="long_rest",
+                         replaces="Prestidigitation")],
+}
 SRD_2024 = OUT.parent / "srd-2024.json.gz"
 
 
@@ -323,15 +373,23 @@ def add_grants(rules: dict) -> None:
     spells = spell_index()
     for c in rules["classes"]:
         c["granted_spells"] = grants(CLASS_GRANTS.get(c["name"], []), spells)
+        c["spell_lists"] = [{"feature": f, "level": lv, "lists": lists} for f, lv, lists in CLASS_LISTS.get(c["name"], [])]
+        c["spell_choices"] = CLASS_CHOICES.get(c["name"], [])
     for s in rules["species"]:
         s["granted_spells"] = grants(SPECIES_GRANTS.get(s["name"], []), spells)
         s["spell_abilities"] = ["int", "wis", "cha"] if s["name"] in SPELL_ABILITY_CHOICE else []
         for choice in s["choices"]:
             choice["granted_spells"] = grants(LINEAGE_GRANTS.get(choice["name"], []), spells)
+            choice["spell_choices"] = LINEAGE_CHOICES.get(choice["name"], [])
+    for f in rules["feats"]:
+        f["spell_choices"] = FEAT_CHOICES.get(f["name"], [])
+        f["spell_abilities"] = ["int", "wis", "cha"] if f["spell_choices"] else []
+        f["text"] = dict(FEATS)[f["name"]]
     rules["subclasses"] = [
         {"name": name, "class": cls, "option_label": option[0] if option else "", "options": option[1] if option else [],
          "granted_spells": grants(rows, spells),
-         "resources": [{"name": n, "max": m, "short_rest": r} for n, m, r in SUBCLASS_RESOURCES.get(name, [])], "srd": True}
+         "resources": [{"name": n, "max": m, "short_rest": r} for n, m, r in SUBCLASS_RESOURCES.get(name, [])],
+         "spell_choices": SUBCLASS_CHOICES.get(name, []), "srd": True}
         for cls, name, option, rows in SUBCLASSES
     ]
 
@@ -343,13 +401,13 @@ def write(rules: dict) -> None:
 def spells_only() -> None:
     """Update only the granted spells in the file already built (no character sheet needed)."""
     rules = json.loads(gzip.decompress(OUT.read_bytes()))
-    before = json.dumps({k: v for k, v in rules.items() if k not in ("classes", "species", "subclasses")}, sort_keys=True)
+    before = json.dumps({k: v for k, v in rules.items() if k not in ("classes", "species", "subclasses", "feats")}, sort_keys=True)
     add_grants(rules)
     texts = {(l[0], l[1]): l[2] for l in LINEAGES}  # what they say about spells changes with them
     for sp in rules["species"]:
         for choice in sp["choices"]:
             choice["text"] = texts[(sp["name"], choice["name"])]
-    assert json.dumps({k: v for k, v in rules.items() if k not in ("classes", "species", "subclasses")}, sort_keys=True) == before
+    assert json.dumps({k: v for k, v in rules.items() if k not in ("classes", "species", "subclasses", "feats")}, sort_keys=True) == before
     write(rules)
     print(f"wrote {OUT}: granted spells for {len(rules['classes'])} classes, {len(rules['subclasses'])} subclasses, "
           f"{len(rules['species'])} species")

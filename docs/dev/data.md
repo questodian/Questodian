@@ -123,7 +123,11 @@ The spells a class, subclass, species or lineage gives (`granted_spells`: the fe
 it comes at, the spells with their SRD ids and levels, a subclass option such as Circle of the
 Land's land type, and any free casts) and the SRD's subclasses (`subclasses`) are in the same script
 (`CLASS_GRANTS`, `SUBCLASSES`, `LINEAGE_GRANTS`; a subclass's uses, such as Natural Recovery, in
-`SUBCLASS_RESOURCES`, checked against its class's text by `subclass_resources_are_srd_features`), each spell looked up in `data/srd-2024.json.gz`
+`SUBCLASS_RESOURCES`, checked against its class's text by `subclass_resources_are_srd_features`; the
+other lists a class may prepare from, the Bard's Magical Secrets, in `CLASS_LISTS`, checked by
+`spell_lists_match_the_srd`; and the spells the player chooses, `spell_choices` on classes,
+subclasses, feats and lineages, in `CLASS_CHOICES`, `SUBCLASS_CHOICES`, `FEAT_CHOICES` and
+`LINEAGE_CHOICES`, checked against each feature's words by `spell_choices_match_the_srd`), each spell looked up in `data/srd-2024.json.gz`
 (the build stops on one it can't find). A test (`builder.rs`, `granted_spells_match_the_srd`) reads
 them from the SRD's own words independently: each subclass's spell table row for row, each class
 feature's text, each lineage's row of its table; and every spell a class's text says you "always
@@ -133,8 +137,9 @@ have" prepared must be granted. To change only these, without the character shee
 python3 scripts/build_rules_2024.py --spells
 ```
 
-It rewrites the classes', species' and subclasses' granted spells (and the subclasses' uses) (and the lineages' text, which
-describes them) in the file already built, and stops if anything else would change. An edit saved
+It rewrites the classes', species', subclasses' and feats' granted and chosen spells, the
+subclasses' uses, and the texts that describe them (the lineages', Magic Initiate's) in the file
+already built, and stops if anything else would change. An edit saved
 before these fields existed keeps the bundled entry's (`inherit` in `builder.rs`), so leaving the
 field out of an edit keeps the bundled spells: to have none, give an empty list.
 

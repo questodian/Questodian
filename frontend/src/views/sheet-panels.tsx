@@ -486,9 +486,13 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
     // A spell the class is given (a subclass's, say) can be added for it whatever its list.
     if (built.granted.some((g) => g.class === cls && sameSpell(g, { name: e.name, srd_id: e.id }))) return null;
     const mine = perClass.find((c) => c.name === cls);
-    // Only the class's own list (the picker's "Only … spells" can be turned off to browse).
+    // Only the lists the class prepares from: its own, and any Magical Secrets opens.
+    const caster = built.casters.find((c) => c.name === cls);
+    const allowed = caster?.lists ?? [cls];
     const lists = (e.data.classes ?? []) as string[];
-    if (mine && lists.length && !lists.includes(cls)) return `${e.name} isn't on the ${cls} list (${lists.join(", ")})`;
+    if (mine && lists.length && !lists.some((l) => allowed.includes(l))) {
+      return `${e.name} isn't on the ${allowed.length > 1 ? `${allowed.join(", ")} lists` : `${cls} list`} (it's ${lists.join(", ")})`;
+    }
     if (mine && e.data.level === 0 && mine.cantrips >= mine.maxCantrips) return `${cls} knows ${mine.maxCantrips} cantrips already: remove one first`;
     if (mine && e.data.level > mine.highest) return `${cls} can only have spells up to level ${mine.highest}`;
     return null;
@@ -660,13 +664,14 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
             const top = caster ? caster.highest : built ? 1 : 9;
             const ofClass = caster ? `${caster.name} ` : "";
             return (
-              <SrdPicker category="spells" className={caster?.name ?? b?.class ?? ch.classes[0]?.name} onClose={() => setPicking("")}
+              <SrdPicker category="spells" className={caster ? caster.lists.join("|") : b?.class ?? ch.classes[0]?.name} onClose={() => setPicking("")}
                 title={caster ? `Add a ${caster.name} spell` : undefined} onlyClassFixed={!!caster}
                 maxLevel={built ? top : undefined} edition={built ? "2024" : undefined} refuse={built && caster ? refuseSpell(caster.name) : undefined}
                 note={built ? (built.spell
                   ? (() => {
                     const mine = perClass.find((c) => c.name === caster?.name);
-                    return `Showing ${ofClass}cantrips${top ? ` and ${ofClass}spells up to level ${top}` : ""}: what ${caster ? `${caster.name} ${caster.level}` : `level ${b?.level}`} can have on its own.`
+                    const wider = caster && caster.lists.length > 1 ? ` (from the ${caster.lists.join(", ")} lists: ${caster.listsFrom.join(", ")})` : "";
+                    return `Showing ${ofClass}cantrips${top ? ` and ${ofClass}spells up to level ${top}` : ""}${wider}: what ${caster ? `${caster.name} ${caster.level}` : `level ${b?.level}`} can have on its own.`
                       + (mine ? `${mine.maxCantrips ? ` Cantrips ${mine.cantrips} of ${mine.maxCantrips};` : ""} prepare up to ${mine.maxPrepared}.` : "")
                       + ' Spells from a feature: use "+ From a feature".';
                   })()

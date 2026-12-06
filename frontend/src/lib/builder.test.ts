@@ -488,6 +488,15 @@ describe("spells a class, subclass or species gives (always prepared)", () => {
     expect(classSpells(ch.spellcasting.spells, work(buildOf(ch), rules))[0]).toMatchObject({ cantrips: 0, prepared: 0 });
   });
 
+  it("opens the Cleric, Druid and Wizard lists to a Bard from level 10 (Magical Secrets)", () => {
+    const bard = (level: number) => work(as("Bard", level), rules).casters[0];
+    expect(bard(9).lists).toEqual(["Bard"]);
+    expect(bard(10)).toMatchObject({ lists: ["Bard", "Cleric", "Druid", "Wizard"], listsFrom: ["Magical Secrets"] });
+    // As a later class too: by the Bard's level, not the character's.
+    const multi = work(withClasses(as("Fighter", 1), [{ name: "Fighter", level: 10, subclass: "" }, { name: "Bard", level: 9, subclass: "" }]), rules);
+    expect(multi.casters.find((c) => c.name === "Bard")!.lists).toEqual(["Bard"]);
+  });
+
   it("gives a Circle of the Land Druid Natural Recovery's two uses from Druid level 6", () => {
     const natural = (level: number) => work(as("Druid", level, "Circle of the Land"), rules).resources.filter((r) => r.name.startsWith("Natural Recovery"));
     expect(natural(5)).toEqual([]);

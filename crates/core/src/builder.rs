@@ -108,9 +108,10 @@ fn type_of(value: &Value) -> &'static str {
 /// names, Expertise by level): any keys will do, as long as the values have the right shape.
 const LOOKUPS: [&str; 5] = ["costs", "by_level", "starting_gear", "skills", "expertise"];
 /// Fields an entry may leave out.
-const OPTIONAL: [&str; 5] = ["srd", "source", "granted_spells", "spell_abilities", "resources"];
+const OPTIONAL: [&str; 7] =
+    ["srd", "source", "granted_spells", "spell_abilities", "resources", "spell_lists", "spell_choices"];
 /// Fields added after edits could be saved: an edit made before them keeps the bundled entry's.
-const INHERITED: [&str; 3] = ["granted_spells", "spell_abilities", "resources"];
+const INHERITED: [&str; 5] = ["granted_spells", "spell_abilities", "resources", "spell_lists", "spell_choices"];
 /// Uses and free casts: the same shape wherever they are (a class's, a subclass's, a species'),
 /// so an edit may give any of them any form the bundled data uses anywhere.
 const USES: [&str; 3] = ["max", "free", "short_rest"];
@@ -159,9 +160,18 @@ fn inherit(edit: &mut Value, bundled: &Value) {
     }
 }
 
-/// A species' lineages each have a name, and no two the same (ignoring case and spaces at the
+/// A species' lineages (and an entry's spell choices) each have a name, and no two the same (ignoring case and spaces at the
 /// ends): the builder finds the chosen one by name, and takes no name for none chosen.
 fn named_apart(entry: &Value) -> std::result::Result<(), String> {
+    // And its spell choices each have a key of their own: the player's picks are kept by it.
+    let mut keys: Vec<&str> = vec![];
+    for c in entry.get("spell_choices").and_then(Value::as_array).into_iter().flatten() {
+        let key = c.get("key").and_then(Value::as_str).unwrap_or("");
+        if key.trim().is_empty() || keys.contains(&key) {
+            return Err(format!("each spell choice needs a key of its own ({key:?})"));
+        }
+        keys.push(key);
+    }
     let mut seen: Vec<String> = vec![];
     for choice in entry.get("choices").and_then(Value::as_array).into_iter().flatten() {
         let name = name_of(choice).trim().to_lowercase();
@@ -834,6 +844,202 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every spell choice says what its feature's own words say (SRD 5.2.1): the lists, the level,
+    /// how many, whether always prepared, free or at will, the casting time, from the spellbook, up
+    /// to the class's slots, when it can be changed, and the spell it stands in for.
+    #[test]
+    fn spell_choices_match_the_srd() {
+        use crate::schemas::Edition;
+        let body =
+            |id: &str| crate::srd::get(Edition::E2024, id).unwrap_or_else(|| panic!("{id}")).body.unwrap_or_default();
+        // A feature's passage: from its first "#### Level N: Feature" to the next heading.
+        let feature = |text: &str, name: &str| -> (u64, String) {
+            let at = text.find(&format!(": {name}\n")).unwrap_or_else(|| panic!("no {name}"));
+            let head = &text[text[..at].rfind("#### Level ").unwrap()..at];
+            let level = head.trim_start_matches("#### Level ").parse().unwrap();
+            let rest = &text[at..];
+            (level, rest[..rest[1..].find("\n#").map_or(rest.len(), |i| i + 1)].to_string())
+        };
+        let mut checked = 0;
+        let mut check = |c: &Value, passage: &str, owner: &str| {
+            let has = |words: &str| passage.contains(words);
+            let key = format!("{owner} {}", c["key"]);
+            // A spellbook's spells are the class's own list.
+            if owner.is_empty() {
+                // A feat's list is checked against its name (below).
+            } else if c["spellbook"] == true {
+                assert_eq!(c["lists"], json!([owner]), "{key}: the spellbook's list");
+            } else {
+                for list in c["lists"].as_array().unwrap() {
+                    assert!(has(list.as_str().unwrap()), "{key}: {list}");
+                }
+            }
+            let (low, high) = (c["min_level"].as_u64().unwrap(), c["max_level"].as_u64().unwrap());
+            if low == high {
+                assert!(if low == 0 { has("cantrip") } else { has(&format!("level {low}")) }, "{key}: level {low}");
+            }
+            if c["count"] == 2 {
+                assert!(has("two"), "{key}: two");
+            }
+            assert_eq!(c["always_prepared"] == true, has("always have"), "{key}: always prepared");
+            let free = !c["free"].is_null() || c["at_will"] == true;
+            assert_eq!(free, has("without expending a spell slot") || has("without a spell slot"), "{key}: free");
+            assert_eq!(c["at_will"] == true, has("at will"), "{key}: at will");
+            if !c["free"].is_null() {
+                assert_eq!(c["free"]["short_rest"] == "all", has("Short or Long Rest"), "{key}: back on a Short Rest");
+            }
+            assert_eq!(c["casting_time"] == "Action", has("casting time of an action"), "{key}: casting time");
+            assert_eq!(c["spellbook"] == true, has("spellbook"), "{key}: spellbook");
+            assert_eq!(c["up_to_slots"] == true, has("spell for which you have spell slots"), "{key}: up to slots");
+            assert_eq!(c["ritual"] == true, has("Ritual tag"), "{key}: ritual");
+            match c["change"].as_str().unwrap() {
+                "level" => assert!(
+                    has("replace") && (has("gain a new level") || has(&format!("gain a {owner} level"))),
+                    "{key}: change"
+                ),
+                "long_rest" => assert!(has("replace") && has("finish a Long Rest"), "{key}: change"),
+                "never" => assert!(!has("replace"), "{key}: change"),
+                other => panic!("{key}: change {other}"),
+            }
+            if let Some(spell) = c["replaces"].as_str().filter(|s| !s.is_empty()) {
+                assert!(has(&format!("_{spell}_")), "{key}: replaces {spell}");
+            }
+            checked += 1;
+        };
+        let data = bundled();
+        for class in data["classes"].as_array().unwrap() {
+            let cname = name_of(class);
+            let text = body(&format!("classes/{}", cname.to_lowercase()));
+            for c in class["spell_choices"].as_array().unwrap() {
+                let (from, passage) = feature(&text, c["feature"].as_str().unwrap());
+                // The level it comes at: its heading's, or a later one the passage gives
+                // ("Warlock levels 13 (level 7 spell)").
+                let level = c["level"].as_u64().unwrap();
+                assert!(
+                    level == from || passage.contains(&format!("{level} (level {} spell)", c["min_level"])),
+                    "{cname} {}",
+                    c["key"]
+                );
+                check(c, &passage, cname);
+            }
+        }
+        for sub in data["subclasses"].as_array().unwrap() {
+            let cname = sub["class"].as_str().unwrap();
+            let text = body(&format!("classes/{}", cname.to_lowercase()));
+            for c in sub["spell_choices"].as_array().unwrap() {
+                let (from, passage) = feature(&text, c["feature"].as_str().unwrap());
+                assert_eq!(c["level"].as_u64().unwrap(), from, "{} {}", name_of(sub), c["key"]);
+                check(c, &passage, cname);
+            }
+        }
+        for feat in data["feats"].as_array().unwrap() {
+            let choices = feat["spell_choices"].as_array().unwrap();
+            if choices.is_empty() {
+                continue;
+            }
+            // "Magic Initiate (Wizard)" is SRD 5.2.1's Magic Initiate taken with that list.
+            let (name, list) = name_of(feat).split_once(" (").unwrap();
+            let text = body(&format!("feats/{}", name.to_lowercase().replace(' ', "-")));
+            assert!(text.contains("from the Cleric, Druid, or Wizard spell list"));
+            assert_eq!(feat["spell_abilities"], json!(["int", "wis", "cha"]));
+            for c in choices {
+                assert_eq!(c["lists"], json!([list.trim_end_matches(')')]), "{}", name_of(feat));
+                // Each part's paragraph, with the Spell Change one after it.
+                let part = if c["min_level"] == 0 { "**_Two Cantrips._**" } else { "**_Level 1 Spell._**" };
+                let start = text.find(part).unwrap();
+                let end = text[start + 2..].find("**_").map_or(text.len(), |i| i + start + 2);
+                let change = &text[text.find("**_Spell Change._**").unwrap()..];
+                check(
+                    c,
+                    &format!("{}\n{}", &text[start..end], &change[..change.find("\n").unwrap_or(change.len())]),
+                    "",
+                );
+            }
+        }
+        for species in data["species"].as_array().unwrap() {
+            let text = body(&format!("species/{}", name_of(species).to_lowercase()));
+            for lineage in species["choices"].as_array().unwrap() {
+                for c in lineage["spell_choices"].as_array().unwrap() {
+                    let row =
+                        text.lines().find(|l| l.starts_with(&format!("| {} |", name_of(lineage)))).expect("its row");
+                    // The row's level 1 cell.
+                    let cell = row.split(" | ").nth(1).unwrap();
+                    assert_eq!(c["level"], 1);
+                    check(c, cell, name_of(species));
+                }
+            }
+        }
+        assert_eq!(checked, 15);
+    }
+
+    #[test]
+    fn an_edit_from_before_spell_choices_keeps_the_bundled_ones() {
+        let find = |kind: &str, name: &str| {
+            bundled()[kind].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone()
+        };
+        let mut warlock = find("classes", "Warlock");
+        warlock.as_object_mut().unwrap().remove("spell_choices");
+        let mut feat = find("feats", "Magic Initiate (Wizard)");
+        feat.as_object_mut().unwrap().remove("spell_choices");
+        feat.as_object_mut().unwrap().remove("spell_abilities");
+        let mut elf = find("species", "Elf");
+        for c in elf["choices"].as_array_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("spell_choices");
+        }
+        let edits = [
+            edit("classes", "Warlock", check("classes", "Warlock", Some(warlock)).unwrap()),
+            edit("feats", "Magic Initiate (Wizard)", check("feats", "Magic Initiate (Wizard)", Some(feat)).unwrap()),
+            edit("species", "Elf", check("species", "Elf", Some(elf)).unwrap()),
+        ];
+        let data = merged(&edits);
+        let got =
+            |kind: &str, name: &str| data[kind].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone();
+        assert_eq!(got("classes", "Warlock")["spell_choices"], find("classes", "Warlock")["spell_choices"]);
+        let mi = got("feats", "Magic Initiate (Wizard)");
+        assert_eq!(mi["source"], "edited");
+        assert_eq!(mi["spell_choices"], find("feats", "Magic Initiate (Wizard)")["spell_choices"]);
+        assert_eq!(mi["spell_abilities"], json!(["int", "wis", "cha"]));
+        assert_eq!(got("species", "Elf")["choices"], find("species", "Elf")["choices"]);
+    }
+
+    #[test]
+    fn spell_choices_need_keys_of_their_own() {
+        let mut warlock =
+            bundled()["classes"].as_array().unwrap().iter().find(|e| e["name"] == "Warlock").unwrap().clone();
+        let first = warlock["spell_choices"][0].clone();
+        warlock["spell_choices"].as_array_mut().unwrap().push(first);
+        assert!(check("classes", "Warlock", Some(warlock)).unwrap_err().to_string().contains("a key of its own"));
+    }
+
+    #[test]
+    fn spell_lists_match_the_srd() {
+        use crate::schemas::Edition;
+        // Each other list a class may prepare from is its feature's, at its level: the feature's
+        // text names the class's own list and each of the others.
+        let mut found = 0;
+        for class in bundled()["classes"].as_array().unwrap() {
+            let cname = name_of(class);
+            let text =
+                crate::srd::get(Edition::E2024, &format!("classes/{}", cname.to_lowercase())).unwrap().body.unwrap();
+            for l in class["spell_lists"].as_array().unwrap() {
+                let heading = format!("#### Level {}: {}\n", l["level"], l["feature"].as_str().unwrap());
+                let start = text.find(&heading).unwrap_or_else(|| panic!("{cname}: no {heading:?}"));
+                let rest = &text[start + heading.len()..];
+                let body = &rest[..rest.find("\n#").unwrap_or(rest.len())];
+                let named: Vec<&str> = l["lists"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+                let all = format!(
+                    "{cname}, {}, and {} spell lists",
+                    named[..named.len() - 1].join(", "),
+                    named[named.len() - 1]
+                );
+                assert!(body.contains(&all), "{cname}: {all:?} not in {body}");
+                assert!(body.contains(&format!("count as {cname} spells")), "{cname}");
+                found += 1;
+            }
+        }
+        assert!(found > 0);
     }
 
     #[test]

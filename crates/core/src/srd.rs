@@ -175,8 +175,8 @@ pub struct SearchResults {
 ///
 /// `filters` match an entry's structured `data`, e.g. `level=3` for spells or
 /// `cr_label=1/4` for monsters. Comparison ignores case, and a list field matches if
-/// any item does. A key ending in `_max` is an upper limit on a number: `level_max=3` is
-/// spells of level 3 or lower.
+/// any item does. A value with `|` matches any of its parts: `classes=Cleric|Druid|Wizard`. A key
+/// ending in `_max` is an upper limit on a number: `level_max=3` is spells of level 3 or lower.
 pub fn search(
     edition: Edition,
     query: &str,
@@ -228,9 +228,10 @@ fn matches_filters(data: &Map<String, Value>, filters: &[(String, String)]) -> b
             return data.get(field).and_then(Value::as_f64).is_some_and(|n| n <= limit);
         }
         let want = want.to_lowercase();
+        let wanted = |v: &Value| want.split('|').any(|w| python_str(v).to_lowercase() == w.trim());
         match data.get(key) {
-            Some(Value::Array(items)) => items.iter().any(|item| python_str(item).to_lowercase() == want),
-            have => python_str(have.unwrap_or(&Value::Null)).to_lowercase() == want,
+            Some(Value::Array(items)) => items.iter().any(wanted),
+            have => wanted(have.unwrap_or(&Value::Null)),
         }
     })
 }
@@ -533,6 +534,19 @@ mod tests {
         assert!(found.total > 20, "{}", found.total);
         assert!(found.results.iter().all(|e| e.data["level"].as_i64().is_some_and(|l| l <= 2)));
         assert!(found.results.iter().any(|e| e.data["level"] == 0), "cantrips count as level 0");
+
+        // Any of several lists (Magical Secrets: Bard, Cleric, Druid and Wizard).
+        let lists = |v: &str| [("classes".to_string(), v.to_string()), ("level".to_string(), "3".to_string())];
+        let either = search(Edition::E2024, "", "spells", &lists("Cleric | Wizard"), 500, 0);
+        let cleric = search(Edition::E2024, "", "spells", &lists("Cleric"), 500, 0);
+        let wizard = search(Edition::E2024, "", "spells", &lists("Wizard"), 500, 0);
+        let mut union: Vec<&str> = names(&cleric).into_iter().chain(names(&wizard)).collect();
+        union.sort();
+        union.dedup();
+        let mut got = names(&either);
+        got.sort();
+        assert_eq!(got, union);
+        assert!(got.contains(&"Fireball") && got.contains(&"Revivify"));
     }
 
     #[test]

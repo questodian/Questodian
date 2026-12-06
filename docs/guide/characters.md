@@ -55,6 +55,8 @@ out, and **warnings** list anything still to choose.
     feature now gives is taken as that one, and the sheet tells you so.
   - Spells you choose from a feat or feature (Magic Initiate, a Bard's Magical Discoveries, a
     Warlock's Mystic Arcanum) are still added with **+ From a feature**.
+  - From Bard level 10 (Magical Secrets), **+ Bard spell** offers the Cleric, Druid and Wizard
+    lists as well; those spells count as Bard spells.
   - A character made before this gets its spells the first time it's opened; one you'd already
     added is taken as the granted one (and the sheet says so). To sync, every device needs this
     version or newer: an older one stops syncing and asks to be updated, so it can't undo your

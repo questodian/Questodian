@@ -51,6 +51,11 @@ export interface ClassRules {
   column_labels: string[];
   standard_array: number[];
   resources: { name: string; max: ResourceMax; short_rest: ShortRest }[];
+  /** Other classes' lists it may prepare its spells from, from a class level (the Bard's Magical
+   *  Secrets): each chosen spell counts as this class's. */
+  spell_lists?: { feature: string; level: number; lists: string[] }[];
+  /** Spells the class lets the player choose (Mystic Arcanum, Spell Mastery, Signature Spells). */
+  spell_choices?: SpellChoiceRules[];
   fighting_style_level: number | null;
   starting_gear: Record<string, GearLine[]>;
   levels: LevelRow[];
@@ -78,6 +83,34 @@ export interface GrantRules {
   /** Casts without a spell slot, if the feature gives any. */
   free: { max: ResourceMax; short_rest: ShortRest } | null;
 }
+/** Spells the player chooses from a feature (Mystic Arcanum, Magic Initiate): `count` of them,
+ *  from `lists` ([]: any list), of level `min_level` to `max_level`. */
+export interface SpellChoiceRules {
+  /** Unique within its entry: the player's picks are kept by it. */
+  key: string;
+  feature: string;
+  /** The class level it comes at (a class's or subclass's); a feat's or lineage's: 1. */
+  level: number;
+  count: number;
+  lists: string[];
+  min_level: number;
+  max_level: number;
+  /** No higher than the class has spell slots for (Magical Discoveries). */
+  up_to_slots: boolean;
+  /** Only Ritual spells; only spells with this casting time ("": any). */
+  ritual: boolean;
+  casting_time: string;
+  /** From the Wizard's own spells (Spell Mastery, Signature Spells). */
+  spellbook: boolean;
+  always_prepared: boolean;
+  free: { max: ResourceMax; short_rest: ShortRest } | null;
+  /** Cast at its lowest level without a slot, as often as wanted (Spell Mastery). */
+  at_will: boolean;
+  /** When the rules let one be swapped: on gaining a level, after a Long Rest, after any rest, or never. */
+  change: "level" | "long_rest" | "rest" | "never";
+  /** A spell the same entry gives that the choice stands in for (the High Elf's Prestidigitation), or "". */
+  replaces: string;
+}
 export interface SubclassRules {
   name: string;
   class: string;
@@ -87,6 +120,7 @@ export interface SubclassRules {
   granted_spells: GrantRules[];
   /** Uses it gives (Natural Recovery), by the class's level like the class's own. */
   resources: ClassRules["resources"];
+  spell_choices?: SpellChoiceRules[];
   srd?: boolean;
   source?: Source;
 }
@@ -98,7 +132,11 @@ export interface MulticlassRules {
   tools_text: string;
   text: string;
 }
-export interface Lineage { name: string; text: string; darkvision: number; extra_speed: number; granted_spells?: GrantRules[] }
+export interface Lineage {
+  name: string; text: string; darkvision: number; extra_speed: number; granted_spells?: GrantRules[];
+  /** Spells it lets the player choose (the High Elf's cantrip). */
+  spell_choices?: SpellChoiceRules[];
+}
 export interface SpeciesRules {
   name: string;
   size: string;
@@ -132,7 +170,13 @@ export interface BackgroundRules {
   srd?: boolean;
   source?: Source;
 }
-export interface FeatRules { name: string; type: string; text: string; srd?: boolean; source?: Source }
+export interface FeatRules {
+  name: string; type: string; text: string;
+  /** Spells the feat lets the player choose (Magic Initiate), and the abilities they can use. */
+  spell_choices?: SpellChoiceRules[];
+  spell_abilities?: Ability[];
+  srd?: boolean; source?: Source;
+}
 export interface ArmorRules { name: string; category: "None" | "Light" | "Medium" | "Heavy" | "Shield"; base_ac: number; max_dex: number; str_required: number; stealth: string; source?: Source }
 export interface WeaponRules { name: string; damage: string; properties: string; mastery: string; category: string; kind: "Melee" | "Ranged"; weight: string; cost: string; source?: Source }
 export interface ItemRules { name: string; weight: number; cost: string; kind: string; note: string; source?: Source }
@@ -704,6 +748,10 @@ export interface CasterClass {
   name: string; level: number; ability: Ability; dc: number; attack: number; cantrips: number; prepared: number;
   /** The highest level of spell it can prepare: by its own table, whatever slots multiclassing gives. */
   highest: number;
+  /** The lists it prepares from: its own, and any a feature opens at its level (Magical Secrets). */
+  lists: string[];
+  /** The features that open the other lists ("Magical Secrets"), for saying why. */
+  listsFrom: string[];
   how: string;
 }
 
@@ -941,9 +989,12 @@ export function work(b: Build, rules: Rules): Sheet {
     const sa = t.cls!.spell_ability!;
     const dc = 8 + pb + mods[sa], attack = pb + mods[sa];
     const own = (t.row?.slots ?? []).reduce((h, n, k) => (n > 0 ? k + 1 : h), 0);
+    const opened = (t.cls!.spell_lists ?? []).filter((l) => t.pick.level >= l.level);
     return {
       name: t.pick.name, level: t.pick.level, ability: sa, dc, attack, cantrips: t.row?.cantrips ?? 0, prepared: t.row?.prepared ?? 0,
       highest: Math.max(own, t.row?.pact_level ?? 0),
+      lists: [t.pick.name, ...opened.flatMap((l) => l.lists).filter((l) => l !== t.pick.name)].filter((l, i, all) => all.indexOf(l) === i),
+      listsFrom: opened.map((l) => l.feature),
       how: `${multi ? `${t.pick.name}: s` : "S"}pell save DC ${dc} = 8 + Prof ${S(pb)} + ${ABILITY_NAMES[sa]} ${S(mods[sa])}. Spell attack ${S(attack)} = Prof ${S(pb)} + ${ABILITY_NAMES[sa]} ${S(mods[sa])}.`,
     };
   });

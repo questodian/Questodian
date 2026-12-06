@@ -269,6 +269,8 @@ const FIELD_LABELS: Record<string, string> = {
   multiclass: "as a later class (multiclassing)",
   granted_spells: "spells it gives",
   resources: "uses",
+  spell_lists: "other lists its spells can come from",
+  spell_choices: "spells the player chooses",
   resource: "use",
   choices: "lineages, ancestries or legacies",
   choice_label: "choice (its name)",
