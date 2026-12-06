@@ -50,6 +50,13 @@ out, and **warnings** list anything still to choose.
   - Choose the subclass from the list in the Subclass box (or type any other: a subclass that isn't
     in the [rules data](#rules-data) adds nothing, so add its spells yourself, or add it on the
     Rules data page).
+  - **Not in the SRD:** when the build names something the rules data doesn't have (a subclass
+    typed in, from the level the class takes one; a lineage, feat or Fighting Style from another
+    book; armor or a weapon), the Warnings panel says so, and that the sheet works out nothing for
+    it, so the sheet never looks more complete than it is. One you've hidden on the Rules data page
+    is called hidden instead. A few the sheet applies by name whatever the data says (Alert,
+    Skilled, Tough, Archery, Defense, Two-Weapon Fighting, and a Draconic subclass's Draconic
+    Resilience) are said to be applied still, so you don't add them twice.
   - Nothing is forced: untick one, or remove it, and the sheet notes that the rules have it
     prepared (with **Add it back** for one you removed). A spell you'd already added that a
     feature now gives is taken as that one, and the sheet tells you so.

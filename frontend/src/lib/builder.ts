@@ -421,7 +421,8 @@ export function buildOf(ch: Character): Build {
     expertise: [...(b.expertise ?? [])],
     armor: b.armor ?? "None (unarmored)",
     shield: !!b.shield,
-    weapons: [...(b.weapons ?? [])],
+    // Names only (a damaged or hand-edited build may hold something else).
+    weapons: (Array.isArray(b.weapons) ? b.weapons : []).filter((w): w is string => typeof w === "string"),
     extra_hp: Number(b.extra_hp) || 0,
     level_log: [...(b.level_log ?? [])],
     spell_options: { ...(b.spell_options && typeof b.spell_options === "object" ? b.spell_options : {}) },
@@ -1456,6 +1457,41 @@ export function work(b: Build, rules: Rules): Sheet {
   for (const t of added) if (!t.cls) warnings.push(`${t.pick.name} isn't in the rules data any more: remove it, or add it back on the Rules data page.`);
   if (b.species && !species) warnings.push(`${b.species} isn't in the rules data any more: pick a species, or add it back on the Rules data page.`);
   if (b.background && !background) warnings.push(`${b.background} isn't in the rules data any more: pick a background, or add it back on the Rules data page.`);
+  // Names the rules data doesn't have: the sheet works out nothing for them (except the few it
+  // applies by name), so it says so rather than look complete. One hidden on the Rules data page is
+  // in the SRD: it's called hidden, not "Not in the SRD".
+  const hidden = (kind: string, name: string) => (rules.hidden?.[kind] ?? []).some((h) => h.toLowerCase() === name.trim().toLowerCase());
+  const missing = (kind: string, what: string, name: string) => hidden(kind, name)
+    ? `${what[0].toUpperCase()}${what.slice(1)} is hidden on the Rules data page`
+    : `Not in the SRD: ${what} isn't in the 2024 SRD (5.2.1) or your rules data`;
+  for (const t of taken.filter((x) => x.cls && x.pick.subclass.trim() && !x.sub)) {
+    // From the level the class chooses its subclass (level 3 in the SRD).
+    const at = t.cls!.levels.find((r) => r.features.some((f) => / Subclass$/.test(f)))?.level ?? 3;
+    if (t.pick.level < at) continue;
+    const srd = subclassesOf(rules, t.pick.name).map((x) => x.name);
+    const name = t.pick.subclass.trim();
+    const draconic = draconicSorcerer(p) === t ? " (except Draconic Resilience, which it works out from the name)" : "";
+    warnings.push(`${missing("subclasses", `${name} (${t.pick.name} subclass)`, name)}, so the sheet adds none of its features or spells${draconic}. `
+      + `Add them yourself (Features & Traits, Spellcasting), or add the subclass on the Rules data page.${srd.length ? ` The rules data's ${t.pick.name} subclass${srd.length > 1 ? "es are" : " is"} ${srd.join(", ")}.` : ""}`);
+  }
+  if (species && b.lineage && !lineage)
+    warnings.push(`Not in the SRD: ${b.lineage} isn't a${/^[aeiou]/i.test(species.choice_label ?? "l") ? "n" : ""} ${(species.choice_label ?? "lineage").toLowerCase()} of the ${species.name} in the 2024 SRD (5.2.1) or your rules data, so the sheet adds none of its traits or spells. `
+      + `Pick another in the ${species.choice_label ?? "Lineage"} list (or none), or add it on the Rules data page.`);
+  // Feats and Fighting Styles the sheet applies by name, whatever the rules data has.
+  const BY_NAME = ["Alert", "Skilled", "Tough", "Archery", "Defense", "Two-Weapon Fighting"];
+  const effect = (name: string) => BY_NAME.includes(name)
+    ? "; the sheet still applies it (it's built in), so don't add it again" : ", so the sheet works out none of it. Add what it gives yourself, or add it on the Rules data page";
+  for (const [n, f] of p.feats.entries())
+    if (!find(rules.feats, f) && p.feats.indexOf(f) === n) warnings.push(`${missing("feats", `the feat ${f} (${p.featSources[n]})`, f)}${effect(f)}.`);
+  for (const t of styleClasses(p)) {
+    const st = styleOf(b, t.pick.name);
+    if (st && !rules.fighting_styles.includes(st) && !t.cls?.style_options?.includes(st))
+      warnings.push(`Not in the SRD: the Fighting Style ${st} (${t.pick.name}) isn't in the 2024 SRD (5.2.1) or your rules data${effect(st)}.`);
+  }
+  if (b.armor && !find(rules.armor, b.armor))
+    warnings.push(`${missing("armor", `the armor ${b.armor}`, b.armor)}, so your Armor Class is worked out without it. Pick armor from the list, or add it on the Rules data page.`);
+  for (const w of [...new Set(b.weapons.filter((n) => !find(rules.weapons, n)))])
+    warnings.push(`${missing("weapons", `the weapon ${w}`, w)}, so it has no attack on the sheet. Add it under Other attacks, or add it on the Rules data page.`);
   // Multiclassing needs 13 in the primary ability of every class (warned, not enforced).
   if (multi) {
     const short = taken.filter((t) => t.cls).map((t) => [t.pick.name, primaryShort(t.cls!, sc)]).filter(([, need]) => need);
@@ -1475,7 +1511,7 @@ export function work(b: Build, rules: Rules): Sheet {
   const twice = styles.filter((x, i) => styles.indexOf(x) !== i);
   if (twice.length) warnings.push(`${[...new Set(twice)].join(", ")} is taken twice: each class's Fighting Style must be a different one.`);
   if (species?.extra_origin_feat && !b.human_feat) warnings.push(`Pick the ${species.name}'s extra Origin feat.`);
-  if (needsLineage(p) && !lineage) warnings.push(`Pick your ${(species!.choice_label ?? "lineage").toLowerCase()}.`);
+  if (needsLineage(p) && !lineage && !b.lineage) warnings.push(`Pick your ${(species!.choice_label ?? "lineage").toLowerCase()}.`);
   for (const t of taken) {
     const sub = t.sub;
     const option = b.spell_options[t.pick.name] ?? "";

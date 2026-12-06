@@ -146,7 +146,8 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
           <Select value={b.species} options={[dash, ...rules.species.map((x): Option => [x.name, label(x)])]} onChange={(v) => editBuild((x) => ({ ...x, species: v, lineage: "", human_feat: "" }))} />
         </Field>
         <Field label={p.species?.choice_label ?? "Lineage"} hint={needsLineage(p) ? undefined : "No choice for this species"}>
-          <Select value={b.lineage} disabled={!needsLineage(p)} options={[dash, ...(p.species?.choices ?? []).map((c): Option => [c.name, c.name])]} onChange={(v) => set("lineage", v)} />
+          <Select value={b.lineage} disabled={!needsLineage(p) && !b.lineage} options={[dash, ...(p.species?.choices ?? []).map((c): Option => [c.name, c.name]),
+            ...(b.lineage && !p.lineage ? [[b.lineage, `${b.lineage} (not in the rules data)`] as Option] : [])]} onChange={(v) => set("lineage", v)} />
         </Field>
         {!!p.species?.spell_abilities?.length && (
           <Field label={`Ability for ${p.species.name} spells`} hint="Chosen with the lineage">

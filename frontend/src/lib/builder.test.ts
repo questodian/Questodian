@@ -914,3 +914,51 @@ describe("Eldritch Invocations", () => {
       .toEqual([{ name: "Witch Sight" }, { name: "Agonizing Blast", pick: "Eldritch Blast" }]);
   });
 });
+
+describe("names the rules data doesn't have (Not in the SRD)", () => {
+  const notes = (b: Build, r: Rules = rules) => work(b, r).warnings.filter((w) => w.startsWith("Not in the SRD") || w.includes("hidden on the Rules data page"));
+  const paladin = (level: number, subclass: string) => withClasses({ ...buildOf(blank), species: "Human", background: "Soldier" }, [{ name: "Paladin", level, subclass }]);
+
+  it("says a typed-in subclass adds nothing, from the level the class takes one, and names the rules data's", () => {
+    expect(notes(paladin(3, "Oath of the Unknown"))).toEqual([
+      "Not in the SRD: Oath of the Unknown (Paladin subclass) isn't in the 2024 SRD (5.2.1) or your rules data, so the sheet adds none of its features or spells. "
+        + "Add them yourself (Features & Traits, Spellcasting), or add the subclass on the Rules data page. The rules data's Paladin subclass is Oath of Devotion.",
+    ]);
+    expect(notes(paladin(2, "Oath of the Unknown"))).toEqual([]);
+    expect(notes(paladin(3, " oath of devotion "))).toEqual([]);
+  });
+
+  it("calls an SRD entry hidden on the Rules data page hidden, not missing from the SRD", () => {
+    const hid = { ...rules, subclasses: (rules.subclasses ?? []).filter((x) => x.name !== "Oath of Devotion"), hidden: { subclasses: ["Oath of Devotion"] } };
+    expect(notes(paladin(3, "Oath of Devotion"), hid)[0]).toMatch(/^Oath of Devotion \(Paladin subclass\) is hidden on the Rules data page, so the sheet adds none/);
+  });
+
+  it("says a 2014 Draconic subclass still gets Draconic Resilience", () => {
+    const b = withClasses({ ...buildOf(blank), species: "Human", background: "Soldier" }, [{ name: "Sorcerer", level: 3, subclass: "Draconic Bloodline" }]);
+    expect(notes(b)[0]).toContain("adds none of its features or spells (except Draconic Resilience, which it works out from the name)");
+  });
+
+  it("says a feat or Fighting Style the sheet applies by name is still applied, so it isn't added twice", () => {
+    const noTough = { ...rules, feats: rules.feats.filter((f) => f.name !== "Tough"), hidden: { feats: ["Tough"] } };
+    expect(notes(fighter, noTough)).toEqual(["The feat Tough (Human feat) is hidden on the Rules data page; the sheet still applies it (it's built in), so don't add it again."]);
+    expect(notes({ ...fighter, fighting_styles: { Fighter: "Blind Fighting" } })).toEqual([
+      "Not in the SRD: the Fighting Style Blind Fighting (Fighter) isn't in the 2024 SRD (5.2.1) or your rules data, so the sheet works out none of it. Add what it gives yourself, or add it on the Rules data page.",
+    ]);
+  });
+
+  it("reads a damaged build's weapons as names only", () => {
+    expect(buildOf({ ...blank, build: { weapons: ["Longsword", { name: "Dagger" }, 3] } }).weapons).toEqual(["Longsword"]);
+  });
+
+  it("says so for a lineage, armor or weapon it doesn't have, once each", () => {
+    const b = { ...fighter, species: "Elf", lineage: "Moon Elf", human_feat: "", armor: "Mithral Plate", weapons: ["Longsword", "Lightsaber", "Lightsaber"] };
+    const w = work(b, rules).warnings;
+    expect(w).toContain("Not in the SRD: Moon Elf isn't an elven lineage of the Elf in the 2024 SRD (5.2.1) or your rules data, so the sheet adds none of its traits or spells. Pick another in the Elven lineage list (or none), or add it on the Rules data page.");
+    expect(w.some((x) => x.startsWith("Pick your elven lineage"))).toBe(false);
+    expect(w.filter((x) => x.includes("Mithral Plate"))).toHaveLength(1);
+    expect(w.filter((x) => x.includes("Lightsaber"))).toEqual(["Not in the SRD: the weapon Lightsaber isn't in the 2024 SRD (5.2.1) or your rules data, so it has no attack on the sheet. Add it under Other attacks, or add it on the Rules data page."]);
+    // Blessed Warrior, the default armor and Lessons' feats aren't flagged.
+    expect(notes(setStyle(withClasses(b, [{ name: "Paladin", level: 2, subclass: "" }]), "Paladin", "Blessed Warrior")).some((x) => x.includes("Fighting Style"))).toBe(false);
+    expect(notes(fighter)).toEqual([]);
+  });
+});
