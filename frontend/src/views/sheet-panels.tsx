@@ -87,6 +87,29 @@ export function CoinsPanel({ ch, edit }: { ch: Character; edit: Edit }) {
   );
 }
 
+/** What features give that has no other place on the sheet: a bonus to every save, Damage
+ *  Resistances, immunities, senses and speeds besides walking. With the builder, it fills them in
+ *  (Aura of Protection, a Tiefling's Resistance...): what you change here is kept. */
+export function DefensesFields({ ch, edit, built }: { ch: Character; edit: Edit; built?: boolean }) {
+  const aura = ch.features.some((f) => f.name === "Aura of Protection");
+  const text = (k: "resistances" | "immunities" | "senses" | "other_speeds", label: string, placeholder: string) => (
+    <Field label={label}><TextInput value={ch[k] ?? ""} placeholder={placeholder} onChange={(v) => edit((x) => void (x[k] = v))} /></Field>
+  );
+  return (
+    <>
+      <h3 className="small">Defenses, senses and speeds</h3>
+      {built && <p className="muted small">Filled in from your features. Change them and your text is kept.</p>}
+      <Field label="Bonus to every saving throw" hint={aura ? "Includes Aura of Protection: take it off while you're Incapacitated" : "Aura of Protection, a magic item…"}>
+        <NumInput className="num-input tiny" aria-label="Bonus to every saving throw" value={ch.save_bonus ?? 0} onChange={(v) => edit((x) => void (x.save_bonus = v))} />
+      </Field>
+      {text("resistances", "Damage Resistances", "e.g. Fire, Poison")}
+      {text("immunities", "Immunities", "e.g. Poisoned condition")}
+      {text("senses", "Senses", "e.g. Darkvision 60 ft")}
+      {text("other_speeds", "Other speeds", "e.g. Climb 30 ft, Swim 30 ft")}
+    </>
+  );
+}
+
 export function FeaturesPanel({ ch, edit }: { ch: Character; edit: Edit }) {
   return (
     <ListSection

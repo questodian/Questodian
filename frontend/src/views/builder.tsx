@@ -205,7 +205,10 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
 
 // ------------------------------------------------------------------ ability scores
 
-export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s: Sheet; rules: Rules; editBuild: EditBuild; roll: Roll }) {
+export function BuilderAbilities({ ch, b, s, rules, editBuild, roll }: { ch: Character; b: Build; s: Sheet; rules: Rules; editBuild: EditBuild; roll: Roll }) {
+  // With the sheet's bonus to every save (Aura of Protection's, and anything the player added).
+  const bonus = Number(ch.save_bonus) || 0;
+  const save = (a: Ability) => s.mods[a] + (s.saves.includes(a) ? s.pb : 0) + bonus;
   const { confirm } = useDialogs();
   const bg = parts(b, rules).background;
   const methodNote = {
@@ -274,8 +277,8 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
                 <td data-label="Score"><strong className="score">{s.scores[a]}</strong></td>
                 <td data-label="Mod"><button type="button" className="link mod" title={`Roll ${ABILITY_NAMES[a]} check`} onClick={() => roll(d20(s.mods[a]), `${ABILITY_NAMES[a]} check`)}>{signed(s.mods[a])}</button></td>
                 <td data-label="Save">
-                  <button type="button" className="link" title={`${s.saves.includes(a) ? `Proficient: ${s.savesHow}` : "Not proficient"}${s.aura.value ? `. Aura of Protection: +${s.aura.value} more, not included` : ""}`} onClick={() => roll(d20(s.mods[a] + (s.saves.includes(a) ? s.pb : 0)), `${ABILITY_NAMES[a]} save`)}>
-                    {s.saves.includes(a) && <><Icon name="check" label="Proficient" />{" "}</>}{signed(s.mods[a] + (s.saves.includes(a) ? s.pb : 0))}
+                  <button type="button" className="link" title={`${s.saves.includes(a) ? `Proficient: ${s.savesHow}` : "Not proficient"}${bonus ? `. Includes ${signed(bonus)} to every save${s.aura.value ? ` (Aura of Protection +${s.aura.value})` : ""}` : ""}`} onClick={() => roll(d20(save(a)), `${ABILITY_NAMES[a]} save`)}>
+                    {s.saves.includes(a) && <><Icon name="check" label="Proficient" />{" "}</>}{signed(save(a))}
                   </button>
                 </td>
               </tr>
@@ -374,7 +377,8 @@ export function BuilderTiles({ s, initiative, roll }: { s: Sheet; initiative: nu
       {tile("Darkvision", s.darkvision.value ? `${s.darkvision.value} ft` : "None", s.darkvision.how)}
       {s.senses.value && tile("Senses", s.senses.value, s.senses.how)}
       {s.otherSpeeds.value && tile("Climb / Swim", s.otherSpeeds.value, s.otherSpeeds.how)}
-      {s.resistances.value.length > 0 && tile("Resistances", s.resistances.value.join(", "), s.resistances.how)}
+      {s.resistances.value.length > 0 && tile("Resistances", s.resistances.value.map((r) => r.type).join(", "), s.resistances.how)}
+      {s.immunities.value.length > 0 && tile("Immune to", s.immunities.value.map((r) => r.type).join(", "), s.immunities.how)}
       {tile("Passive Perception", s.passivePerception.value, s.passivePerception.how)}
       {tile("Attacks / action", s.attacksPerAction.value, s.attacksPerAction.how)}
       {tile("Weapon masteries", s.masteries.value, s.masteries.how)}

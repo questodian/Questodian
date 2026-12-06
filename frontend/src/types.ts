@@ -156,6 +156,13 @@ export interface Character extends RecordBase {
   ac: number;
   initiative_misc: number;
   speed: number;
+  /** Added to every saving throw (a Paladin's Aura of Protection). */
+  save_bonus: number;
+  /** Damage Resistances, immunities (damage types and conditions), senses and speeds besides walking, as text. */
+  resistances: string;
+  immunities: string;
+  senses: string;
+  other_speeds: string;
   hp: { max: number; current: number; temp: number };
   /** `by_die`: what's left of each size ("d10": 2), tracked separately (rules.rs hit_dice_pools). */
   hit_dice: { total: string; remaining: number; by_die?: Record<string, number> };

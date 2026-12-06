@@ -20,6 +20,7 @@ opens. Keep writing the version there.
 | `0004` | Drawn maps on handouts (`handouts.map`) |
 | `0005` | The web version's record of saves already made (`saved_requests`), so a save sent twice happens once. Unused by the desktop app |
 | `0006` | Sync (`sync.rs`): which records changed since they were last sent (`sync_outbox`, kept by triggers on every record table), the version of each record this device holds (`sync_stamps`), versions replaced by another device's (`sync_replaced`, kept 30 days), and this device's sync state (`sync_state`) |
+| `0007` | What a character's features give that the sheet had no place for: a bonus to every saving throw (`characters.save_bonus`: Aura of Protection) and text for Damage Resistances, immunities, senses and other speeds (`resistances`, `immunities`, `senses`, `other_speeds`) |
 
 When the app opens a database:
 - **Older than it knows:** it saves a backup (`questodian.db.backup-<old version>-<time>`, made with
@@ -57,7 +58,7 @@ Exports (`transfer.rs`) are JSON bundles with a format `VERSION`:
 | 2 | DM screen records, encounters on their own |
 | 3 | Characters' builder choices, rules-data edits and drawn maps |
 | 4 | The class each spell is for, and what's left of each Hit Die size (multiclassing) |
-| 5 | The spells a class, subclass or species gives, and the spells, roles (Divine Order) and Eldritch Invocations a character chooses: the builder's choices for them, and subclasses in rules-data edits |
+| 5 | The spells a class, subclass or species gives, and the spells, roles (Divine Order) and Eldritch Invocations a character chooses: the builder's choices for them, and subclasses in rules-data edits; characters' save bonus, resistances, immunities, senses and other speeds |
 
 The app imports any version up to its own, and refuses newer ones.
 

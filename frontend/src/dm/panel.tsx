@@ -7,7 +7,7 @@ import { HpBar, Markdown, NumInput, Select, type Option } from "../components/ui
 import { useToast } from "../context/ui";
 import { derive } from "../lib/derive";
 import { useDebounced, usePref } from "../lib/hooks";
-import { titleCase } from "../lib/util";
+import { signed, titleCase } from "../lib/util";
 import { useApp } from "../context/app";
 import type { NoteKind, SrdEntry } from "../types";
 import { StatSummary } from "./docs";
@@ -199,8 +199,12 @@ function CharacterView({ id }: { id: string }) {
       <Link className="link small" to={`/characters/${ch.id}`}>Open character sheet →</Link>
       <div className="stat-row">
         <span><b>AC</b> {ch.ac}</span><span><b>HP</b> {ch.hp.current}/{ch.hp.max}</span>
-        <span><b>Passive Perception</b> {d.passive.perception}</span><span><b>Speed</b> {ch.speed} ft.</span>
+        <span><b>Passive Perception</b> {d.passive.perception}</span><span><b>Speed</b> {ch.speed} ft.{ch.other_speeds ? `, ${ch.other_speeds}` : ""}</span>
       </div>
+      {ch.resistances && <p className="small"><b>Resistances</b> {ch.resistances}</p>}
+      {ch.immunities && <p className="small"><b>Immunities</b> {ch.immunities}</p>}
+      {ch.senses && <p className="small"><b>Senses</b> {ch.senses}</p>}
+      {!!ch.save_bonus && <p className="small"><b>Saving throws</b> {signed(ch.save_bonus)} to every save</p>}
       <HpBar current={ch.hp.current} max={ch.hp.max} />
       {ch.conditions.length > 0 && <p>Conditions: {ch.conditions.map(titleCase).join(", ")}</p>}
     </div>

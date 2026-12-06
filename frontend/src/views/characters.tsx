@@ -10,7 +10,7 @@ import { useApp } from "../context/app";
 import { useDice } from "../context/dice";
 import { useDialogs, useToast } from "../context/ui";
 import {
-  apply, buildOf, isBuilt, itemWeight, madeBy, parts, startBuild, startNotes, work, type Build, type GearFill, type Rules, type Sheet as Built,
+  apply, buildOf, handOver, isBuilt, itemWeight, madeBy, parts, startBuild, startNotes, work, type Build, type GearFill, type Rules, type Sheet as Built,
 } from "../lib/builder";
 import { derive, type Derived } from "../lib/derive";
 import { targetEncounter } from "../lib/encounters";
@@ -23,7 +23,7 @@ import {
 } from "./builder";
 import { BuilderChoices, BuilderInvocations } from "./builder-choices";
 import {
-  AbilitiesPanel, AttacksPanel, CoinsPanel, CombatPanel, FeaturesPanel, InventoryPanel, PersonalityPanel, ResourcesPanel, SheetHeader, SkillsPanel,
+  AbilitiesPanel, AttacksPanel, CoinsPanel, CombatPanel, DefensesFields, FeaturesPanel, InventoryPanel, PersonalityPanel, ResourcesPanel, SheetHeader, SkillsPanel,
   SpellsPanel, type Edit, type Roll,
 } from "./sheet-panels";
 import { Icon } from "../components/icons";
@@ -173,14 +173,14 @@ function Sheet({ initial, campaigns }: { initial: Character; campaigns: Campaign
 
   const startBuilder = async () => {
     if (!rules || !ch) return;
-    const next = isBuilt(ch) ? { ...buildOf(ch), manual: false } : startBuild(ch, rules);
-    const notes = isBuilt(ch) ? [] : startNotes(ch, next);
+    const { build: next, note } = handOver(ch, isBuilt(ch) ? { ...buildOf(ch), manual: false } : startBuild(ch, rules), rules);
+    const notes = [...(isBuilt(ch) ? [] : startNotes(ch, next)), ...(note ? [note] : [])];
     const ok = await confirm(
       "Switch this sheet to the builder? It works out ability scores, saves, skills, AC, HP, speed, attacks, resources, spell slots and features from your choices, replacing what's typed in those places now. Spells, inventory, coins, notes and anything you added yourself stay; spells are checked against each class's limits, and anything that breaks them is listed for you to fix."
         + (notes.length ? ` Also: ${notes.join(" ")}` : ""),
       { label: "Use the builder", danger: false },
     );
-    if (ok) edit((x) => void Object.assign(x, apply(x, next, rules)));
+    if (ok) edit((x) => void Object.assign(x, apply(handOver(x, next, rules).character, next, rules)));
   };
   const byHand = async () => {
     const ok = await confirm("Edit this sheet by hand? Every field becomes editable and nothing is worked out any more. Your builder choices are kept, so you can switch back (which works everything out again).", { label: "Edit by hand", danger: false });
@@ -279,6 +279,7 @@ function Sheet({ initial, campaigns }: { initial: Character; campaigns: Campaign
             {(["armor", "weapons", "tools", "languages"] as const).map((k) => (
               <Field key={k} label={titleCase(k)}><TextInput value={ch.proficiencies[k]} onChange={(v) => edit((x) => void (x.proficiencies[k] = v))} /></Field>
             ))}
+            <DefensesFields ch={ch} edit={edit} />
           </section>
         ) },
         { id: "resources", title: "Class resources", node: (
@@ -324,7 +325,7 @@ function BuiltSheet({ ch, b, s, rules, d, edit, editBuild, campaigns, roll, roll
     <Board id="built-sheet" items={[
       { id: "who", title: "Who you are", width: "full", node: <BuilderHeader ch={ch} b={b} s={s} rules={rules} edit={edit} editBuild={editBuild} campaigns={campaigns} onLevelUp={() => openDialog("level")} /> },
       { id: "warnings", title: "Warnings", width: "full", node: <BuilderWarnings s={s} ch={ch} /> },
-      { id: "abilities", title: "Ability scores", node: <BuilderAbilities b={b} s={s} rules={rules} editBuild={editBuild} roll={roll} /> },
+      { id: "abilities", title: "Ability scores", node: <BuilderAbilities ch={ch} b={b} s={s} rules={rules} editBuild={editBuild} roll={roll} /> },
       { id: "combat", title: "Combat", node: <CombatPanel ch={ch} d={d} edit={edit} roll={roll} rest={rest} built={s} tiles={<BuilderTiles s={s} initiative={d.initiative} roll={rollPlain} />} /> },
       { id: "skills", title: "Skills", node: <BuilderSkills b={b} s={s} rules={rules} editBuild={editBuild} roll={roll} /> },
       { id: "weapons", title: "Weapons and armor", node: <BuilderWeapons b={b} s={s} rules={rules} editBuild={editBuild} roll={roll} /> },
@@ -334,6 +335,7 @@ function BuiltSheet({ ch, b, s, rules, d, edit, editBuild, campaigns, roll, roll
           <p className="small"><strong>Saving throws:</strong> {s.saves.map((a) => ABILITY_NAMES[a]).join(", ") || "—"}</p>
           {(["armor", "weapons", "tools"] as const).map((k) => <p key={k} className="small"><strong>{titleCase(k)}:</strong> {ch.proficiencies[k] || "—"}</p>)}
           <Field label="Languages"><TextInput value={ch.proficiencies.languages} onChange={(v) => edit((x) => void (x.proficiencies.languages = v))} /></Field>
+          <DefensesFields ch={ch} edit={edit} built />
         </section>
       ) },
       { id: "resources", title: "Class resources", node: <BuilderResources ch={ch} s={s} edit={edit} /> },

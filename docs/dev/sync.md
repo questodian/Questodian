@@ -19,8 +19,8 @@ it knows ("update this one") and stops there, before sending its own, so an out-
 can't rewrite records it doesn't understand. Version 2 (multiclassing: several classes, spells'
 classes, Hit Dice by size) is what keeps devices on 0.3.2 and earlier out; version 3 (granted
 spells: a character's land type and species spell ability and what the builder added, the spells,
-roles and Eldritch Invocations a character chooses, and subclasses in the rules data) keeps out
-0.4.0 and earlier. Older files are still read.
+roles and Eldritch Invocations a character chooses, subclasses in the rules data, and characters'
+save bonus, resistances, immunities, senses and other speeds) keeps out 0.4.0 and earlier. Older files are still read.
 
 - `backup-<date>-<time>[-before-restore].json.gz`: cloud backups (`frontend/src/sync/backups.ts`):
   the full export, gzipped, with each handout's image as `sync_image` (an image file above)

@@ -832,7 +832,7 @@ async fn extreme_numbers_dont_crash_the_server() {
         assert_eq!(status, StatusCode::OK, "{amount}: {body}");
     }
     let (_, ch) = call(&router, Method::POST, "/api/characters",
-        Some(json!({"name": "Big", "hit_dice": {"total": "1d10", "remaining": i64::MAX}, "initiative_misc": i64::MAX, "speed": i64::MIN}))).await;
+        Some(json!({"name": "Big", "hit_dice": {"total": "1d10", "remaining": i64::MAX}, "initiative_misc": i64::MAX, "speed": i64::MIN, "save_bonus": i64::MIN, "exhaustion": 1}))).await;
     let id = ch["id"].as_str().unwrap().to_string();
     let (status, body) =
         call(&router, Method::POST, &format!("/api/characters/{id}/rest"), Some(json!({"type": "long"}))).await;

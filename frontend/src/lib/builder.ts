@@ -327,12 +327,17 @@ export interface Build {
  *  ones, with their class and prepared box before; `removed`, ones the player removed; `parked`,
  *  rows it took off when their grant went, to put back as they were. `texts`: a fingerprint of each
  *  feature description it wrote, by feature key, so one the player hasn't changed is written again
- *  (they change with level and choices) and one they have is kept; `languages`, what it wrote there. */
+ *  (they change with level and choices) and one they have is kept; `written`, what it wrote in
+ *  the text fields (languages, resistances, immunities, senses, other speeds), and `save_bonus`. */
 export interface Made {
   features: string[]; attacks: string[]; resources: string[];
   spells?: string[]; adopted?: Adopted[]; removed?: string[]; parked?: Character["spellcasting"]["spells"];
-  texts?: Record<string, string>; languages?: string;
+  texts?: Record<string, string>; written?: Partial<Record<WrittenField, string>>; save_bonus?: number;
 }
+
+/** The character's text fields the builder fills in. */
+export const WRITTEN = ["languages", "resistances", "immunities", "senses", "other_speeds"] as const;
+export type WrittenField = (typeof WRITTEN)[number];
 
 /** A short fingerprint of a text (FNV-1a), to tell later whether it was changed. */
 export function fingerprint(t: string): string {
@@ -526,6 +531,21 @@ export function startNotes(ch: Character, b: Build): string[] {
   if (ch.race && !b.species) notes.push(`${ch.race} isn't in the rules data: pick a species.`);
   if (ch.background && !b.background) notes.push(`${ch.background} isn't in the rules data: pick a background.`);
   return notes;
+}
+
+/**
+ * Switching a sheet (back) to the builder: the bonus to every save typed by hand may already hold
+ * Aura of Protection's, so it's taken to include it (the larger of the two), never counted twice.
+ * The character comes back with the build on it, as apply() reads what was made last from there.
+ */
+export function handOver(ch: Character, b: Build, rules: Rules): { character: Character; build: Build; note?: string } {
+  const typed = Number(ch.save_bonus) || 0;
+  const aura = work(b, rules).aura.value;
+  const build = { ...b, made: { ...(b.made ?? madeBy(ch)), save_bonus: Math.min(typed, aura) } };
+  const note = typed > 0 && aura > 0
+    ? `The bonus to every saving throw (${signed(typed)}) is taken to include Aura of Protection (${signed(aura)}), so it becomes ${signed(Math.max(typed, aura))}.`
+    : undefined;
+  return { character: { ...ch, build: build as unknown as Record<string, unknown> }, build, note };
 }
 
 // ------------------------------------------------------------------ lookups
@@ -820,8 +840,9 @@ export interface Sheet {
   savesHow: string;
   /** Aura of Protection's bonus to saves (0: none): not in the save bonuses, as it depends on not being Incapacitated. */
   aura: Explained<number>;
-  /** Damage Resistances (types), and where each comes from. */
-  resistances: Explained<string[]>;
+  /** Damage Resistances (each type once, with where it comes from), and immunities (Nature's Ward's Poisoned). */
+  resistances: Explained<{ type: string; from: string }[]>;
+  immunities: Explained<{ type: string; from: string }[]>;
   /** The resistance choices reached (Elemental Affinity), with the type chosen ("": not yet). */
   resistanceChoices: ReturnType<typeof resistanceChoices>;
   /** Blindsight, Truesight and the like ("": none). */
@@ -1365,10 +1386,11 @@ export function work(b: Build, rules: Rules): Sheet {
   if (ward && NATURES_WARD[b.spell_options[ward.t.pick.name] ?? ""]) resist.push([NATURES_WARD[b.spell_options[ward.t.pick.name]], "Nature's Ward"]);
   const typeChoices = resistanceChoices(b, p);
   for (const c of typeChoices.filter((x) => x.chosen)) resist.push([c.chosen, c.feature]);
-  const resistances = [...new Set(resist.map(([d]) => d))];
+  const resistances = resist.filter(([d], i) => resist.findIndex(([x]) => x === d) === i).map(([type, from]) => ({ type, from }));
+  const immunities = ward ? [{ type: "Poisoned", from: "Nature's Ward" }] : [];
   const rageResist = has("Rage") && cat !== "Heavy" ? " While raging: Resistance to Bludgeoning, Piercing and Slashing damage (Rage)." : "";
-  const resistHow = (resist.length ? `Resistance (half damage) to ${resist.map(([d, from]) => `${d} (${from})`).join(", ")}.` : "No Damage Resistances.") + rageResist
-    + (ward ? " Nature's Ward: you can't be Poisoned." : "");
+  const resistHow = (resist.length ? `Resistance (half damage) to ${resist.map(([d, from]) => `${d} (${from})`).join(", ")}.` : "No Damage Resistances.") + rageResist;
+  const immuneHow = ward ? "Immune to the Poisoned condition (Nature's Ward)." : "";
 
   // A role's bonus is to checks only: not passive scores.
   const perception = (skills.perception?.bonus ?? mods.wis) - (skills.perception?.extraBonus ?? 0);
@@ -1583,7 +1605,7 @@ export function work(b: Build, rules: Rules): Sheet {
       case "bardic inspiration": return `At your level: your Bardic Inspiration die is a ${column(g.t, "Bardic Inspiration die").toLowerCase()}.`;
       case "martial arts": return `At your level: your Martial Arts die is a ${column(g.t, "Martial Arts die")}.`;
       case "sneak attack": return `At your level: ${sneakDice}.`;
-      case "aura of protection": return `At your level: +${aura} to saving throws (Charisma modifier, at least +1), within ${has("Aura Expansion") ? 30 : 10} ft. Not in the sheet's save bonuses: add it while you aren't Incapacitated.`;
+      case "aura of protection": return `At your level: +${aura} to saving throws (Charisma modifier, at least +1), within ${has("Aura Expansion") ? 30 : 10} ft. It's in the sheet's save bonus: take it off while you're Incapacitated.`;
       default: return "";
     }
   };
@@ -1606,8 +1628,6 @@ export function work(b: Build, rules: Rules): Sheet {
     : "";
   if (species) features.push({ name: `${species.name} traits`, source: "Species", description: [breath, species.traits + (lineage ? `\n${lineage.name}: ${lineage.text}` : "")].filter(Boolean).join("\n") });
   // Resistances, other senses and speeds: the sheet has no place of its own for them.
-  const defenses = [resistances.length && `Resistances: ${resistHow}`, sensesHow && `Senses: ${sensesHow}`, otherSpeeds && `Speeds: ${otherSpeedsHow}`].filter(Boolean);
-  if (defenses.length) features.push({ name: "Resistances, senses and speeds", source: "Worked out", description: defenses.join("\n") });
   for (const [n, name] of p.feats.entries()) {
     const feat = find(rules.feats, name);
     features.push({ name, source: p.featSources[n], description: feat?.text ?? "" });
@@ -1801,8 +1821,9 @@ export function work(b: Build, rules: Rules): Sheet {
     scoreHow,
     saves,
     savesHow,
-    aura: { value: aura, how: aura ? `Aura of Protection: +${aura} to all your saving throws (and allies' within ${has("Aura Expansion") ? 30 : 10} ft) while you aren't Incapacitated. Charisma modifier, at least +1. Not in the save bonuses: add it to the roll.` : "" },
+    aura: { value: aura, how: aura ? `Aura of Protection: +${aura} to all your saving throws (and allies' within ${has("Aura Expansion") ? 30 : 10} ft) while you aren't Incapacitated. Charisma modifier, at least +1. Included in your saves: take it off while you're Incapacitated.` : "" },
     resistances: { value: resistances, how: resistHow },
+    immunities: { value: immunities, how: immuneHow },
     resistanceChoices: typeChoices,
     senses: { value: sensesText, how: sensesHow },
     otherSpeeds: { value: otherSpeeds, how: otherSpeedsHow },
@@ -1874,7 +1895,11 @@ export function madeBy(ch: Character): Made {
     removed: optional(list<string>(m.removed, text)),
     parked: optional(list<SheetSpell>(m.parked, (x) => obj(x) && text(x.name) && text(x.srd_id) && typeof x.level === "number")),
     texts: obj(m.texts) ? Object.fromEntries(Object.entries(m.texts).filter(([, v]) => text(v))) as Record<string, string> : undefined,
-    languages: text(m.languages) ? m.languages as string : undefined,
+    written: obj(m.written) ? Object.fromEntries(WRITTEN.filter((k) => text((m.written as Record<string, unknown>)[k]))
+      .map((k) => [k, (m.written as Record<string, string>)[k]]))
+      // Before `written`, the builder kept only the languages it wrote, as `languages`.
+      : text(m.languages) ? { languages: m.languages as string } : undefined,
+    save_bonus: typeof m.save_bonus === "number" ? m.save_bonus : undefined,
   };
 }
 
@@ -1913,11 +1938,29 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
     const old = diceBefore.find((p) => p.sides === d.die);
     return { sides: d.die, count: d.count, left: old ? Math.min(d.count, old.left + Math.max(0, d.count - old.count)) : d.count };
   }));
-  // The player's own languages stay; the builder's "Common + 2 of your choice" is worked out again.
-  // (From before `made.languages`, the builder always wrote "Common + 2 of your choice".)
-  const wrote = before.languages ?? "Common + 2 of your choice";
-  const ownLanguages = ch.proficiencies.languages && ch.proficiencies.languages !== "Common" && ch.proficiencies.languages !== wrote;
-  out.proficiencies = { ...s.proficiencies, languages: ownLanguages ? ch.proficiencies.languages : s.proficiencies.languages };
+  // Text fields: what the builder wrote last time (or nothing) is worked out again; what the
+  // player wrote stays. (Before `made.written`, it wrote only "Common + 2 of your choice" there.)
+  const writing: Record<WrittenField, string> = {
+    languages: s.proficiencies.languages,
+    resistances: s.resistances.value.map((r) => `${r.type} (${r.from})`).join(", "),
+    immunities: s.immunities.value.map((r) => `${r.type} (${r.from})`).join(", "),
+    senses: [s.darkvision.value && `Darkvision ${s.darkvision.value} ft`, s.senses.value].filter(Boolean).join(", "),
+    other_speeds: s.otherSpeeds.value,
+  };
+  const now = (k: WrittenField) => (k === "languages" ? ch.proficiencies.languages : ch[k]) ?? "";
+  const keep = (k: WrittenField) => {
+    const mine = now(k);
+    const wrote = before.written?.[k] ?? (k === "languages" ? "Common + 2 of your choice" : "");
+    return !!mine && mine !== wrote && !(k === "languages" && mine === "Common");
+  };
+  const value = (k: WrittenField) => (keep(k) ? now(k) : writing[k]);
+  out.proficiencies = { ...s.proficiencies, languages: value("languages") };
+  out.resistances = value("resistances");
+  out.immunities = value("immunities");
+  out.senses = value("senses");
+  out.other_speeds = value("other_speeds");
+  // The save bonus: Aura of Protection's, plus whatever the player added on top of the builder's last.
+  out.save_bonus = s.aura.value + ((Number(ch.save_bonus) || 0) - (before.save_bonus ?? 0));
 
   // Rows the builder makes replace the ones it made last time (and same-named ones); the
   // player's own rows stay.
@@ -1973,7 +2016,7 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
   ];
   const texts = Object.fromEntries(s.features.map((f) => [key(f), fingerprint(f.description)]));
   const made: Made = { features: s.features.map(key), attacks: attacks.map((a) => a.name), resources: builtResources.map((r) => r.name), ...placed.made,
-    texts, languages: s.proficiencies.languages };
+    texts, written: writing, save_bonus: s.aura.value };
   out.build = { ...b, made } as unknown as Record<string, unknown>;
   return out;
 }

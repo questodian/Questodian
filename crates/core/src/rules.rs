@@ -446,7 +446,8 @@ pub fn derive(ch: &Character, edition: Edition) -> Derived {
         .iter()
         .map(|&a| {
             let proficient = ch.save_proficiencies.iter().any(|s| s == a);
-            (a.to_string(), modifier(a) + if proficient { pb } else { 0 })
+            // And the bonus to every save (a Paladin's Aura of Protection).
+            (a.to_string(), (modifier(a) + if proficient { pb } else { 0 }).saturating_add(ch.save_bonus))
         })
         .collect::<IndexMap<_, _>>();
 
@@ -477,7 +478,7 @@ pub fn derive(ch: &Character, edition: Edition) -> Derived {
         SpellNumbers { save_dc: 8 + pb + m, attack_bonus: pb + m - penalty }
     });
 
-    let minus = |map: &IndexMap<String, i64>| map.iter().map(|(k, v)| (k.clone(), v - penalty)).collect();
+    let minus = |map: &IndexMap<String, i64>| map.iter().map(|(k, v)| (k.clone(), v.saturating_sub(penalty))).collect();
     Derived {
         level,
         proficiency_bonus: pb,
@@ -691,6 +692,21 @@ mod tests {
         assert_eq!(new.spell, Some(SpellNumbers { save_dc: 11, attack_bonus: 3 - 4 }));
         assert_eq!(derive(&character(json!({"exhaustion": 5})), Edition::E2014).speed, 0);
         assert_eq!((old.passive_perception, new.checks["dex"]), (11 - 5, 2 - 4));
+    }
+
+    #[test]
+    fn the_save_bonus_is_in_every_save() {
+        let ch = character(json!({
+            "classes": [{"name": "Paladin", "level": 6}],
+            "abilities": {"wis": 12, "cha": 16},
+            "save_proficiencies": ["wis", "cha"],
+            "save_bonus": 3,
+        }));
+        let d = derive(&ch, Edition::E2024);
+        assert_eq!((d.saves["str"], d.saves["wis"], d.saves["cha"]), (3, 1 + 3 + 3, 3 + 3 + 3));
+        // A huge bonus with Exhaustion's penalty stays a number.
+        let d = derive(&character(json!({"save_bonus": i64::MIN, "exhaustion": 1})), Edition::E2024);
+        assert_eq!(d.saves["str"], i64::MIN);
     }
 
     #[test]

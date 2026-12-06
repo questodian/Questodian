@@ -35,16 +35,16 @@ It applies what class, subclass and species features give, from the SRD:
   to at your level first (your Rage Damage, Sneak Attack dice, Bardic Inspiration or Martial Arts
   die, a Dragonborn's Breath Weapon save DC and damage).
 - **Saving throws** from Disciplined Survivor (Monk 14) and Slippery Mind (Rogue 15). A Paladin's
-  Aura of Protection is worked out and shown, but not added to the save bonuses, as it stops while
-  you're Incapacitated: add it to the roll.
+  Aura of Protection goes into the sheet's **bonus to every saving throw**; it stops while you're
+  Incapacitated, so take it off then.
 - **Skills**: Primal Knowledge (Barbarian 3) and the College of Lore's Bonus Proficiencies add to the
   skills you pick. **Languages**: Druidic, Thieves' Cant and one more, and Deft Explorer's two.
 - **Speed** with Roving (Ranger 6), and Climb and Swim Speeds (Roving, the Thief's Second-Story
   Work, Gift of the Depths); **senses** (Feral Senses' Blindsight, Witch Sight's Truesight, Devil's
   Sight); **Damage Resistances** from your species and lineage, Nature's Ward (by your land), and
-  Elemental Affinity and Fiendish Resilience (choose the type at the top of the builder). The sheet
-  has no boxes of their own for these, so they're written to a feature, "Resistances, senses and
-  speeds".
+  Elemental Affinity and Fiendish Resilience (choose the type at the top of the builder). These go into
+  the sheet's Defenses, senses and speeds boxes (under Proficiencies), with Nature's Ward's immunity
+  to the Poisoned condition and your Darkvision, and the DM screen shows them.
 - **Attacks**: Archery, Defense, Great Weapon Fighting (noted on Two-Handed and Versatile melee
   weapons) and Two-Weapon Fighting (in a Light weapon's off-hand damage); Rage Damage on Strength
   attacks, Sneak Attack on Finesse and ranged weapons, a Champion's Critical Hit range, and what a
@@ -53,7 +53,10 @@ It applies what class, subclass and species features give, from the SRD:
   and Large Form, are added as resources from the level they start at.
 
 A feature's description is written again whenever its numbers or your choices change, until you
-edit it: then your text is kept. The same goes for Languages.
+edit it: then your text is kept. The same goes for Languages and the Defenses, senses and speeds
+boxes; the save bonus keeps whatever you add on top of the Aura (a magic item's, say). When a sheet
+edited by hand switches to the builder, a save bonus typed there is taken to include the Aura, so
+it isn't counted twice.
 
 ![Further down the same sheet: skills with the class's picks and the background's, hit dice and death saves, and attacks worked out from the weapon](../images/builder-sheet.webp)
 

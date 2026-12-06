@@ -486,6 +486,14 @@ schema! {
         ac: i64 = 10,
         initiative_misc: i64 = 0,
         speed: i64 = 30,
+        /// Added to every saving throw (a Paladin's Aura of Protection).
+        save_bonus: i64 = 0,
+        /// Damage Resistances, immunities (damage types and conditions), senses (Darkvision,
+        /// Blindsight...) and speeds besides walking (Climb, Swim, Fly), as text.
+        resistances: String = String::new(),
+        immunities: String = String::new(),
+        senses: String = String::new(),
+        other_speeds: String = String::new(),
         hp: HitPoints = HitPoints::default(),
         hit_dice: HitDice = HitDice::default(),
         death_saves: DeathSaves = DeathSaves::default(),

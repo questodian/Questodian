@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  FEATURE, MULTICLASS_SLOTS, addBack, keptPicks, listsFor, setFeatureOption, setInvocations, offListSpells, setPicks, setChoiceAbility, apply, buildOf, grantNotes, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
+  FEATURE, MULTICLASS_SLOTS, addBack, keptPicks, listsFor, setFeatureOption, setInvocations, offListSpells, setPicks, setChoiceAbility, apply, buildOf, grantNotes, handOver, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
 } from "./builder";
 
 const blank = {
@@ -1027,13 +1027,13 @@ describe("what features give (SRD 5.2.1)", () => {
   });
 
   it("lists Damage Resistances from the species, lineage and subclass", () => {
-    expect(work({ ...fighter, species: "Dwarf" }, rules).resistances.value).toEqual(["Poison"]);
-    expect(work({ ...fighter, species: "Tiefling", lineage: "Infernal" }, rules).resistances.value).toEqual(["Fire"]);
+    expect(work({ ...fighter, species: "Dwarf" }, rules).resistances.value.map((r) => r.type)).toEqual(["Poison"]);
+    expect(work({ ...fighter, species: "Tiefling", lineage: "Infernal" }, rules).resistances.value.map((r) => r.type)).toEqual(["Fire"]);
     const land = one("Druid", 10, { spell_options: { Druid: "Polar" } }, "Circle of the Land");
-    expect(work(land, rules).resistances.value).toEqual(["Cold"]);
+    expect(work(land, rules).resistances.value.map((r) => r.type)).toEqual(["Cold"]);
     const draconic = one("Sorcerer", 6, {}, "Draconic Sorcery");
     expect(work(draconic, rules).warnings).toContain("Choose the damage type for Elemental Affinity (Sorcerer).");
-    expect(work(setFeatureOption(draconic, "Sorcerer", "Elemental Affinity", "Acid"), rules).resistances.value).toEqual(["Acid"]);
+    expect(work(setFeatureOption(draconic, "Sorcerer", "Elemental Affinity", "Acid"), rules).resistances.value.map((r) => r.type)).toEqual(["Acid"]);
   });
 
   it("counts the uses features give, from the level they start", () => {
@@ -1092,5 +1092,66 @@ describe("writing features to the sheet", () => {
     const picks = (skill_picks: string[]) => work(one("Barbarian", 3, { skill_picks, species: "Dwarf", human_feat: "" }), rules).skillPicks;
     expect(picks(["nature", "perception", "survival"]).ok).toBe(true);
     expect(picks(["nature", "perception", "arcana"]).text).toContain("isn't on a list with room");
+  });
+});
+
+describe("the save bonus and the defenses fields", () => {
+  const one = (name: string, level: number, more: Partial<Build> = {}) =>
+    withClasses({ ...fighter, fighting_styles: {}, ...more }, [{ name, level, subclass: "" }]);
+
+  it("writes Aura of Protection into the save bonus, keeping what the player added", () => {
+    const paladin = one("Paladin", 6, { base: { ...fighter.base, cha: 16 } });
+    let ch = apply(blank, paladin, rules);
+    expect(ch.save_bonus).toBe(3);
+    ch = { ...ch, save_bonus: 4 }; // a magic item's +1 on top
+    expect(apply(ch, one("Paladin", 7, { base: { ...fighter.base, cha: 18 } }), rules).save_bonus).toBe(5);
+    expect(apply(blank, fighter, rules).save_bonus).toBe(0);
+  });
+
+  it("fills in resistances, immunities, senses and speeds, and keeps the player's own text", () => {
+    let ch = apply(blank, { ...fighter, species: "Tiefling", lineage: "Infernal" }, rules);
+    expect(ch.resistances).toBe("Fire (Infernal)");
+    expect(ch.senses).toBe("Darkvision 60 ft");
+    expect(ch.features.some((f) => f.name === "Resistances, senses and speeds")).toBe(false);
+    ch = apply(ch, { ...fighter, species: "Dwarf" }, rules);
+    expect([ch.resistances, ch.senses]).toEqual(["Poison (Dwarf)", "Darkvision 120 ft"]);
+    ch = { ...ch, resistances: "Poison (Dwarf), Cold (ring)" };
+    expect(apply(ch, { ...fighter, species: "Human" }, rules).resistances).toBe("Poison (Dwarf), Cold (ring)");
+    const land = withClasses({ ...fighter, fighting_styles: {}, spell_options: { Druid: "Arid" } }, [{ name: "Druid", level: 10, subclass: "Circle of the Land" }]);
+    expect(apply(blank, land, rules).immunities).toBe("Poisoned (Nature's Ward)");
+    expect(apply(blank, one("Ranger", 6, { armor: "Leather Armor", shield: false }), rules).other_speeds).toBe("Climb 40 ft, Swim 40 ft");
+  });
+
+  it("follows the Aura down, and applying twice changes nothing", () => {
+    const paladin = (level: number, cha = 16) => one("Paladin", level, { base: { ...fighter.base, cha } });
+    let ch = apply(blank, paladin(6), rules);
+    expect(apply(ch, paladin(6), rules).save_bonus).toBe(3);
+    expect(apply(ch, paladin(5), rules).save_bonus).toBe(0);
+    expect(apply(ch, paladin(6, 8), rules).save_bonus).toBe(1); // the Aura is at least +1
+    ch = { ...ch, save_bonus: 4 };
+    expect(apply(ch, fighter, rules).save_bonus).toBe(1); // the Paladin gone, the player's +1 stays
+  });
+
+  it("doesn't count the Aura twice when a sheet comes (back) to the builder", () => {
+    const paladin = one("Paladin", 6, { base: { ...fighter.base, cha: 16 } });
+    const by = (save_bonus: number) => {
+      const { character, build, note } = handOver({ ...blank, save_bonus }, paladin, rules);
+      return { bonus: apply(character, build, rules).save_bonus, note };
+    };
+    expect(by(3)).toEqual({ bonus: 3, note: expect.stringContaining("taken to include Aura of Protection (+3)") });
+    expect(by(4).bonus).toBe(4);
+    expect(by(0)).toEqual({ bonus: 3, note: undefined });
+    // Built at level 5 (no Aura), then levelled and given the Aura by hand.
+    const five = apply(blank, one("Paladin", 5, { base: { ...fighter.base, cha: 16 } }), rules);
+    const typed = { ...five, save_bonus: 3 };
+    const { character, build } = handOver(typed, { ...buildOf(typed), ...paladin, manual: false }, rules);
+    expect(apply(character, build, rules).save_bonus).toBe(3);
+  });
+
+  it("still knows the languages the builder wrote before it kept every text field", () => {
+    const rogue = one("Rogue", 1);
+    const ch = apply(blank, rogue, rules);
+    const old = { ...ch, build: { ...ch.build, made: { ...madeBy(ch), written: undefined, languages: ch.proficiencies.languages } } };
+    expect(madeBy(old).written).toEqual({ languages: ch.proficiencies.languages });
   });
 });

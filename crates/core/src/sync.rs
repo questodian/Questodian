@@ -32,7 +32,8 @@ use crate::transfer::{handout_file, store_image};
 /// What a change file says it is, and the newest format this app reads. 2: characters with several
 /// classes, spells' classes and Hit Dice by size. 3: granted spells (a character's land type and
 /// species spell ability, and what the builder added), the spells, roles (Divine Order) and
-/// Eldritch Invocations a character chooses, and subclasses in the rules data. A device on
+/// Eldritch Invocations a character chooses, subclasses in the rules data, and characters' save
+/// bonus, resistances, immunities, senses and other speeds. A device on
 /// an older version refuses these files (and so stops sending its own) until it's updated, so it
 /// can't rewrite what it doesn't know. Older files are still read, so changes already in the folder
 /// come through.
