@@ -53,10 +53,19 @@ out, and **warnings** list anything still to choose.
   - Nothing is forced: untick one, or remove it, and the sheet notes that the rules have it
     prepared (with **Add it back** for one you removed). A spell you'd already added that a
     feature now gives is taken as that one, and the sheet tells you so.
-  - Spells you choose from a feat or feature (Magic Initiate, a Bard's Magical Discoveries, a
-    Warlock's Mystic Arcanum) are still added with **+ From a feature**.
+  - **Spells you choose** has a slot for each feature that lets you pick spells: Magic Initiate
+    (and the ability its spells use), a Warlock's Mystic Arcanum, a Wizard's Spell Mastery and
+    Signature Spells, a Lore Bard's Magical Discoveries, and a High Elf's cantrip in place of
+    Prestidigitation. **+ Choose** searches only the spells that fit (the right list and level, and
+    for Spell Mastery, a casting time of an Action), and each pick goes on the
+    sheet tagged with its feature (**At will** for Spell Mastery). Beside each slot is the rule
+    for changing it (on a level up, after a Long Rest, or never); you can change a pick any time,
+    and the sheet warns while a choice isn't full. Picks for a feat or lineage you no longer have
+    are kept under **Kept from before** until you **Forget** them.
   - From Bard level 10 (Magical Secrets), **+ Bard spell** offers the Cleric, Druid and Wizard
-    lists as well; those spells count as Bard spells.
+    lists as well; those spells count as Bard spells. Cantrips still come from the Bard list, and
+    the sheet notes any spell that's on none of a class's lists.
+  - **+ From a feature** is for any other feature's spells (a magic item's, a homebrew feature's).
   - A character made before this gets its spells the first time it's opened; one you'd already
     added is taken as the granted one (and the sheet says so). To sync, every device needs this
     version or newer: an older one stops syncing and asks to be updated, so it can't undo your

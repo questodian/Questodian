@@ -21,6 +21,7 @@ import {
   BuilderAbilities, BuilderBanner, BuilderGuard, BuilderHeader, BuilderHow, BuilderResources, BuilderSkills, BuilderTiles, BuilderWarnings,
   BuilderWeapons, LevelLog, LevelUpDialog, RulesDataLink, StartingGearDialog, loadRules, useRules, type EditBuild,
 } from "./builder";
+import { BuilderChoices } from "./builder-choices";
 import {
   AbilitiesPanel, AttacksPanel, CoinsPanel, CombatPanel, FeaturesPanel, InventoryPanel, PersonalityPanel, ResourcesPanel, SheetHeader, SkillsPanel,
   SpellsPanel, type Edit, type Roll,
@@ -336,6 +337,7 @@ function BuiltSheet({ ch, b, s, rules, d, edit, editBuild, campaigns, roll, roll
         </section>
       ) },
       { id: "resources", title: "Class resources", node: <BuilderResources ch={ch} s={s} edit={edit} /> },
+      { id: "chosen-spells", title: "Spells you choose", node: <BuilderChoices b={b} s={s} editBuild={editBuild} /> },
       { id: "spells", title: "Spellcasting", node: <SpellsPanel ch={ch} d={d} edit={edit} roll={rollPlain} built={s} b={b} /> },
       { id: "other-attacks", title: "Other attacks", node: (
         <AttacksPanel ch={{ ...ch, attacks: otherAttacks }} title="Other attacks & actions"

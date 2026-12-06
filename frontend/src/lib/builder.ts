@@ -282,7 +282,6 @@ export const isBuilt = (ch: Character) => {
   return !!(b?.class || (Array.isArray(b?.classes) && b.classes[0]?.name));
 };
 
-/** A character's build with anything missing filled in. */
 /** What a choice takes, in words: "a level 7 Warlock spell", "2 Wizard cantrips", "2 spells of level 0–3 from the Cleric, Druid or Wizard lists". */
 export function choiceWhat(c: ChoiceSlot): string {
   const r = c.rule;
@@ -313,9 +312,10 @@ export function setChoiceAbility(b: Build, source: string, ability: Ability | ""
   return { ...b, choices: { ...b.choices, [source]: mine } };
 }
 
-/** The picks a choice uses: the first `count` of the right level. */
+/** The picks a choice uses: the first `count` different spells of the right level. */
 export function keptPicks(c: ChoiceSlot): SpellPick[] {
-  return c.picks.filter((x) => x.level >= c.rule.min_level && x.level <= c.maxLevel).slice(0, c.rule.count);
+  return c.picks.filter((x, i) => x.level >= c.rule.min_level && x.level <= c.maxLevel && c.picks.findIndex((y) => sameSpell(x, y)) === i)
+    .slice(0, c.rule.count);
 }
 
 /** The saved choices, with anything of the wrong shape (a damaged or hand-edited build) left out. */
@@ -330,7 +330,7 @@ function choicesOf(saved: unknown): Record<string, SourceChoices> {
       for (const [key, list] of Object.entries(c.spells)) {
         if (!Array.isArray(list)) continue;
         spells[key] = list.filter((x): x is SpellPick => obj(x) && typeof x.name === "string" && !!x.name && typeof x.level === "number" && typeof x.srd_id === "string")
-          .map((x) => ({ name: x.name, level: x.level, srd_id: x.srd_id }));
+          .map((x) => ({ ...x }));
       }
     }
     out[source] = { ...c, spells, ...(ABILITIES.includes(c.ability as Ability) ? { ability: c.ability as Ability } : { ability: undefined }) };
@@ -339,6 +339,7 @@ function choicesOf(saved: unknown): Record<string, SourceChoices> {
   return out;
 }
 
+/** A character's build with anything missing filled in. */
 export function buildOf(ch: Character): Build {
   const b = (ch.build ?? {}) as Partial<Build>;
   const zero = () => Object.fromEntries(ABILITIES.map((a) => [a, 0])) as Record<Ability, number>;
@@ -1236,14 +1237,15 @@ export function work(b: Build, rules: Rules): Sheet {
     if (!spells.length) return;
     featureCasting.push({ source, ability, dc: ability ? 8 + pb + mods[ability] : 0, attack: ability ? pb + mods[ability] : 0, spells });
   };
+  // A spell two features give is one row, cast with the ability of the first: listed under that one.
+  const firstFrom = (names: string[]) => granted.filter((g) => g.class === FEATURE && names.some((n) => n && g.sources[0].includes(n)));
   for (const name of p.feats.filter((f, i, all) => all.indexOf(f) === i)) {
     const slots = choices.filter((c) => c.source === `feat:${name}` && c.active);
-    castingOf(name, slots[0]?.ability ?? null, slots.flatMap((c) => keptPicks(c).map((x) => x.name)));
+    castingOf(name, slots[0]?.ability ?? null, firstFrom([name]).map((g) => g.name));
   }
-  if (species?.spell_abilities?.length) {
-    const own = granted.filter((g) => g.class === FEATURE && g.sources.some((src) => [species.name, lineage?.name].some((n) => n && src.includes(n))));
-    castingOf(lineage ? `${species.name} (${lineage.name})` : species.name, speciesAbility, own.map((g) => g.name));
-  }
+  if (species?.spell_abilities?.length)
+    castingOf(lineage ? `${species.name} (${lineage.name})` : species.name, speciesAbility, firstFrom([species.name, lineage?.name ?? ""]).map((g) => g.name));
+  const fromTwo = granted.filter((g) => g.class === FEATURE && g.sources.length > 1);
 
   const carryMult = species?.carry_multiplier ?? 1;
   const carry = sc.str * 15 * carryMult;
@@ -1347,7 +1349,9 @@ export function work(b: Build, rules: Rules): Sheet {
     const have = keptPicks(c).length;
     if (have < c.rule.count) warnings.push(`${c.rule.feature} (${c.from}): choose ${choiceWhat(c)}${have ? ` (${have} chosen)` : ""} (Spells you choose).`);
   }
-  for (const f of featureCasting.filter((x) => !x.ability && choices.some((c) => c.source === `feat:${x.source}`)))
+  for (const g of fromTwo.filter((x) => x.chosen))
+    warnings.push(`${g.name} comes from ${g.sources.join(" and ")}: it's one spell on the sheet, cast with ${g.ability ? ABILITY_NAMES[g.ability] : "the ability"} from the first. Picking a different spell gives you both.`);
+  for (const f of featureCasting.filter((x) => !x.ability && choices.some((c) => c.source === `feat:${x.source}` && c.abilities.length)))
     warnings.push(`Choose the ability ${f.source}'s spells use (Spells you choose).`);
   if (abilitiesCheck !== "OK") warnings.push(`Ability scores: ${abilitiesCheck}.`);
   if (backgroundCheck !== "OK") warnings.push(`Background bonuses: ${backgroundCheck}.`);
@@ -1583,7 +1587,7 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
   if (after.masteries.value > before.masteries.value) todo.push(`Pick ${after.masteries.value - before.masteries.value} more weapon mastery.`);
   // Spells you choose: new choices, and those a new level lets the player swap one of.
   const was = (c: ChoiceSlot) => before.choices.find((x) => x.source === c.source && x.key === c.key);
-  for (const c of after.choices.filter((x) => x.active && !was(x)?.active && !x.rule.replaces))
+  for (const c of after.choices.filter((x) => x.active && !was(x)?.active && !x.rule.replaces && keptPicks(x).length < x.rule.count))
     todo.push(`${c.rule.feature}: choose ${choiceWhat(c)} (Spells you choose).`);
   const swaps = after.choices.filter((c) => c.active && was(c)?.active && c.rule.change === "level" && keptPicks(c).length
     && (c.owner === className || c.source.startsWith("feat:")));
@@ -1868,8 +1872,6 @@ export function overlapNotes(features: Feature[], s: Sheet): string[] {
   return notes;
 }
 
-/** What's wrong with the spell list, class by class (cantrips over a class's number, spells
- *  above the level a class can prepare, spells with no class). */
 /** The lists a class's spell of this level may come from: a cantrip its own; a level 1+ spell any it prepares from. */
 export const listsFor = (c: CasterClass, level: number) => (level > 0 ? c.lists : [c.name]);
 
@@ -1892,6 +1894,8 @@ export function offListSpells(spells: SheetSpell[], s: Sheet, listsOf: (srdId: s
   return out;
 }
 
+/** What's wrong with the spell list, class by class (cantrips over a class's number, spells
+ *  above the level a class can prepare, spells with no class). */
 export function spellProblems(spells: SheetSpell[], s: Sheet): string[] {
   const problems: string[] = [];
   const untagged = spells.filter((sp) => sp.name && spellClassOf(sp, s) === "");

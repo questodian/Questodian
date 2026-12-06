@@ -622,7 +622,7 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
               ? built.casters.map((c) => <button type="button" key={c.name} className="btn small" onClick={() => { setListClass(c.name); setPicking("class"); }}>+ {c.name} spell</button>)
               : <button type="button" className="btn small" onClick={() => { setListClass(""); setPicking("class"); }}>+ From SRD</button>}
             {built && <button type="button" className="btn small" onClick={() => setPicking("feature")}
-              title="Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): they don't count toward your class's numbers">+ From a feature</button>}
+              title="Spells a feature gives that the builder doesn't add or offer under Spells you choose (a magic item's, a homebrew feature's): they don't count toward your class's numbers">+ From a feature</button>}
           </>
         }
         row={(sp, set) => {
@@ -637,10 +637,11 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
               <TextInput value={sp.name} onChange={(v) => set({ name: v })} placeholder="Spell name" aria-label="Spell name"
                 disabled={locked} title={locked ? "From the SRD: its name, level and list are the SRD's" : undefined} />
               {sp.srd_id && <button type="button" className="btn small" title="Read spell" aria-label="Read spell" onClick={() => showStatblock(sp.srd_id, sp.name)}><Icon name="book" /></button>}
-              {given && <span className="tag" title={`Always prepared, not counted toward your prepared spells: ${given.sources.join("; ")}`}>Always prepared</span>}
+              {given && <span className="tag" title={`${given.always ? "Always prepared" : given.atWill ? "At will" : "Castable"}, not counted toward your prepared spells: ${given.sources.join("; ")}`}>
+                {given.atWill ? "At will" : given.always ? "Always prepared" : given.sources[0].replace(/ \(.*$/, "")}</span>}
             </div>,
             <Checkbox aria-label="Prepared" checked={sp.prepared} onChange={(v) => set({ prepared: v })} {...prepareLimit(sp)}
-              {...(given && sp.level > 0 ? { title: `Always prepared (${given.sources.join("; ")}): you can untick it, but the rules have it prepared` } : {})} />,
+              {...(given?.always && sp.level > 0 ? { title: `Always prepared (${given.sources.join("; ")}): you can untick it, but the rules have it prepared` } : {})} />,
           ];
           if (classColumn) {
             const current = spellClassOf(sp, built!);

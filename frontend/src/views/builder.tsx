@@ -8,7 +8,7 @@ import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../co
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
   METHODS, canStep, changeClass, classSpells, laterClassText, noneOf, overlapNotes, removeClass, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
-  FEATURE, parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, subclassesOf, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
+  parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, subclassesOf, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
 } from "../lib/builder";
 import { ABILITIES, ABILITY_NAMES, damageRoll, signed, d20 } from "../lib/util";
 import type { Ability, Campaign, Character, Resource } from "../types";
@@ -519,7 +519,6 @@ export function BuilderSpellNotes({ b, s, ch }: { b: Build; s: Sheet; ch: Charac
   // Each class on its own: its cantrips, its prepared spells, its highest level. No sharing.
   const perClass = classSpells(spells, s);
   const problems = spellProblems(spells, s);
-  const speciesAbility = s.granted.find((g) => g.class === FEATURE && g.ability)?.ability;
   return (
     <div className="spell-notes">
       {perClass.map((c) => {
@@ -536,10 +535,10 @@ export function BuilderSpellNotes({ b, s, ch }: { b: Build; s: Sheet; ch: Charac
       {s.pact.slots > 0 && <p className="muted small">{s.pact.slots} Pact Magic slot{s.pact.slots > 1 ? "s" : ""}, {ordinal(s.pact.level)} level</p>}
       {problems.map((x) => <p key={x} className="check-result bad">{x}</p>)}
       <ul className="small muted">{spellGuide(b, s).map((line) => <li key={line}>{line}</li>)}</ul>
-      {speciesAbility && (
-        <p className="small muted">Spells from your species use {ABILITY_NAMES[speciesAbility]}: save DC {8 + s.pb + s.mods[speciesAbility]}, attack {signed(s.pb + s.mods[speciesAbility])}.</p>
-      )}
-      <p className="small muted">Spells your class, subclass, species and lineage give are added for you: always prepared, and not counted toward a class. Spells a feat or another feature gives (Magic Initiate, Thaumaturge, Mystic Arcanum): add them with "+ From a feature", and they don't count toward a class either.</p>
+      {s.featureCasting.filter((f) => f.ability).map((f) => (
+        <p key={f.source} className="small muted">Spells from {f.source} use {ABILITY_NAMES[f.ability!]}: save DC {f.dc}, attack {signed(f.attack)}.</p>
+      ))}
+      <p className="small muted">Spells your class, subclass, species and lineage give are added for you, and so are the ones you pick under Spells you choose (Magic Initiate, Mystic Arcanum, Spell Mastery): none count toward a class. For any other feature's spells, use "+ From a feature".</p>
     </div>
   );
 }

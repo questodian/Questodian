@@ -726,6 +726,33 @@ describe("spells the player chooses for a feature (Spells you choose)", () => {
     expect(levelUp(picked, rules, null, "Warlock")!.entry.todo).toContain("You can replace one of your Mystic Arcanum spells with another that fits (Spells you choose).");
   });
 
+  it("counts the same spell picked twice once, so the choice isn't full", () => {
+    const b = setPicks(as("Fighter", 1, "", { background: "Sage" }), "feat:Magic Initiate (Wizard)", "cantrips", [sp("Fire Bolt", 0), sp("Fire Bolt", 0)]);
+    expect(keptPicks(slot(b, "feat:Magic Initiate (Wizard)", "cantrips"))).toEqual([sp("Fire Bolt", 0)]);
+    expect(work(b, rules).warnings.join(" ")).toContain("choose 2 Wizard cantrips (1 chosen)");
+  });
+
+  it("doesn't ask again for a choice already made when its level comes back", () => {
+    let b = as("Warlock", 12);
+    b = setPicks(setPicks(b, "class:Warlock", "arcanum-6", [sp("Eyebite", 6)]), "class:Warlock", "arcanum-7", [sp("Finger of Death", 7)]);
+    expect(levelUp(b, rules, null, "Warlock")!.entry.todo.join(" ")).not.toContain("choose a level 7");
+  });
+
+  it("lists a spell two features give under the first, and says it's one spell", () => {
+    let b = as("Fighter", 1, "", { species: "Elf", lineage: "High Elf", spell_ability: "wis", background: "Sage" });
+    b = setChoiceAbility(setPicks(b, "feat:Magic Initiate (Wizard)", "cantrips", [sp("Prestidigitation", 0), sp("Fire Bolt", 0)]), "feat:Magic Initiate (Wizard)", "int");
+    const s = work(b, rules);
+    // The lineage's one spell is the same Prestidigitation: it's under Magic Initiate, with Intelligence.
+    expect(s.featureCasting.map((f) => [f.source, f.ability, f.spells])).toEqual([["Magic Initiate (Wizard)", "int", ["Prestidigitation", "Fire Bolt"]]]);
+    expect(s.warnings.join(" ")).toContain("Prestidigitation comes from Magic Initiate (Wizard) (background, Sage, your choice) and");
+  });
+
+  it("forgets a class's picks when the class is removed", () => {
+    let b = withClasses(as("Fighter", 1), [{ name: "Fighter", level: 1, subclass: "" }, { name: "Warlock", level: 11, subclass: "" }]);
+    b = setPicks(b, "class:Warlock", "arcanum-6", [sp("Eyebite", 6)]);
+    expect(removeClass(b, 1).choices["class:Warlock"]).toBeUndefined();
+  });
+
   it("reads an older build without choices, and leaves out damaged ones", () => {
     expect(buildOf({ ...blank, build: { classes: [{ name: "Warlock", level: 11, subclass: "" }] } }).choices).toEqual({});
     const damaged = buildOf({ ...blank, build: { choices: { "class:Warlock": { spells: { "arcanum-6": [{ name: 3 }, sp("Eyebite", 6)], x: "no" }, ability: "luck" }, y: 4 } } });

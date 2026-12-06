@@ -465,6 +465,11 @@ input.big-num { width: 80px; padding: 2px; font-size: 1.4rem; }
 .rules-json { font-family: var(--mono); font-size: 0.8rem; white-space: pre-wrap; margin: 0; max-height: 320px; overflow: auto; }
 textarea.rules-json.invalid { border-color: var(--bad); }
 .grants { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.choice-source { display: grid; gap: 8px; margin-top: 12px; }
+.choice-source h3 { margin: 0; }
+.grants.kept { padding-left: 0; list-style: none; }
+.choice-slot { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.chip.muted { background: var(--surface-2); color: var(--muted); }
 .grants-edit { display: grid; gap: 8px; justify-items: start; }
 .grant-edit { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin: 0; display: grid; gap: 6px; width: 100%; min-width: 0; }
 .grant-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: end; }
