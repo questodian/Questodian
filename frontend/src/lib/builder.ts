@@ -182,7 +182,7 @@ export interface Made { features: string[]; attacks: string[]; resources: string
 /** Whether the character has builder choices (worked out unless `manual`, or its class is missing). */
 export const isBuilt = (ch: Character) => {
   const b = ch.build as Partial<Build> | undefined;
-  return !!(b?.class || (Array.isArray(b?.classes) && b.classes[0]?.name));
+  return !!(Array.isArray(b?.classes) && b.classes[0]?.name);
 };
 
 /** A character's build with anything missing filled in. */
@@ -190,7 +190,6 @@ export function buildOf(ch: Character): Build {
   const b = (ch.build ?? {}) as Partial<Build>;
   const zero = () => Object.fromEntries(ABILITIES.map((a) => [a, 0])) as Record<Ability, number>;
   const clampLevel = (n: unknown) => Math.min(20, Math.max(1, Number(n) || 1));
-  // Builds from before multiclassing have only class, level and subclass.
   // A saved list is tidied: each class once, and 20 levels at most (an imported or hand-edited
   // build could have more).
   const saved = Array.isArray(b.classes) ? b.classes.filter((c) => c && typeof c.name === "string" && c.name) : [];
@@ -202,7 +201,7 @@ export function buildOf(ch: Character): Build {
     room -= level;
     classes.push({ name: c.name, level, subclass: String(c.subclass ?? "") });
   }
-  if (!classes.length) classes.push({ name: b.class ?? "", level: clampLevel(b.level), subclass: b.subclass ?? "" });
+  if (!classes.length) classes.push({ name: "", level: 1, subclass: "" });
   return withClasses({
     method: b.method ?? "point_buy",
     base: { ...Object.fromEntries(ABILITIES.map((a) => [a, 8])), ...b.base } as Record<Ability, number>,

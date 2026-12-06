@@ -169,11 +169,10 @@ pub fn builds(build: &indexmap::IndexMap<String, Value>, overrides: &[Override])
     merged(overrides)["classes"].as_array().into_iter().flatten().any(|c| name_of(c) == class)
 }
 
-/// The class a build starts with: the first of `classes`, or `class` in a build saved before
-/// builds had a list of classes.
+/// The class a build starts with: the first of `classes`.
 fn starting_class(build: &indexmap::IndexMap<String, Value>) -> Option<&str> {
     let first = build.get("classes").and_then(Value::as_array).and_then(|c| c.first()).and_then(|c| c.get("name"));
-    first.or_else(|| build.get("class")).and_then(Value::as_str).filter(|c| !c.is_empty())
+    first.and_then(Value::as_str).filter(|c| !c.is_empty())
 }
 
 /// Whether two values are the same kind: both objects, lists, numbers, text or true/false.
@@ -361,7 +360,8 @@ mod tests {
     fn a_build_with_several_classes_is_built_by_its_first() {
         let build =
             |v: Value| v.as_object().unwrap().clone().into_iter().collect::<indexmap::IndexMap<String, Value>>();
-        assert!(builds(&build(json!({"class": "Fighter", "level": 3})), &[]), "from before multiclassing");
+        assert!(builds(&build(json!({"classes": [{"name": "Fighter", "level": 3}]})), &[]));
+        assert!(!builds(&build(json!({"class": "Fighter", "level": 3})), &[]), "the old one-class form isn't read");
         let several = json!({"class": "", "level": 5, "classes": [{"name": "Fighter", "level": 3}, {"name": "Wizard", "level": 2}]});
         assert!(builds(&build(several), &[]));
         assert!(!builds(&build(json!({"class": "", "classes": []})), &[]));
