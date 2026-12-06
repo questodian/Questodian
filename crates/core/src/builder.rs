@@ -74,7 +74,9 @@ pub fn check(kind: &str, key: &str, data: Option<Value>) -> Result<Option<Value>
                 entry.remove("source"); // added by `merged`, not part of the entry
                 let entry = Value::Object(entry);
                 let examples: Vec<&Value> = bundled()[kind].as_array().into_iter().flatten().collect();
-                fits(&entry, &examples, kind).map_err(|e| invalid(format!("{key}: {e}")))?;
+                fits(&entry, &examples, kind)
+                    .and_then(|_| named_apart(&entry))
+                    .map_err(|e| invalid(format!("{key}: {e}")))?;
                 Ok(Some(entry))
             }
             Some(_) => Err(invalid(format!("{kind} entries are objects"))),
@@ -155,6 +157,23 @@ fn inherit(edit: &mut Value, bundled: &Value) {
             }
         }
     }
+}
+
+/// A species' lineages each have a name, and no two the same (ignoring case and spaces at the
+/// ends): the builder finds the chosen one by name, and takes no name for none chosen.
+fn named_apart(entry: &Value) -> std::result::Result<(), String> {
+    let mut seen: Vec<String> = vec![];
+    for choice in entry.get("choices").and_then(Value::as_array).into_iter().flatten() {
+        let name = name_of(choice).trim().to_lowercase();
+        if name.is_empty() {
+            return Err("each lineage needs a name".into());
+        }
+        if seen.contains(&name) {
+            return Err(format!("two lineages are called {}", name_of(choice).trim()));
+        }
+        seen.push(name);
+    }
+    Ok(())
 }
 
 /// Whether an edited value has the shape of the bundled ones it stands in for, so the
@@ -275,7 +294,7 @@ pub fn merged(overrides: &[Override]) -> Value {
             // edit, or one from another device: sync stores them as they come), is passed over.
             if let Some(data) = &o.data {
                 let examples: Vec<&Value> = bundled()[kind].as_array().into_iter().flatten().collect();
-                if !data.is_object() || fits(data, &examples, kind).is_err() {
+                if !data.is_object() || fits(data, &examples, kind).is_err() || named_apart(data).is_err() {
                     continue;
                 }
             }
@@ -536,6 +555,27 @@ mod tests {
         let got = data["subclasses"].as_array().unwrap().iter().find(|e| e["name"] == "Circle of the Land").unwrap();
         assert_eq!(got["option_label"], "Terrain");
         assert_eq!(got["resources"], bundled_uses);
+    }
+
+    #[test]
+    fn lineages_need_names_of_their_own() {
+        let elf = || bundled()["species"].as_array().unwrap().iter().find(|e| e["name"] == "Elf").unwrap().clone();
+        let with = |name: &str| {
+            let mut e = elf();
+            e["choices"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"name": name, "text": "", "darkvision": 0, "extra_speed": 0, "granted_spells": []}));
+            e
+        };
+        let refused = |e: Value| check("species", "Elf", Some(e)).unwrap_err().to_string();
+        assert!(refused(with("  ")).contains("each lineage needs a name"));
+        assert!(refused(with(" drow ")).contains("two lineages are called drow"));
+        check("species", "Elf", Some(with("Sea Elf"))).unwrap();
+        // One stored anyway (from another device, or by hand) is passed over.
+        let data = merged(&[edit("species", "Elf", Some(with("")))]);
+        let got = data["species"].as_array().unwrap().iter().find(|e| e["name"] == "Elf").unwrap();
+        assert_eq!(got["source"], "bundled");
     }
 
     #[test]

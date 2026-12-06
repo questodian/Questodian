@@ -150,7 +150,8 @@ You can change any entry:
   level it comes at, the option it belongs to (Circle of the Land's land type), whether its spells
   are always prepared, any free casts, and its spells (**+ Spell from SRD**, or **+ Other spell**
   for one that isn't in the SRD). A species' lineages are edited the same way, each with its text,
-  darkvision, extra speed and spells.
+  darkvision, extra speed and spells; each needs a name of its own, as the builder finds the one
+  chosen by its name.
 - Uses (Rage, Natural Recovery, a Breath Weapon) are edited by name, how many (a number, your
   Proficiency Bonus, an ability modifier, a number from a level, or a column of the class's level
   table) and when they come back.

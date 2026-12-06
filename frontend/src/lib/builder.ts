@@ -380,7 +380,8 @@ export function parts(b: Build, rules: Rules): Parts {
   });
   const species = find(rules.species, b.species);
   const background = find(rules.backgrounds, b.background);
-  const lineage = species?.choices?.find((c) => c.name === b.lineage);
+  // "" is no lineage chosen, never one without a name.
+  const lineage = b.lineage ? species?.choices?.find((c) => c.name === b.lineage) : undefined;
   const feats = [background?.feat, species?.extra_origin_feat ? b.human_feat : ""].filter((f): f is string => !!f);
   return {
     cls: taken[0]?.cls,

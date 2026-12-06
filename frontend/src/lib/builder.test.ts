@@ -470,6 +470,14 @@ describe("spells a class, subclass or species gives (always prepared)", () => {
     expect(notes.find((n) => n.restore)?.restore?.name).toBe("Aid");
   });
 
+  it("never takes a lineage with no name as the one chosen", () => {
+    const elf = rules.species.find((s) => s.name === "Elf")!;
+    const odd: Rules = { ...rules, species: rules.species.map((s) => (s === elf ? { ...elf, choices: [...elf.choices!, { name: "", text: "", darkvision: 300, extra_speed: 0, granted_spells: [] }] } : s)) };
+    const s = work(as("Wizard", 1, "", { species: "Elf", lineage: "" }), odd);
+    expect(s.darkvision.value).toBe(60);
+    expect(s.warnings.join(" ")).toContain("Pick your");
+  });
+
   it("adds Circle of the Land's spells for the land type chosen, and asks for one", () => {
     const land = as("Druid", 3, "Circle of the Land");
     expect(work(land, rules).warnings.join(" ")).toContain("Choose a land type for Circle of the Land");

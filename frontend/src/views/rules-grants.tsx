@@ -157,10 +157,17 @@ export function LineagesView({ lineages }: { lineages: Lineage[] }) {
 
 export function LineagesEditor({ value, onChange, name }: { value: Lineage[]; onChange: (v: Lineage[]) => void; name: string }) {
   const set = (i: number, l: Partial<Lineage>) => onChange(value.map((x, j) => (j === i ? { ...x, ...l } : x)));
+  // The builder finds the chosen one by name (and takes no name for none chosen): the server
+  // refuses a blank or repeated one, so say so here first.
+  const key = (n: string) => n.trim().toLowerCase();
+  const problem = (l: Lineage, i: number) =>
+    !key(l.name) ? "Give it a name: one without can't be chosen."
+      : value.some((x, j) => j < i && key(x.name) === key(l.name)) ? `Another one is already called ${l.name.trim()}.` : "";
   return (
     <div className="grants-edit">
       {value.map((l, i) => (
         <fieldset key={i} className="grant-edit">
+          {problem(l, i) && <small className="bad-text">{problem(l, i)}</small>}
           <div className="grant-head">
             <label>Name <TextInput value={l.name} onChange={(v) => set(i, { name: v })} aria-label={`${name} ${i + 1}: name`} /></label>
             <label title="The higher of this and the species' own">Darkvision (ft) <NumInput className="num-input tiny" min={0} step={5} value={l.darkvision}
