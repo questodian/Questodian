@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -339,6 +340,14 @@ CLASS_CHOICES = {
     "Ranger": [choice("druidic-warrior", "Fighting Style", 2, 2, ["Druid"], 0, 0, always_prepared=False,
                       option="Druidic Warrior")],
 }
+# Pact of the Tome's Book of Shadows (an Eldritch Invocation): chosen again each time the book
+# appears, at the end of a Short or Long Rest; they function as Warlock spells.
+CLASS_CHOICES["Warlock"] += [
+    choice("tome-cantrips", "Pact of the Tome", 1, 3, [], 0, 0, always_prepared=False, change="rest",
+           option="Pact of the Tome"),
+    choice("tome-rituals", "Pact of the Tome", 1, 2, [], 1, 1, ritual=True, always_prepared=False, change="rest",
+           option="Pact of the Tome"),
+]
 # A class's Fighting Style options besides the Fighting Style feats (SRD 5.2.1, Paladin and Ranger
 # level 2): chosen in the same place, with the spells above.
 STYLE_OPTIONS = {"Paladin": ["Blessed Warrior"], "Ranger": ["Druidic Warrior"]}
@@ -385,6 +394,35 @@ LINEAGE_CHOICES = {
 SRD_2024 = OUT.parent / "srd-2024.json.gz"
 
 
+def invocations(spells: dict[str, dict]) -> list[dict]:
+    """The Warlock's Eldritch Invocation options, read from SRD 5.2.1's own words: each one's text,
+    the Warlock level and invocation it needs, whether it can be taken again (and what each one is
+    for: a cantrip, or an Origin feat), and the spells it lets you cast without a spell slot."""
+    srd = json.loads(gzip.decompress(SRD_2024.read_bytes()))
+    body = next(e["body"] for e in srd["entries"] if e["id"] == "classes/warlock")
+    section = body[body.index("### Eldritch Invocation Options"):body.index("### Warlock Spell List")]
+    out = []
+    for part in section.split("\n#### ")[1:]:
+        name, text = part.split("\n", 1)
+        text = text.strip()
+        need = re.match(r"_Prerequisite: (.*)_", text)
+        level = re.search(r"Level (\d+)\+ Warlock", need[1]) if need else None
+        requires = re.search(r"([A-Z][\w ]+?) Invocation", need[1]) if need else None
+        cast = re.findall(r"(?:cast|learn the) _([^_]+)_[^.]*?(once )?without expending a spell slot", text)
+        missing = [n for n, _ in cast if n.lower() not in spells]
+        if missing:
+            raise SystemExit(f"{name}: {', '.join(missing)} isn't a spell in SRD 5.2.1")
+        repeatable = "**_Repeatable._**" in text
+        out.append({
+            "name": name, "text": text, "level": int(level[1]) if level else 1,
+            "requires": requires[1] if requires else "", "repeatable": repeatable,
+            "pick": ("origin_feat" if "Origin feat" in text else "cantrip") if repeatable else "",
+            "spells": [spells[n.lower()] for n, _ in cast],
+            "free": {"max": ONCE[0], "short_rest": ONCE[1]} if any(once for _, once in cast) else None,
+        })
+    return out
+
+
 def spell_index() -> dict[str, dict]:
     """SRD 5.2.1's spells by name (lower case, ’ as '): id and level."""
     srd = json.loads(gzip.decompress(SRD_2024.read_bytes()))
@@ -412,6 +450,7 @@ def add_grants(rules: dict) -> None:
         c["spell_choices"] = CLASS_CHOICES.get(c["name"], [])
         c["feature_options"] = FEATURE_OPTIONS.get(c["name"], [])
         c["style_options"] = STYLE_OPTIONS.get(c["name"], [])
+        c["invocations"] = invocations(spells) if c["name"] == "Warlock" else []
     for s in rules["species"]:
         s["granted_spells"] = grants(SPECIES_GRANTS.get(s["name"], []), spells)
         s["spell_abilities"] = ["int", "wis", "cha"] if s["name"] in SPELL_ABILITY_CHOICE else []

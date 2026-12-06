@@ -108,7 +108,7 @@ fn type_of(value: &Value) -> &'static str {
 /// names, Expertise by level): any keys will do, as long as the values have the right shape.
 const LOOKUPS: [&str; 5] = ["costs", "by_level", "starting_gear", "skills", "expertise"];
 /// Fields an entry may leave out.
-const OPTIONAL: [&str; 10] = [
+const OPTIONAL: [&str; 11] = [
     "srd",
     "source",
     "granted_spells",
@@ -120,9 +120,10 @@ const OPTIONAL: [&str; 10] = [
     "style_options",
     // A spell choice's Fighting Style option: added after spell choices could be edited.
     "option",
+    "invocations",
 ];
 /// Fields added after edits could be saved: an edit made before them keeps the bundled entry's.
-const INHERITED: [&str; 7] = [
+const INHERITED: [&str; 8] = [
     "granted_spells",
     "spell_abilities",
     "resources",
@@ -130,6 +131,7 @@ const INHERITED: [&str; 7] = [
     "spell_choices",
     "feature_options",
     "style_options",
+    "invocations",
 ];
 /// Uses and free casts: the same shape wherever they are (a class's, a subclass's, a species'),
 /// so an edit may give any of them any form the bundled data uses anywhere.
@@ -916,7 +918,8 @@ mod tests {
             assert_eq!(c["casting_time"] == "Action", has("casting time of an action"), "{key}: casting time");
             assert_eq!(c["spellbook"] == true, has("spellbook"), "{key}: spellbook");
             assert_eq!(c["up_to_slots"] == true, has("spell for which you have spell slots"), "{key}: up to slots");
-            assert_eq!(c["ritual"] == true, has("Ritual tag"), "{key}: ritual");
+            // (Cantrips have no Ritual tag: Pact of the Tome's one sentence asks for both.)
+            assert_eq!(c["ritual"] == true, has("Ritual tag") && c["min_level"] != 0, "{key}: ritual");
             match c["change"].as_str().unwrap() {
                 "level" => assert!(
                     has("replace") && (has("gain a new level") || has(&format!("gain a {owner} level"))),
@@ -924,11 +927,15 @@ mod tests {
                 ),
                 "long_rest" => assert!(has("replace") && has("finish a Long Rest"), "{key}: change"),
                 "never" => assert!(!has("replace"), "{key}: change"),
+                "rest" => assert!(has("at the end of a Short or Long Rest"), "{key}: change"),
                 other => panic!("{key}: change {other}"),
             }
             // One that comes with a Fighting Style option (Blessed Warrior) is that option's.
             if let Some(option) = c["option"].as_str().filter(|s| !s.is_empty()) {
-                assert!(has(&format!("**_{option}._**")), "{key}: option {option}");
+                assert!(
+                    has(&format!("**_{option}._**")) || passage.starts_with(&format!("#### {option}\n")),
+                    "{key}: option {option}"
+                );
             }
             if let Some(spell) = c["replaces"].as_str().filter(|s| !s.is_empty()) {
                 assert!(has(&format!("_{spell}_")), "{key}: replaces {spell}");
@@ -940,6 +947,17 @@ mod tests {
             let cname = name_of(class);
             let text = body(&format!("classes/{}", cname.to_lowercase()));
             for c in class["spell_choices"].as_array().unwrap() {
+                // An invocation's (Pact of the Tome): its own section, from Warlock level 1.
+                let option = c["option"].as_str().unwrap_or("");
+                if let Some(at) = text.find(&format!("\n#### {option}\n")).filter(|_| !option.is_empty()) {
+                    let rest = &text[at + 1..];
+                    let passage = &rest[..rest[1..].find("\n#").map_or(rest.len(), |i| i + 1)];
+                    assert_eq!(c["level"], 1, "{cname} {}", c["key"]);
+                    assert_eq!(c["lists"], json!([]), "{cname} {}: any class's list", c["key"]);
+                    assert!(passage.contains("from any class’s spell list"));
+                    check(c, passage, cname);
+                    continue;
+                }
                 let (from, passage) = feature(&text, c["feature"].as_str().unwrap());
                 // The level it comes at: its heading's, or a later one the passage gives
                 // ("Warlock levels 13 (level 7 spell)").
@@ -998,7 +1016,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 17);
+        assert_eq!(checked, 19);
     }
 
     #[test]
@@ -1010,6 +1028,42 @@ mod tests {
         }
         warlock["hit_die"] = json!(12);
         check("classes", "Warlock", Some(warlock)).unwrap();
+    }
+
+    #[test]
+    fn invocations_match_the_srd() {
+        use crate::schemas::Edition;
+        let text = crate::srd::get(Edition::E2024, "classes/warlock").unwrap().body.unwrap();
+        let options =
+            &text[text.find("### Eldritch Invocation Options").unwrap()..text.find("### Warlock Spell List").unwrap()];
+        let data = bundled();
+        let warlock = data["classes"].as_array().unwrap().iter().find(|c| c["name"] == "Warlock").unwrap();
+        let list = warlock["invocations"].as_array().unwrap();
+        // Every one in the SRD, and nothing else.
+        assert_eq!(list.len(), options.matches("\n#### ").count());
+        for inv in list {
+            let name = inv["name"].as_str().unwrap();
+            let body = inv["text"].as_str().unwrap();
+            assert!(options.contains(&format!("#### {name}\n\n{body}")), "{name}: text");
+            let need = body.lines().next().filter(|l| l.starts_with("_Prerequisite:")).unwrap_or("");
+            let level = inv["level"].as_u64().unwrap();
+            assert_eq!(level > 1, need.contains(&format!("Level {level}+ Warlock")), "{name}: level");
+            let requires = inv["requires"].as_str().unwrap();
+            assert_eq!(!requires.is_empty(), need.contains(&format!("{requires} Invocation")), "{name}: requires");
+            assert_eq!(
+                inv["repeatable"] == true,
+                body.contains("You can gain this invocation more than once"),
+                "{name}"
+            );
+            // Its spells: each one it casts without a slot, by the SRD's name, once a Long Rest if it says so.
+            let spells = inv["spells"].as_array().unwrap();
+            assert_eq!(!spells.is_empty(), body.contains("without expending a spell slot"), "{name}: spells");
+            for sp in spells {
+                assert!(body.contains(&format!("_{}_", sp["name"].as_str().unwrap())), "{name}: {sp}");
+            }
+            assert_eq!(!inv["free"].is_null(), body.contains("once without expending"), "{name}: once");
+        }
+        assert_eq!(list.len(), 28);
     }
 
     #[test]

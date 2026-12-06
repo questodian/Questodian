@@ -131,7 +131,9 @@ subclasses, feats and lineages, in `CLASS_CHOICES`, `SUBCLASS_CHOICES`, `FEAT_CH
 Cleric's and Druid's level 1 roles, Divine Order and Primal Order, as `feature_options` in
 `FEATURE_OPTIONS`, and the Paladin's and Ranger's Fighting Style options besides the feats, Blessed
 and Druidic Warrior, as `style_options` in `STYLE_OPTIONS`, both checked by
-`feature_options_match_the_srd`), each spell looked up in `data/srd-2024.json.gz`
+`feature_options_match_the_srd`; and the Warlock's Eldritch Invocation options, `invocations`,
+read from the SRD's own section by `invocations()` and checked again by
+`invocations_match_the_srd`), each spell looked up in `data/srd-2024.json.gz`
 (the build stops on one it can't find). A test (`builder.rs`, `granted_spells_match_the_srd`) reads
 them from the SRD's own words independently: each subclass's spell table row for row, each class
 feature's text, each lineage's row of its table; and every spell a class's text says you "always

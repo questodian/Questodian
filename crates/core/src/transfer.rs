@@ -22,7 +22,8 @@ pub const FORMAT: &str = "questodian";
 /// The bundle format. 1: a session holds its encounter. 2: DM screen records, encounters on
 /// their own. 3: characters' builder choices, rules data edits and drawn maps. 4: the class each
 /// spell is for, and Hit Dice by size (multiclassing). 5: the spells a class, subclass or species
-/// gives (builder choices, subclass edits in the rules data). Older versions refuse newer files
+/// gives, and the spells, roles and invocations a character chooses (builder choices, subclass
+/// edits in the rules data). Older versions refuse newer files
 /// rather than import them without what's new.
 pub const VERSION: i64 = 5;
 

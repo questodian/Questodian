@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  FEATURE, MULTICLASS_SLOTS, addBack, keptPicks, listsFor, setFeatureOption, offListSpells, setPicks, setChoiceAbility, apply, buildOf, grantNotes, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
+  FEATURE, MULTICLASS_SLOTS, addBack, keptPicks, listsFor, setFeatureOption, setInvocations, offListSpells, setPicks, setChoiceAbility, apply, buildOf, grantNotes, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
 } from "./builder";
 
 const blank = {
@@ -842,5 +842,75 @@ describe("roles and Fighting Style options (Divine Order, Primal Order, Blessed 
     expect(spellProblems(ch.spellcasting.spells, s)).toEqual([]);
     // Another style: the cantrips go (kept in the build, unused).
     expect(work(setStyle(b, "Paladin", "Defense"), rules).granted.some((g) => g.name === "Guidance")).toBe(false);
+  });
+});
+
+describe("Eldritch Invocations", () => {
+  const as = (level: number, more: Partial<Build> = {}) =>
+    withClasses({ ...buildOf(blank), species: "Human", background: "Soldier", ...more }, [{ name: "Warlock", level, subclass: "" }]);
+  const sp = (name: string, level: number) => ({ name, level, srd_id: `spells/${name.toLowerCase().replace(/ /g, "-")}` });
+
+  it("counts them by the Warlock's Invocations column, and asks for more on a level up", () => {
+    expect(work(as(1), rules).warnings).toContain("Eldritch Invocations: 0 chosen, Warlock 1 has 1: choose 1 more.");
+    expect(work(setInvocations(as(1), [{ name: "Pact of the Blade" }]), rules).warnings.join(" ")).not.toContain("Eldritch Invocations:");
+    const up = levelUp(setInvocations(as(1), [{ name: "Pact of the Blade" }]), rules, null, "Warlock")!;
+    expect(up.entry.todo).toContain("Choose 2 more Eldritch Invocations (3 in all).");
+    expect(up.entry.todo).toContain("You can replace one of your Eldritch Invocations with another you qualify for (not one another needs).");
+  });
+
+  it("warns about prerequisites, repeats and a missing pick, without refusing them", () => {
+    const b = setInvocations(as(5), [{ name: "Thirsting Blade" }, { name: "Witch Sight" }, { name: "Armor of Shadows" }, { name: "Armor of Shadows" }, { name: "Agonizing Blast" }]);
+    const w = work(b, rules).warnings;
+    expect(w).toContain("Thirsting Blade needs the Pact of the Blade invocation.");
+    expect(w).toContain("Witch Sight needs Warlock level 15.");
+    expect(w).toContain("Armor of Shadows is taken twice: it can be taken only once.");
+    expect(w).toContain("Agonizing Blast: choose its cantrip.");
+    const twice = setInvocations(as(5), [{ name: "Agonizing Blast", pick: "Eldritch Blast" }, { name: "Agonizing Blast", pick: "Eldritch Blast" }]);
+    expect(work(twice, rules).warnings).toContain("Agonizing Blast: each one is for a different cantrip (Eldritch Blast is taken twice).");
+  });
+
+  it("gives an invocation's spell without a slot, and Gift of the Depths' once a Long Rest", () => {
+    const s = work(setInvocations(as(5), [{ name: "Armor of Shadows" }, { name: "Gift of the Depths" }]), rules);
+    expect(s.granted.find((g) => g.name === "Mage Armor")).toMatchObject({ class: "Warlock", noSlot: true, always: false });
+    expect(s.granted.find((g) => g.name === "Water Breathing")).toMatchObject({ noSlot: false });
+    expect(s.resources.find((r) => r.name === "Water Breathing (free cast)")).toMatchObject({ max: 1, reset: "long" });
+    expect(s.features.find((f) => f.name === "Armor of Shadows")).toMatchObject({ source: "Warlock invocation" });
+  });
+
+  it("opens Pact of the Tome's three cantrips and two rituals from any list, as Warlock spells", () => {
+    let b = setInvocations(as(1), [{ name: "Pact of the Tome" }]);
+    const slots = work(b, rules).choices.filter((c) => c.rule.option === "Pact of the Tome");
+    expect(slots.map((c) => [c.key, c.rule.count, c.rule.lists, c.rule.ritual, c.rule.change])).toEqual([
+      ["tome-cantrips", 3, [], false, "rest"], ["tome-rituals", 2, [], true, "rest"],
+    ]);
+    b = setPicks(b, "class:Warlock", "tome-rituals", [sp("Find Familiar", 1)]);
+    expect(work(b, rules).granted.find((g) => g.name === "Find Familiar")).toMatchObject({ class: "Warlock", chosen: true });
+    expect(work(setInvocations(b, [{ name: "Pact of the Chain" }]), rules).choices.some((c) => c.key === "tome-cantrips")).toBe(false);
+  });
+
+  it("gives Lessons of the First Ones' Origin feat, and warns about one you have", () => {
+    const b = setInvocations(as(2, { background: "Sage" }), [{ name: "Lessons of the First Ones", pick: "Alert" }, { name: "Lessons of the First Ones", pick: "Magic Initiate (Wizard)" }]);
+    const s = work(b, rules);
+    expect(s.features.find((f) => f.name === "Alert")).toMatchObject({ source: "Lessons of the First Ones" });
+    expect(s.warnings).toContain("Lessons of the First Ones: you have Magic Initiate (Wizard) already: choose a different Origin feat.");
+  });
+
+  it("gives Skilled's picks again from Lessons, and labels each feat by where it comes from", () => {
+    const one = work(as(2, { background: "Noble" }), rules);
+    const two = work(setInvocations(as(2, { background: "Noble" }), [{ name: "Lessons of the First Ones", pick: "Skilled" }]), rules);
+    expect(two.skillPicks.allowed).toBe(one.skillPicks.allowed + 3);
+    expect(two.features.filter((f) => f.name === "Skilled").map((f) => f.source)).toEqual(["Background (Noble)", "Lessons of the First Ones"]);
+  });
+
+  it("warns when a Tome pick is a spell an invocation gives already", () => {
+    let b = setInvocations(as(3), [{ name: "Pact of the Chain" }, { name: "Pact of the Tome" }]);
+    b = setPicks(b, "class:Warlock", "tome-rituals", [sp("Find Familiar", 1), sp("Alarm", 1)]);
+    expect(work(b, rules).warnings.join(" ")).toContain("Find Familiar comes from Pact of the Chain (Eldritch Invocation) and Pact of the Tome (Warlock, your choice): it's one spell on the sheet. Picking a different spell gives you both.");
+  });
+
+  it("reads an older build without invocations, and leaves out damaged ones", () => {
+    expect(buildOf({ ...blank, build: {} }).invocations).toEqual([]);
+    expect(buildOf({ ...blank, build: { invocations: [{ name: "Witch Sight", pick: 3 }, "x", { name: "" }, { name: "Agonizing Blast", pick: "Eldritch Blast" }] } }).invocations)
+      .toEqual([{ name: "Witch Sight" }, { name: "Agonizing Blast", pick: "Eldritch Blast" }]);
   });
 });

@@ -60,6 +60,8 @@ export interface ClassRules {
   feature_options?: FeatureOptions[];
   /** Fighting Style choices besides the Fighting Style feats (the Paladin's Blessed Warrior). */
   style_options?: string[];
+  /** The options the class chooses from by its Invocations column (the Warlock's). */
+  invocations?: InvocationRules[];
   fighting_style_level: number | null;
   starting_gear: Record<string, GearLine[]>;
   levels: LevelRow[];
@@ -73,6 +75,19 @@ export interface ClassRules {
   granted_spells?: GrantRules[];
   srd?: boolean;
   source?: Source;
+}
+/** One of the Warlock's Eldritch Invocation options (SRD 5.2.1): its text, the Warlock level and
+ *  invocation it needs, whether it can be taken again and what for (a cantrip, an Origin feat), and
+ *  the spells it lets you cast without a spell slot (once a Long Rest, if `free`). */
+export interface InvocationRules {
+  name: string;
+  text: string;
+  level: number;
+  requires: string;
+  repeatable: boolean;
+  pick: "" | "cantrip" | "origin_feat";
+  spells: GrantRules["spells"];
+  free: GrantRules["free"];
 }
 /** A role a class chooses one of (SRD 5.2.1, Divine Order and Primal Order), and what each gives. */
 export interface FeatureOptions { feature: string; level: number; options: FeatureOption[] }
@@ -231,6 +246,8 @@ export interface Rules {
 export interface SpellPick { name: string; level: number; srd_id: string }
 export interface SourceChoices { spells?: Record<string, SpellPick[]>; ability?: Ability }
 
+export interface Invocation { name: string; pick?: string }
+
 export type Method = "point_buy" | "standard_array" | "rolled";
 export const METHODS: [Method, string][] = [["point_buy", "Point Buy"], ["standard_array", "Standard Array"], ["rolled", "Rolled"]];
 
@@ -276,6 +293,9 @@ export interface Build {
   spell_options: Record<string, string>;
   /** Each class's role chosen (Divine Order: "Protector"), by class, then by feature. */
   feature_options: Record<string, Record<string, string>>;
+  /** Eldritch Invocations, in order; `pick` is what a repeatable one is for (its cantrip, its
+   *  Origin feat). */
+  invocations: Invocation[];
   /** The ability the species' spells use (Elf, Gnome, Tiefling: the player chooses). */
   spell_ability: Ability | "";
   /** The spells the player chose for a feature (and, for a feat, the ability they use), by source:
@@ -408,6 +428,9 @@ export function buildOf(ch: Character): Build {
     feature_options: Object.fromEntries(Object.entries(b.feature_options && typeof b.feature_options === "object" ? b.feature_options : {})
       .filter(([, v]) => !!v && typeof v === "object" && !Array.isArray(v))
       .map(([k, v]) => [k, Object.fromEntries(Object.entries(v as object).filter(([, x]) => typeof x === "string"))])),
+    invocations: (Array.isArray(b.invocations) ? b.invocations : [])
+      .filter((x): x is Invocation => !!x && typeof x === "object" && typeof (x as Invocation).name === "string" && !!(x as Invocation).name)
+      .map(({ pick, ...rest }) => (typeof pick === "string" ? { ...rest, pick } : rest)),
     spell_ability: ABILITIES.includes(b.spell_ability as Ability) ? b.spell_ability as Ability : "",
     choices: choicesOf(b.choices),
     made: b.made,
@@ -506,8 +529,29 @@ export interface Parts {
   lineage?: Lineage;
   background?: BackgroundRules;
   feats: string[];
+  /** Feats from Lessons of the First Ones (also in `feats`). */
+  lessons: string[];
+  /** Where each of `feats` comes from, for people, in the same order. */
+  featSources: string[];
   armor?: ArmorRules;
 }
+
+const LESSONS = "Lessons of the First Ones";
+/** Where a feat comes from, for people: "Background (Sage)", "Human feat", "Lessons of the First Ones". */
+const featFrom = (name: string, p: Parts) => p.featSources[p.feats.indexOf(name)] ?? "";
+
+/** The Eldritch Invocations a character has, by the class that gives them (the Warlock): how many
+ *  its level allows, and each one's rules (undefined: not in the rules data). */
+export function invocationsOf(b: Build, p: Parts) {
+  const t = p.taken.find((x) => x.cls?.invocations?.length);
+  if (!t) return null;
+  const col = t.cls!.column_labels.indexOf("Eldritch Invocations");
+  const allowed = col >= 0 ? Number(t.row?.columns[col]) || 0 : 0;
+  return { taken: t, allowed, list: b.invocations.map((i) => ({ ...i, rules: t.cls!.invocations!.find((r) => r.name === i.name) })) };
+}
+
+/** The build with its invocations set. */
+export const setInvocations = (b: Build, invocations: Invocation[]): Build => ({ ...b, invocations });
 
 export function parts(b: Build, rules: Rules): Parts {
   const taken = b.classes.map((pick, i): Taken => {
@@ -519,7 +563,16 @@ export function parts(b: Build, rules: Rules): Parts {
   const background = find(rules.backgrounds, b.background);
   // "" is no lineage chosen, never one without a name.
   const lineage = b.lineage ? species?.choices?.find((c) => c.name === b.lineage) : undefined;
-  const feats = [background?.feat, species?.extra_origin_feat ? b.human_feat : ""].filter((f): f is string => !!f);
+  // An Origin feat from each Lessons of the First Ones (a Warlock invocation), while the class is taken.
+  const lessons = taken.some((t) => t.cls?.invocations?.length)
+    ? b.invocations.filter((i) => i.name === LESSONS && i.pick).map((i) => i.pick!) : [];
+  const from: [string | undefined, string][] = [
+    [background?.feat, `Background (${background?.name})`],
+    [species?.extra_origin_feat ? b.human_feat : "", `${species?.name} feat`],
+    ...lessons.map((l): [string, string] => [l, LESSONS]),
+  ];
+  const given = from.filter((x): x is [string, string] => !!x[0]);
+  const feats = given.map(([f]) => f);
   return {
     cls: taken[0]?.cls,
     row: taken[0]?.row,
@@ -528,6 +581,8 @@ export function parts(b: Build, rules: Rules): Parts {
     lineage,
     background,
     feats,
+    lessons,
+    featSources: given.map(([, s]) => s),
     armor: find(rules.armor, b.armor) ?? rules.armor.find((a) => a.category === "None"),
   };
 }
@@ -707,6 +762,8 @@ export interface GrantedSpell {
   /** Always prepared (false: Mystic Arcanum, which is just castable); cast at will (Spell Mastery);
    *  one the player chose (Spells you choose), not one the feature names. */
   always: boolean; atWill: boolean; chosen: boolean;
+  /** Cast without a spell slot, with no limit given (an Eldritch Invocation's). */
+  noSlot: boolean;
 }
 /** One choice of spells, as the builder shows it: the rule, what's picked, and whether it's in use. */
 export interface ChoiceSlot {
@@ -765,6 +822,8 @@ export interface Sheet {
   /** The ability, save DC and attack of each source whose spells use their own ability (a
    *  species', a feat's), with its spells. */
   featureCasting: { source: string; ability: Ability | null; dc: number; attack: number; spells: string[] }[];
+  /** Eldritch Invocations (null: no class gives them). */
+  invocations: ReturnType<typeof invocationsOf>;
   features: Feature[];
   proficiencies: Character["proficiencies"];
   checks: { abilities: string; background: string; points: string };
@@ -946,6 +1005,7 @@ export function work(b: Build, rules: Rules): Sheet {
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, modOf(sc[a])])) as Record<Ability, number>;
   const styles = chosenStyles(b, p);
   const roles = featureOptions(b, p);
+  const invocations = invocationsOf(b, p);
   const S = signed;
   const named = (t: Taken) => `${t.pick.name} ${t.pick.level}`;
   const classText = taken.map(named).join(" / ");
@@ -981,13 +1041,14 @@ export function work(b: Build, rules: Rules): Sheet {
       x.extra = [x.extra, `${r.chosen!.name} +${Math.max(cb!.min, mods[cb!.ability])}`].filter(Boolean).join(", ");
     }
   }
-  const skilled = hasFeat(p, "Skilled");
+  // Skilled can be taken more than once (a background's, and Lessons of the First Ones'): 3 each time.
+  const skilled = p.feats.filter((f) => f === "Skilled").length;
   // A class taken later may give a skill: from its own list (Ranger, Rogue) or any (Bard).
   const mcSkills = added.map((t) => ({ t, picks: t.cls?.multiclass?.skill_picks ?? 0, options: t.cls?.multiclass?.skill_options ?? [] })).filter((x) => x.picks > 0);
   const mcAny = mcSkills.filter((x) => x.options === "any").reduce((n, x) => n + x.picks, 0);
   const mcListed = mcSkills.filter((x) => x.options !== "any");
   const classPicks = (cls?.skill_picks ?? 0) + mcListed.reduce((n, x) => n + x.picks, 0);
-  const allowed = classPicks + mcAny + (species?.extra_skill_picks ?? 0) + (skilled ? 3 : 0);
+  const allowed = classPicks + mcAny + (species?.extra_skill_picks ?? 0) + 3 * skilled;
   const picks = b.skill_picks.filter((k) => !bgSkills.includes(k));
   // Each class's picks come from its own list: the starting class's, then each later class's.
   // Matched pick by pick, so the starting class's can't all be taken from a later class's list.
@@ -1005,7 +1066,7 @@ export function work(b: Build, rules: Rules): Sheet {
   const speciesOptions = species?.extra_skill_options?.map(skillKey);
   const keenMissing = !!speciesOptions && ![...picks, ...bgSkills].some((k) => speciesOptions.includes(k));
   // Skilled gives three skills or tools: tools aren't picked here, so up to three fewer is fine.
-  const enough = skilled ? picks.length <= allowed && picks.length >= allowed - 3 : picks.length === allowed;
+  const enough = skilled ? picks.length <= allowed && picks.length >= allowed - 3 * skilled : picks.length === allowed;
   const shortLists = enough && picks.length >= classSlots.length ? [...new Set(unplaced)] : [];
   const pickOK = enough && outsideClass === 0 && !shortLists.length && !keenMissing;
 
@@ -1033,7 +1094,7 @@ export function work(b: Build, rules: Rules): Sheet {
     : expertiseUsed ? `${multi ? "Your classes give" : `${b.class || "This class"} gets`} no Expertise${someLater ? " yet" : ""}: remove it.` : "";
   const pickText = `Used ${picks.length} of ${allowed} (class ${cls?.skill_picks ?? 0}`
     + mcSkills.map((x) => `, ${x.t.pick.name} ${x.picks}`).join("")
-    + (species?.extra_skill_picks ? `, ${species.name} ${species.extra_skill_picks}` : "") + (skilled ? ", Skilled feat 3 skills or tools" : "") + ")."
+    + (species?.extra_skill_picks ? `, ${species.name} ${species.extra_skill_picks}` : "") + (skilled ? `, Skilled feat${skilled > 1 ? ` ×${skilled}` : ""} ${3 * skilled} skills or tools` : "") + ")."
     + (outsideClass > 0 ? ` ${outsideClass} of your picks ${outsideClass > 1 ? "aren't" : "isn't"} on a list with room for ${outsideClass > 1 ? "them" : "it"}.` : "")
     + (shortLists.length ? ` Still to pick from the ${shortLists.join(" and ")} list${shortLists.length > 1 ? "s" : ""}.` : "")
     + (!outsideClass && !shortLists.length && classSlots.some((x) => x.list) ? ` Class picks come from ${[...new Set(classSlots.filter((x) => x.list).map((x) => `the ${x.from}`))].join(" and ")} list.` : "")
@@ -1222,15 +1283,17 @@ export function work(b: Build, rules: Rules): Sheet {
   // class's for a class or subclass, the character's for a species), with their free casts.
   const granted: GrantedSpell[] = [];
   const grant = (g: GrantRules, cls: string, ability: Ability | null, source: string, level: number, row?: LevelRow, owner?: ClassRules,
-    how: { always?: boolean; atWill?: boolean; chosen?: boolean } = {}) => {
+    how: { always?: boolean; atWill?: boolean; chosen?: boolean; noSlot?: boolean } = {}) => {
     const always = how.always ?? g.always_prepared;
     for (const sp of g.spells) {
       const same = granted.find((x) => x.class === cls && sameSpell(x, sp));
-      if (!same) granted.push({ name: sp.name, level: sp.level, srd_id: sp.srd_id, class: cls, sources: [source], ability, always, atWill: !!how.atWill, chosen: !!how.chosen });
+      if (!same) granted.push({ name: sp.name, level: sp.level, srd_id: sp.srd_id, class: cls, sources: [source], ability, always, atWill: !!how.atWill, chosen: !!how.chosen, noSlot: !!how.noSlot });
       else {
         if (!same.sources.includes(source)) same.sources.push(source);
         same.always ||= always;
         same.atWill ||= !!how.atWill;
+        same.noSlot ||= !!how.noSlot;
+        same.chosen ||= !!how.chosen;
       }
       const name = `${sp.name} (free cast)`;
       const max = g.free ? resourceMax(g.free.max, level, row, mods, pb) : 0;
@@ -1245,6 +1308,13 @@ export function work(b: Build, rules: Rules): Sheet {
     for (const g of [...(t.cls.granted_spells ?? []), ...(t.sub?.granted_spells ?? [])])
       if (t.pick.level >= g.level && (!g.option || g.option === option)) grant(g, t.pick.name, t.cls.spell_ability, where(g), t.pick.level, t.row, t.cls);
   }
+  // An Eldritch Invocation's spells: cast without a slot (Gift of the Depths: once a Long Rest). The
+  // SRD doesn't say which ability they use; as a Warlock feature's, they're listed as Warlock spells.
+  for (const i of invocations?.list ?? []) {
+    const r = i.rules, t = invocations!.taken;
+    if (r?.spells.length) grant({ feature: r.name, level: r.level, spells: r.spells, option: "", always_prepared: false, free: r.free }, t.pick.name,
+      t.cls!.spell_ability, `${r.name} (Eldritch Invocation)`, t.pick.level, t.row, t.cls, { noSlot: !r.free });
+  }
   const speciesAbility = b.spell_ability && species?.spell_abilities?.includes(b.spell_ability) ? b.spell_ability : null;
 
   // Spells the player chooses for a feature (Spells you choose): each source's choices, with the
@@ -1254,7 +1324,8 @@ export function work(b: Build, rules: Rules): Sheet {
   const choose = (source: string, from: string, rules: SpellChoiceRules[] | undefined, owner: string, ability: Ability | null,
     reached: (r: SpellChoiceRules) => boolean, at: { level: number; row?: LevelRow; cls?: ClassRules; caster?: number; abilities?: Ability[] }) => {
     // One that comes with a Fighting Style option is there only while that option is chosen.
-    for (const r of (rules ?? []).filter((x) => !x.option || styleOf(b, owner) === x.option)) {
+    for (const r of (rules ?? []).filter((x) => !x.option || styleOf(b, owner) === x.option
+      || (invocations?.taken.pick.name === owner && b.invocations.some((i) => i.name === x.option)))) {
       const maxLevel = r.up_to_slots ? Math.min(r.max_level, at.caster ?? 0) : r.max_level;
       const slot: ChoiceSlot = { source, key: r.key, from, rule: r, owner, ability, abilities: at.abilities ?? [], maxLevel, picks: picksOf(source, r.key), active: reached(r) };
       choices.push(slot);
@@ -1279,7 +1350,7 @@ export function work(b: Build, rules: Rules): Sheet {
     const abilities = feat.spell_abilities ?? [];
     const own = b.choices[`feat:${feat.name}`]?.ability;
     const ability = own && abilities.includes(own) ? own : null;
-    const from = feat.name === background?.feat ? `background, ${background.name}` : `${species?.name ?? "species"} feat`;
+    const from = featFrom(feat.name, p).replace(/^Background \((.*)\)$/, "background, $1");
     choose(`feat:${feat.name}`, from, feat.spell_choices, FEATURE, ability, () => true, { level: b.level, abilities });
   }
   if (lineage) choose(`lineage:${lineage.name}`, lineage.name, lineage.spell_choices, FEATURE, speciesAbility, (r) => b.level >= r.level, { level: b.level });
@@ -1307,7 +1378,7 @@ export function work(b: Build, rules: Rules): Sheet {
   }
   if (species?.spell_abilities?.length)
     castingOf(lineage ? `${species.name} (${lineage.name})` : species.name, speciesAbility, firstFrom([species.name, lineage?.name ?? ""]).map((g) => g.name));
-  const fromTwo = granted.filter((g) => g.class === FEATURE && g.sources.length > 1);
+  const fromTwo = granted.filter((g) => g.sources.length > 1);
 
   const carryMult = species?.carry_multiplier ?? 1;
   const carry = sc.str * 15 * carryMult;
@@ -1330,9 +1401,17 @@ export function work(b: Build, rules: Rules): Sheet {
     f.description = `Not gained: you have Unarmored Defense from ${ud!.pick.name} already, and it can't be gained twice.`;
   if (draconic) features.push({ name: "Draconic Resilience", source: "Sorcerer 3", description: "Hit Point maximum +3, and +1 for each Sorcerer level after 3. Without armor, base AC 10 + Dex + Cha (one unarmored way at a time: the highest is used)." });
   if (species) features.push({ name: `${species.name} traits`, source: "Species", description: species.traits + (lineage ? `\n${lineage.name}: ${lineage.text}` : "") });
-  for (const name of p.feats) {
+  for (const [n, name] of p.feats.entries()) {
     const feat = find(rules.feats, name);
-    features.push({ name, source: name === background?.feat ? `Background (${background.name})` : `${species?.name} feat`, description: feat?.text ?? "" });
+    features.push({ name, source: p.featSources[n], description: feat?.text ?? "" });
+  }
+  for (const i of invocations?.list ?? [])
+    features.push({ name: i.pick ? `${i.name} (${i.pick})` : i.name, source: `${invocations!.taken.pick.name} invocation`,
+      description: i.rules ? i.rules.text.replace(/\*\*_|_\*\*|\*\*|\b_|_\b/g, "") : "Not in the rules data." });
+  // A role's feature says which was chosen (Divine Order: Protector).
+  for (const r of roles.filter((x) => x.chosen)) {
+    const f = features.find((x) => x.name === r.f.feature && x.source.startsWith(`${r.cls} `));
+    if (f) f.description = `${r.chosen!.name}: ${r.chosen!.text}`;
   }
   for (const t of styleClasses(p)) {
     const chosen = styleOf(b, t.pick.name);
@@ -1412,6 +1491,26 @@ export function work(b: Build, rules: Rules): Sheet {
   for (const t of styleClasses(p).filter((x) => x.cls?.style_options?.includes(styleOf(b, x.pick.name))))
     if (!(t.cls!.spell_choices ?? []).some((c) => c.option === styleOf(b, t.pick.name)))
       warnings.push(`${styleOf(b, t.pick.name)} (${t.pick.name}): the rules data has no spells for it to choose. Reset ${t.pick.name} on the Rules data page, or add them there.`);
+  // Eldritch Invocations: how many, and each one's prerequisites (informed, not enforced).
+  if (invocations) {
+    const { allowed, list, taken: t } = invocations;
+    const cls = t.pick.name;
+    if (list.length !== allowed)
+      warnings.push(`Eldritch Invocations: ${list.length} chosen, ${cls} ${t.pick.level} has ${allowed}${list.length < allowed ? `: choose ${allowed - list.length} more` : ": remove one"}.`);
+    list.forEach((i, n) => {
+      if (!i.rules) return warnings.push(`${i.name} isn't an invocation in the rules data.`);
+      if (i.rules.level > t.pick.level) warnings.push(`${i.name} needs ${cls} level ${i.rules.level}.`);
+      if (i.rules.requires && !list.some((x) => x.name === i.rules!.requires)) warnings.push(`${i.name} needs the ${i.rules.requires} invocation.`);
+      const before = list.slice(0, n).filter((x) => x.name === i.name);
+      if (before.length && !i.rules.repeatable) warnings.push(`${i.name} is taken twice: it can be taken only once.`);
+      if (i.rules.pick && !i.pick) warnings.push(`${i.name}: choose ${i.rules.pick === "origin_feat" ? "its Origin feat" : "its cantrip"}.`);
+      if (i.pick && before.some((x) => x.pick === i.pick)) warnings.push(`${i.name}: each one is for a different ${i.rules.pick === "origin_feat" ? "Origin feat" : "cantrip"} (${i.pick} is taken twice).`);
+    });
+    // A feat the background or species gives already (only Skilled can be taken twice).
+    const others = p.feats.slice(0, p.feats.length - p.lessons.length);
+    for (const f of p.lessons.filter((f) => f !== "Skilled" && others.includes(f)))
+      warnings.push(`${LESSONS}: you have ${f} already: choose a different Origin feat.`);
+  }
   for (const r of roles.filter((x) => !x.chosen))
     warnings.push(`Choose your ${r.f.feature} (${r.cls}): ${r.f.options.map((o) => o.name).join(" or ")}.`);
   // Spells you choose: each choice in use that isn't full, and a feat's ability not chosen.
@@ -1420,8 +1519,9 @@ export function work(b: Build, rules: Rules): Sheet {
     const have = keptPicks(c).length;
     if (have < c.rule.count) warnings.push(`${choiceName(c.rule)} (${c.from}): choose ${choiceWhat(c)}${have ? ` (${have} chosen)` : ""} (Spells you choose).`);
   }
-  for (const g of fromTwo.filter((x) => x.chosen))
-    warnings.push(`${g.name} comes from ${g.sources.join(" and ")}: it's one spell on the sheet, cast with ${g.ability ? ABILITY_NAMES[g.ability] : "the ability"} from the first. Picking a different spell gives you both.`);
+  // A spell picked that another feature gives already: the pick adds nothing.
+  for (const g of fromTwo.filter((x) => x.chosen && x.sources.some((src) => src.endsWith("your choice)"))))
+    warnings.push(`${g.name} comes from ${g.sources.join(" and ")}: it's one spell on the sheet${g.class === FEATURE ? `, cast with ${g.ability ? ABILITY_NAMES[g.ability] : "the ability"} from the first` : ""}. Picking a different spell gives you both.`);
   for (const f of featureCasting.filter((x) => !x.ability && choices.some((c) => c.source === `feat:${x.source}` && c.abilities.length)))
     warnings.push(`Choose the ability ${f.source}'s spells use (Spells you choose).`);
   if (abilitiesCheck !== "OK") warnings.push(`Ability scores: ${abilitiesCheck}.`);
@@ -1464,6 +1564,7 @@ export function work(b: Build, rules: Rules): Sheet {
     granted,
     choices,
     featureCasting,
+    invocations,
     features,
     proficiencies,
     checks: { abilities: abilitiesCheck, background: backgroundCheck, points: pointsText },
@@ -1650,6 +1751,13 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
     todo.push(`Choose a ${sub.option_label.toLowerCase()} for ${sub.name} (Spells).`);
   const moreExpertise = after.expertise.allowed - before.expertise.allowed;
   if (moreExpertise > 0) todo.push(`Expertise: choose ${moreExpertise} more of your proficient skills${cls?.expertise_options ? ` (${cls.expertise_options.join(", ")})` : ""}.`);
+  const invBefore = invocationsOf(b, parts(b, rules)), invAfter = invocationsOf(next, parts(next, rules));
+  if (invAfter?.taken.pick.name === className) {
+    // (A Warlock taken again keeps the invocations it had: they count.)
+    const more = invAfter.allowed - (invBefore ? invBefore.allowed : next.invocations.length);
+    if (more > 0) todo.push(`Choose ${more} more Eldritch Invocation${more > 1 ? "s" : ""} (${invAfter.allowed} in all).`);
+    if (invBefore?.list.length) todo.push("You can replace one of your Eldritch Invocations with another you qualify for (not one another needs).");
+  }
   for (const r of featureOptions(next, parts(next, rules)).filter((x) => x.cls === className && !x.chosen))
     todo.push(`Choose your ${r.f.feature}: ${r.f.options.map((o) => o.name).join(" or ")}.`);
   if (has("Fighting Style") && !styleOf(next, className)) todo.push(`Choose a Fighting Style for ${className}${cls?.style_options?.length ? ` (or ${cls.style_options.join(" or ")})` : ""}${chosenStyles(next, parts(next, rules)).length ? ": not one you already have" : ""}.`);

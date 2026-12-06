@@ -4,11 +4,14 @@
 
 import { useState } from "react";
 import { SrdPicker, useStatblock } from "../components/srd";
-import { Select, type Option } from "../components/ui";
+import { Markdown, Select, type Option } from "../components/ui";
 import { Icon } from "../components/icons";
-import { FEATURE, choiceName, choiceWhat, keptPicks, setChoiceAbility, setPicks, type Build, type ChoiceSlot, type Sheet, type SpellPick } from "../lib/builder";
+import {
+  FEATURE, choiceName, choiceWhat, keptPicks, setChoiceAbility, setInvocations, setPicks, spellClassOf,
+  type Build, type ChoiceSlot, type Invocation, type InvocationRules, type Rules, type Sheet, type SpellPick,
+} from "../lib/builder";
 import { ABILITY_NAMES, signed } from "../lib/util";
-import type { Ability } from "../types";
+import type { Ability, Character } from "../types";
 import type { EditBuild } from "./builder";
 import { countText, restText } from "./rules-uses";
 
@@ -142,5 +145,61 @@ function Slot({ c, onPick, onSet, showStatblock }: {
         )}
       </div>
     </div>
+  );
+}
+
+/** The Warlock's Eldritch Invocations: as many as its level allows, each with its prerequisite shown
+ *  (and warned about, not enforced), and what a repeatable one is for. */
+export function BuilderInvocations({ b, s, rules, ch, editBuild }: { b: Build; s: Sheet; rules: Rules; ch: Character; editBuild: EditBuild }) {
+  const inv = s.invocations;
+  if (!inv) return null;
+  const all = inv.taken.cls!.invocations!;
+  const cls = inv.taken.pick.name;
+  const needs = (r: InvocationRules) => [r.level > 1 && `${cls} ${r.level}+`, r.requires].filter(Boolean).join(", ");
+  const label = (r: InvocationRules) => `${r.name}${needs(r) ? ` (${needs(r)})` : ""}`;
+  const cantrips = ch.spellcasting.spells.filter((sp) => sp.level === 0 && spellClassOf(sp, s) === cls).map((sp) => sp.name);
+  const origin = rules.feats.filter((f) => f.type === "Origin").map((f) => f.name);
+  const set = (list: Invocation[]) => editBuild((x) => setInvocations(x, list));
+  const taken = (name: string) => b.invocations.some((i) => i.name === name);
+  return (
+    <section className="panel">
+      <h2>Eldritch Invocations</h2>
+      <p className="muted small">
+        {b.invocations.length} of {inv.allowed} at {cls} {inv.taken.pick.level}. When you gain a {cls} level, you can replace one with another you
+        qualify for, but not one another of yours needs. Prerequisites are shown beside each; the sheet warns when one isn't met.
+      </p>
+      <div className="choice-source">
+        {inv.list.map((i, n) => {
+          const r = i.rules;
+          const options: Option[] = all.map((x): Option => [x.name, label(x), x.name !== i.name && taken(x.name) && !x.repeatable]);
+          if (!r) options.push([i.name, `${i.name} (not in the rules data)`]);
+          const picks = [...(r?.pick === "cantrip" ? cantrips : r?.pick === "origin_feat" ? origin : [])];
+          if (i.pick && !picks.includes(i.pick)) picks.push(i.pick);
+          return (
+            <div key={`${n}:${i.name}`} className="choice-slot">
+              <div className="row gap-sm">
+                <span className="row gap-sm wrap grow">
+                <Select value={i.name} options={options} aria-label={`Invocation ${n + 1}`}
+                  onChange={(v) => set(b.invocations.map((x, j) => (j === n ? { name: v } : x)))} />
+                {r?.pick && (
+                  <Select value={i.pick ?? ""} aria-label={`${i.name}: ${r.pick === "cantrip" ? "cantrip" : "Origin feat"}`}
+                    options={[["", r.pick === "cantrip" ? "— its cantrip —" : "— its Origin feat —"], ...picks.map((x): Option => [x, x])]}
+                    onChange={(v) => set(b.invocations.map((x, j) => (j === n ? (v ? { ...x, pick: v } : { name: x.name }) : x)))} />
+                )}
+                </span>
+                <button type="button" className="icon-btn" aria-label={`Remove ${i.name}`} onClick={() => set(b.invocations.filter((_, j) => j !== n))}><Icon name="close" /></button>
+              </div>
+              {r && <details className="small"><summary>What it does</summary><Markdown source={r.text} /></details>}
+            </div>
+          );
+        })}
+        <Select value="" aria-label="Add an invocation" className="small-select"
+          options={[["", "+ Add an invocation"], ...all.map((x): Option => [x.name, label(x), taken(x.name) && !x.repeatable])]}
+          onChange={(v) => v && set([...b.invocations, { name: v }])} />
+        {inv.list.some((i) => i.rules?.pick === "cantrip") && !cantrips.length && (
+          <small className="muted">Add your {cls} cantrips under Spellcasting to choose one here.</small>
+        )}
+      </div>
+    </section>
   );
 }

@@ -637,8 +637,8 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
               <TextInput value={sp.name} onChange={(v) => set({ name: v })} placeholder="Spell name" aria-label="Spell name"
                 disabled={locked} title={locked ? "From the SRD: its name, level and list are the SRD's" : undefined} />
               {sp.srd_id && <button type="button" className="btn small" title="Read spell" aria-label="Read spell" onClick={() => showStatblock(sp.srd_id, sp.name)}><Icon name="book" /></button>}
-              {given && <span className="tag" title={`${given.always ? "Always prepared" : given.atWill ? "At will" : "Castable"}, not counted toward your prepared spells: ${given.sources.join("; ")}`}>
-                {given.atWill ? "At will" : given.always ? "Always prepared" : given.sources[0].replace(/ \(.*$/, "")}</span>}
+              {given && <span className="tag" title={`${given.always ? "Always prepared" : given.atWill ? "At will" : given.noSlot ? "Cast without a spell slot" : "Castable"}, not counted toward your prepared spells: ${given.sources.join("; ")}`}>
+                {given.atWill ? "At will" : given.noSlot ? "No slot" : given.always ? "Always prepared" : given.sources[0].replace(/ \(.*$/, "")}</span>}
             </div>,
             <Checkbox aria-label="Prepared" checked={sp.prepared} onChange={(v) => set({ prepared: v })} {...prepareLimit(sp)}
               {...(given?.always && sp.level > 0 ? { title: `Always prepared (${given.sources.join("; ")}): you can untick it, but the rules have it prepared` } : {})} />,

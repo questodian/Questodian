@@ -71,6 +71,16 @@ out, and **warnings** list anything still to choose.
     bonus (at least +1) to the Arcana and Religion, or Arcana and Nature, checks on the Skills
     panel. A Paladin's **Blessed Warrior** and a Ranger's **Druidic Warrior** are in the Fighting
     Style list; their two cantrips are chosen under Spells you choose.
+  - A Warlock chooses **Eldritch Invocations** in a panel of their own, as many as the Warlock
+    level allows (the Invocations column). Each shows its prerequisites (a Warlock level, another
+    invocation), and the sheet warns, without stopping you, when one isn't met, when one that
+    can't be repeated is taken twice, or when the count is off. Agonizing Blast, Eldritch Spear and
+    Repelling Blast each name a cantrip; Lessons of the First Ones an Origin feat, which the sheet
+    then gives you. An invocation's spell goes on the sheet tagged **No slot** (Gift of the Depths'
+    with its once-a-Long-Rest use). The SRD doesn't say which ability these spells use; they're
+    listed as Warlock spells, with Charisma. **Pact of the Tome** adds two slots under Spells you
+    choose: three cantrips and two level 1 Ritual spells, from any class's list, chosen again
+    whenever the book appears (at the end of a Short or Long Rest).
   - **+ From a feature** is for any other feature's spells (a magic item's, a homebrew feature's).
   - A character made before this gets its spells the first time it's opened; one you'd already
     added is taken as the granted one (and the sheet says so). To sync, every device needs this

@@ -273,6 +273,7 @@ const FIELD_LABELS: Record<string, string> = {
   spell_choices: "spells the player chooses",
   feature_options: "roles it chooses one of (Divine Order)",
   style_options: "Fighting Style options besides the feats",
+  invocations: "Eldritch Invocation options",
   resource: "use",
   choices: "lineages, ancestries or legacies",
   choice_label: "choice (its name)",
