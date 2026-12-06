@@ -245,7 +245,8 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
         </div>
       </div>
       <div className="table-wrap">
-        <table className="table compact ability-table">
+        {/* On a phone each ability's row stacks, its cells labelled from the head (.table.stack-rows). */}
+        <table className="table compact ability-table stack-rows">
           <thead>
             <tr><th>Ability</th><th>Base</th><th title="+2 and +1 on two of your background's abilities, or +1 on all three">Background</th><th title="Ability Score Improvements and other feats">Other +</th><th>Score</th><th>Mod</th><th>Save</th></tr>
           </thead>
@@ -253,19 +254,19 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
             {ABILITIES.map((a) => (
               <tr key={a} title={`${s.scoreHow[a]}\n${rules.ability_uses[a]}`}>
                 <th scope="row">{ABILITY_NAMES[a]}{s.spell?.ability === a && <span className="tag">Spellcasting</span>}</th>
-                <td>
+                <td data-label="Base">
                   <div className="stepper">
                     <button type="button" className="btn small" aria-label={`Lower ${ABILITY_NAMES[a]}`} disabled={!canStep(b, rules, a, -1)} onClick={() => editBuild((x) => step(x, rules, a, -1))}>−</button>
                     <strong>{b.base[a]}</strong>
                     <button type="button" className="btn small" aria-label={`Raise ${ABILITY_NAMES[a]}`} disabled={!canStep(b, rules, a, 1)} onClick={() => editBuild((x) => step(x, rules, a, 1))}>+</button>
                   </div>
                 </td>
-                <td><div className="row gap-sm nowrap" role="radiogroup" aria-label={`${ABILITY_NAMES[a]} background bonus`}>{radio(a, 2)}{radio(a, 1)}</div></td>
-                <td><NumInput className="num-input tiny" min={0} max={10} aria-label={`${ABILITY_NAMES[a]} other bonus`} value={b.other_bonus[a] ?? 0}
+                <td data-label="Background"><div className="row gap-sm nowrap" role="radiogroup" aria-label={`${ABILITY_NAMES[a]} background bonus`}>{radio(a, 2)}{radio(a, 1)}</div></td>
+                <td data-label="Other +"><NumInput className="num-input tiny" min={0} max={10} aria-label={`${ABILITY_NAMES[a]} other bonus`} value={b.other_bonus[a] ?? 0}
                   onChange={(v) => editBuild((x) => ({ ...x, other_bonus: { ...x.other_bonus, [a]: Math.max(0, v) } }))} /></td>
-                <td><strong className="score">{s.scores[a]}</strong></td>
-                <td><button type="button" className="link mod" title={`Roll ${ABILITY_NAMES[a]} check`} onClick={() => roll(d20(s.mods[a]), `${ABILITY_NAMES[a]} check`)}>{signed(s.mods[a])}</button></td>
-                <td>
+                <td data-label="Score"><strong className="score">{s.scores[a]}</strong></td>
+                <td data-label="Mod"><button type="button" className="link mod" title={`Roll ${ABILITY_NAMES[a]} check`} onClick={() => roll(d20(s.mods[a]), `${ABILITY_NAMES[a]} check`)}>{signed(s.mods[a])}</button></td>
+                <td data-label="Save">
                   <button type="button" className="link" title={s.saves.includes(a) ? "Proficient (your class)" : "Not proficient"} onClick={() => roll(d20(s.mods[a] + (s.saves.includes(a) ? s.pb : 0)), `${ABILITY_NAMES[a]} save`)}>
                     {s.saves.includes(a) && <><Icon name="check" label="Proficient" />{" "}</>}{signed(s.mods[a] + (s.saves.includes(a) ? s.pb : 0))}
                   </button>

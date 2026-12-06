@@ -184,6 +184,10 @@ textarea.mono { font-family: var(--mono); font-size: 0.88rem; }
   .table.stack-rows td { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; padding: 0; border: 0; }
   .table.stack-rows td[data-label]:not([data-label=""])::before { content: attr(data-label); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
   .table.stack-rows td.stack-end { flex: 0 0 auto; margin-left: auto; }
+  /* A row's own heading (the ability's name) on a line of its own. */
+  .table.stack-rows th[scope="row"] { flex: 1 1 100%; padding: 0; border: 0; }
+  /* A panel on the board is never wider than the screen: what's wider scrolls inside it. */
+  .spot { max-width: 100%; min-width: 0; }
 }
 /* A spell's name keeps room for itself: a tag beside it (Always prepared) moves under it when narrow. */
 .spell-name { flex-wrap: wrap; }
