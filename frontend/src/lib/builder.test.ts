@@ -480,6 +480,18 @@ describe("spells a class, subclass or species gives (always prepared)", () => {
     expect(classSpells(ch.spellcasting.spells, work(buildOf(ch), rules))[0]).toMatchObject({ cantrips: 0, prepared: 0 });
   });
 
+  it("gives a Circle of the Land Druid Natural Recovery's two uses from Druid level 6", () => {
+    const natural = (level: number) => work(as("Druid", level, "Circle of the Land"), rules).resources.filter((r) => r.name.startsWith("Natural Recovery"));
+    expect(natural(5)).toEqual([]);
+    const at7 = natural(7);
+    expect(at7.map((r) => [r.name, r.max, r.reset])).toEqual([
+      ["Natural Recovery (free Circle spell)", 1, "long"],
+      ["Natural Recovery (spell slots)", 1, "long"],
+    ]);
+    expect(at7[1].how).toContain("combined level of up to 4 (half your Druid level 7, rounded up), none of level 6 or higher");
+    expect(work(as("Druid", 7, ""), rules).resources.some((r) => r.name.startsWith("Natural Recovery"))).toBe(false);
+  });
+
   it("gives a Fiend Warlock's spells as Warlock spells, though they aren't on its list", () => {
     const fiend = as("Warlock", 5, "Fiend Patron");
     const ch = apply(blank, fiend, rules);

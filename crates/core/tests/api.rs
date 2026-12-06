@@ -369,13 +369,13 @@ async fn files_from_a_newer_version_are_refused() {
         &router,
         Method::POST,
         "/api/import",
-        Some(json!({"format": "questodian", "version": 5, "collections": {}})),
+        Some(json!({"format": "questodian", "version": 6, "collections": {}})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(error.to_string().contains("newer version"), "{error}");
     let (_, bundle) = call(&router, Method::GET, "/api/export", None).await;
-    assert_eq!(bundle["version"], 4);
+    assert_eq!(bundle["version"], 5);
 }
 
 #[tokio::test]

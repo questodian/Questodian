@@ -9,6 +9,8 @@ import { Checkbox, EmptyState, LoadError, Loading, NumInput, TextArea, TextInput
 import { useDialogs, useToast } from "../context/ui";
 import type { Rules } from "../lib/builder";
 import { setRules, useRules } from "./builder";
+import { ABILITIES, ABILITY_NAMES } from "../lib/util";
+import { GrantsEditor, GrantsView, isGrants } from "./rules-grants";
 
 const KINDS: [string, string][] = [
   ["classes", "Classes"], ["subclasses", "Subclasses"], ["species", "Species"], ["backgrounds", "Backgrounds"], ["feats", "Feats"],
@@ -219,7 +221,12 @@ function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
           <div key={k}>
             <dt>{FIELD_LABELS[k] ?? k.replace(/_/g, " ")}</dt>
             <dd>
-              {editing ? (
+              {k === "granted_spells" && isGrants(draft[k]) && isGrants(entry[k]) ? (
+                editing
+                  ? <GrantsEditor value={draft[k]} options={Array.isArray(draft.options) ? (draft.options as string[]) : []} name={FIELD_LABELS[k]}
+                      onChange={(v) => setDraft((d) => ({ ...d, [k]: v }))} />
+                  : <GrantsView grants={entry[k]} />
+              ) : editing ? (
                 <ValueEditor value={draft[k]} shape={entry[k]} name={FIELD_LABELS[k] ?? k.replace(/_/g, " ")} onChange={(v) => setDraft((d) => ({ ...d, [k]: v }))}
                   onBroken={(bad) => setBroken((s) => { const n = new Set(s); if (bad) n.add(k); else n.delete(k); return n; })} />
               ) : <ValueView value={entry[k]} />}
@@ -236,6 +243,10 @@ const FIELD_LABELS: Record<string, string> = {
   primary_abilities: "primary abilities (multiclassing needs 13)",
   primary_any: "either primary ability is enough",
   multiclass: "as a later class (multiclassing)",
+  granted_spells: "spells it gives",
+  option_label: "choice (its name)",
+  options: "choice (its options)",
+  spell_abilities: "abilities its spells can use",
 };
 
 function ValueView({ value }: { value: unknown }) {
@@ -263,7 +274,20 @@ function ValueEditor({ value, shape, name, onChange, onBroken }: {
       : <TextInput value={value} onChange={onChange} aria-label={name} />;
   }
   // A comma list for lists of names; lists with blank places (column labels) keep their positions in JSON.
-  if (Array.isArray(shape) && shape.length > 0 && shape.every((v) => typeof v === "string" && v.trim() && !v.includes(","))) {
+  if (name === FIELD_LABELS.spell_abilities) {
+    const on = Array.isArray(value) ? (value as string[]) : [];
+    return (
+      <div className="row gap wrap">
+        {ABILITIES.map((a) => (
+          <label key={a} className="row gap-sm">
+            <Checkbox checked={on.includes(a)} aria-label={`${ABILITY_NAMES[a]} for its spells`}
+              onChange={(v) => onChange(ABILITIES.filter((x) => (x === a ? v : on.includes(x))))} /> {ABILITY_NAMES[a]}
+          </label>
+        ))}
+      </div>
+    );
+  }
+  if (name === FIELD_LABELS.options || (Array.isArray(shape) && shape.length > 0 && shape.every((v) => typeof v === "string" && v.trim() && !v.includes(",")))) {
     return <ListText value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} name={name} />;
   }
   return <JsonText value={value} onChange={onChange} onBroken={onBroken} name={name} />;

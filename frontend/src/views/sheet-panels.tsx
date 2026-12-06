@@ -622,7 +622,7 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
           const cells = [
             <NumInput className="num-input tiny" min={0} max={9} aria-label="Spell level" value={sp.level} onChange={(v) => set({ level: v })}
               disabled={locked} title={locked ? "The SRD's level for this spell" : undefined} />,
-            <div className="row gap-sm">
+            <div className="row gap-sm spell-name">
               <TextInput value={sp.name} onChange={(v) => set({ name: v })} placeholder="Spell name" aria-label="Spell name"
                 disabled={locked} title={locked ? "From the SRD: its name, level and list are the SRD's" : undefined} />
               {sp.srd_id && <button type="button" className="btn small" title="Read spell" aria-label="Read spell" onClick={() => showStatblock(sp.srd_id, sp.name)}><Icon name="book" /></button>}

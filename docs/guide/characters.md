@@ -39,7 +39,14 @@ out, and **warnings** list anything still to choose.
   level each comes at). Each is marked **Always prepared** and, as the rules say, doesn't count
   toward the spells your class prepares; a class's or subclass's counts as that class's spell (it
   uses its ability), and a species' uses the ability you choose for it. Free casts (Divine Smite once
-  per Long Rest, a lineage's spells, a Forest Gnome's Speak with Animals) are added as resources.
+  per Long Rest, a lineage's spells, a Forest Gnome's Speak with Animals) are added as resources,
+  and so are a Circle of the Land Druid's two Natural Recovery uses from Druid level 6 (a Circle
+  spell without a slot, and spell slots back after a Short Rest, each once per Long Rest).
+  - The same spell from two features is listed once for each when they work differently, such as a
+    Forest Gnome Druid's Speak with Animals: as a Druid spell it uses Wisdom, and from the lineage
+    the ability you chose, with its free casts. The SRD doesn't say how two sources of one spell
+    combine; each feature sets the ability and free casts of the spell it gives, so when you cast
+    it, say which one you're using.
   - Choose the subclass from the list in the Subclass box (or type any other: a subclass that isn't
     in the [rules data](#rules-data) adds nothing, so add its spells yourself, or add it on the
     Rules data page).
@@ -139,6 +146,10 @@ array and the highest score).
 You can change any entry:
 - **Edit** an entry, change it, then **Done** to save. It asks first, because the builder uses the
   change for every character straight away.
+- The spells a class, subclass or species gives are edited as a list of features: each with the
+  level it comes at, the option it belongs to (Circle of the Land's land type), whether its spells
+  are always prepared, any free casts, and its spells (**+ Spell from SRD**, or **+ Other spell**
+  for one that isn't in the SRD).
 - **Reset** puts a changed entry back to the bundled version.
 - **+ Add** your own entries, and delete them again.
 - **Hide** an entry so the builder stops offering it (characters already using it keep it), and

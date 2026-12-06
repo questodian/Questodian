@@ -267,6 +267,14 @@ SUBCLASSES = [
     ("Wizard", "Evoker", None, []),
 ]
 
+# Uses a subclass gives, like RESOURCES (by the class's level). Natural Recovery's two parts
+# each come back on a Long Rest: a level 1+ Circle spell cast without a slot, and slots recovered
+# after a Short Rest (SRD 5.2.1, Druid level 6).
+SUBCLASS_RESOURCES = {
+    "Circle of the Land": [("Natural Recovery (free Circle spell)", {"by_level": {"6": 1}}, "none"),
+                           ("Natural Recovery (spell slots)", {"by_level": {"6": 1}}, "none")],
+}
+
 
 def lineage(feature: str, cantrips: list[str], third: str | None = None, fifth: str | None = None) -> list[tuple]:
     """A lineage's spells: its cantrips from level 1, and (Elf, Tiefling) a spell at character
@@ -322,7 +330,8 @@ def add_grants(rules: dict) -> None:
             choice["granted_spells"] = grants(LINEAGE_GRANTS.get(choice["name"], []), spells)
     rules["subclasses"] = [
         {"name": name, "class": cls, "option_label": option[0] if option else "", "options": option[1] if option else [],
-         "granted_spells": grants(rows, spells), "srd": True}
+         "granted_spells": grants(rows, spells),
+         "resources": [{"name": n, "max": m, "short_rest": r} for n, m, r in SUBCLASS_RESOURCES.get(name, [])], "srd": True}
         for cls, name, option, rows in SUBCLASSES
     ]
 

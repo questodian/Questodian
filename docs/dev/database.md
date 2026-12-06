@@ -57,6 +57,7 @@ Exports (`transfer.rs`) are JSON bundles with a format `VERSION`:
 | 2 | DM screen records, encounters on their own |
 | 3 | Characters' builder choices, rules-data edits and drawn maps |
 | 4 | The class each spell is for, and what's left of each Hit Die size (multiclassing) |
+| 5 | The spells a class, subclass or species gives: the builder's choices for them, and subclasses in rules-data edits |
 
 The app imports any version up to its own, and refuses newer ones.
 

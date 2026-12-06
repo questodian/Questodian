@@ -106,9 +106,35 @@ fn type_of(value: &Value) -> &'static str {
 /// names, Expertise by level): any keys will do, as long as the values have the right shape.
 const LOOKUPS: [&str; 5] = ["costs", "by_level", "starting_gear", "skills", "expertise"];
 /// Fields an entry may leave out.
-const OPTIONAL: [&str; 4] = ["srd", "source", "granted_spells", "spell_abilities"];
+const OPTIONAL: [&str; 5] = ["srd", "source", "granted_spells", "spell_abilities", "resources"];
 /// Fields added after edits could be saved: an edit made before them keeps the bundled entry's.
-const INHERITED: [&str; 2] = ["granted_spells", "spell_abilities"];
+const INHERITED: [&str; 3] = ["granted_spells", "spell_abilities", "resources"];
+/// Uses and free casts: the same shape wherever they are (a class's, a subclass's, a species'),
+/// so an edit may give any of them any form the bundled data uses anywhere.
+const USES: [&str; 3] = ["max", "free", "short_rest"];
+/// The forms a use's number takes (`ResourceMax` in the frontend): one of these keys each.
+const MAX_FORMS: [&str; 6] = ["column", "ability_mod", "by_level", "per_level", "fixed", "proficiency_bonus"];
+
+/// Every value the bundled data has for this field, at any depth.
+fn everywhere(field: &str) -> Vec<&'static Value> {
+    fn walk<'a>(v: &'a Value, field: &str, out: &mut Vec<&'a Value>) {
+        match v {
+            Value::Object(o) => {
+                for (k, x) in o {
+                    if k == field {
+                        out.push(x);
+                    }
+                    walk(x, field, out);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, field, out)),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    walk(bundled(), field, &mut out);
+    out
+}
 
 /// Give an edit made before the INHERITED fields existed the bundled entry's (and each of a
 /// species' lineages the bundled lineage's of that name).
@@ -135,6 +161,24 @@ fn inherit(edit: &mut Value, bundled: &Value) {
 /// builder can read it: the same kinds of value, and every field the bundled ones all have.
 /// Extra fields are fine. A whole number can stand in for a number.
 fn fits(value: &Value, examples: &[&Value], field: &str) -> std::result::Result<(), String> {
+    if USES.contains(&field) {
+        let all = everywhere(field);
+        if field == "max"
+            && let Value::Object(fields) = value
+        {
+            // Checked against the bundled ones of the same form.
+            let Some(form) = MAX_FORMS.iter().find(|f| fields.contains_key(**f)) else {
+                return Err(format!("should have one of {}", MAX_FORMS.join(", ")));
+            };
+            let same: Vec<&Value> = all.into_iter().filter(|e| e.get(*form).is_some()).collect();
+            return fits_here(value, &same, field);
+        }
+        return fits_here(value, &all, field);
+    }
+    fits_here(value, examples, field)
+}
+
+fn fits_here(value: &Value, examples: &[&Value], field: &str) -> std::result::Result<(), String> {
     if examples.is_empty() {
         return Ok(());
     }
@@ -475,6 +519,60 @@ mod tests {
         assert_eq!(got("species", "Elf")["choices"], find("species", "Elf")["choices"]);
     }
 
+    #[test]
+    fn a_subclass_edit_from_before_resources_keeps_the_bundled_ones() {
+        let mut land = bundled()["subclasses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == "Circle of the Land")
+            .unwrap()
+            .clone();
+        let bundled_uses = land["resources"].clone();
+        land.as_object_mut().unwrap().remove("resources");
+        land["option_label"] = json!("Terrain");
+        let land = check("subclasses", "Circle of the Land", Some(land)).unwrap();
+        let data = merged(&[edit("subclasses", "Circle of the Land", land)]);
+        let got = data["subclasses"].as_array().unwrap().iter().find(|e| e["name"] == "Circle of the Land").unwrap();
+        assert_eq!(got["option_label"], "Terrain");
+        assert_eq!(got["resources"], bundled_uses);
+    }
+
+    #[test]
+    fn uses_and_free_casts_take_any_form_the_data_uses() {
+        let entry = |kind: &str, name: &str| {
+            bundled()[kind].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone()
+        };
+        // Free casts as a Forest Gnome's (Proficiency Bonus) on a subclass, once a Long Rest on a species.
+        let mut fiend = entry("subclasses", "Fiend Patron");
+        fiend["granted_spells"][0]["free"] = json!({"max": {"proficiency_bonus": true}, "short_rest": "none"});
+        // A use counted like Bardic Inspiration, back on a Short Rest from level 5.
+        fiend["resources"] = json!([{"name": "Dark Luck", "max": {"ability_mod": "cha", "min": 1},
+            "short_rest": {"from_level": 5, "then": "all", "else": "none"}}]);
+        check("subclasses", "Fiend Patron", Some(fiend.clone())).unwrap();
+        let mut tiefling = entry("species", "Tiefling");
+        tiefling["granted_spells"][0]["free"] = json!({"max": {"fixed": 1}, "short_rest": "none"});
+        check("species", "Tiefling", Some(tiefling)).unwrap();
+        // But each form must be whole, and one of the forms.
+        fiend["resources"][0]["max"] = json!({"ability_mod": "cha"});
+        assert!(
+            check("subclasses", "Fiend Patron", Some(fiend.clone()))
+                .unwrap_err()
+                .to_string()
+                .contains("min is missing")
+        );
+        fiend["resources"][0]["max"] = json!({"uses": 2});
+        assert!(
+            check("subclasses", "Fiend Patron", Some(fiend.clone()))
+                .unwrap_err()
+                .to_string()
+                .contains("should have one of")
+        );
+        fiend["resources"][0]["max"] = json!({"fixed": 1});
+        fiend["resources"][0]["short_rest"] = json!({"from_level": 5});
+        assert!(check("subclasses", "Fiend Patron", Some(fiend)).unwrap_err().to_string().contains("then is missing"));
+    }
+
     /// Every spell a class, subclass, species or lineage grants is the SRD's (SRD 5.2.1), read from
     /// the SRD's own words independently of the build script: each subclass's spell table row for
     /// row, each class feature's text, each lineage's row of its table (or its paragraph). And the
@@ -683,5 +781,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn subclass_resources_are_srd_features() {
+        use crate::schemas::Edition;
+        // Each use a subclass gives is a feature of its class's text, at the level it starts from,
+        // back on a Long Rest only (short_rest "none") when the feature says so.
+        let mut found = 0;
+        for sub in bundled()["subclasses"].as_array().unwrap() {
+            let class = sub["class"].as_str().unwrap();
+            let text =
+                crate::srd::get(Edition::E2024, &format!("classes/{}", class.to_lowercase())).unwrap().body.unwrap();
+            for r in sub["resources"].as_array().unwrap() {
+                let name = r["name"].as_str().unwrap();
+                let feature = name.split(" (").next().unwrap();
+                let levels = r["max"]["by_level"].as_object().expect("by the class's level");
+                let from = levels.keys().map(|k| k.parse::<u32>().unwrap()).min().unwrap();
+                let heading = format!("#### Level {from}: {feature}\n");
+                let start = text.find(&heading).unwrap_or_else(|| panic!("{name}: no {heading:?} in {class}"));
+                let rest = &text[start + heading.len()..];
+                let body = &rest[..rest.find("\n#").unwrap_or(rest.len())];
+                if r["short_rest"] == "none" {
+                    assert!(
+                        body.contains("until you finish a Long Rest") || body.contains("finish a Long Rest before"),
+                        "{name}"
+                    );
+                }
+                found += 1;
+            }
+        }
+        assert!(found > 0);
     }
 }

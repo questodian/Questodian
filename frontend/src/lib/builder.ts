@@ -85,6 +85,8 @@ export interface SubclassRules {
   option_label: string;
   options: string[];
   granted_spells: GrantRules[];
+  /** Uses it gives (Natural Recovery), by the class's level like the class's own. */
+  resources: ClassRules["resources"];
   srd?: boolean;
   source?: Source;
 }
@@ -990,7 +992,7 @@ export function work(b: Build, rules: Rules): Sheet {
   // (2024: each class's Channel Divinity is "this class's", used for its own effects), so each
   // is named with its class.
   const resources: BuiltResource[] = [];
-  const fromClasses = taken.flatMap((t) => (t.cls?.resources ?? []).map((r) => ({ r, t })));
+  const fromClasses = taken.flatMap((t) => [...(t.cls?.resources ?? []), ...(t.sub?.resources ?? [])].map((r) => ({ r, t })));
   for (const { r, t } of fromClasses) {
     const max = resourceMax(r.max, t.pick.level, t.row, mods, pb);
     if (max <= 0) continue;
@@ -1179,9 +1181,14 @@ function resourceHow(max: ResourceMax, name: string, value: number, level: numbe
   if ("ability_mod" in max) return `${name}: uses = ${ABILITY_NAMES[max.ability_mod]} modifier ${signed(mods[max.ability_mod])} (at least ${max.min})`;
   if ("per_level" in max) return `${name}: pool = ${max.per_level} × ${cls ? `${cls.name} ` : ""}level ${level}`;
   if ("proficiency_bonus" in max) return `${name}: uses = Proficiency Bonus ${signed(pb)}`;
-  if ("fixed" in max) return name === "Arcane Recovery"
-    ? `${name}: once a day after a Short Rest, regain spell slots totalling up to half your Wizard level (rounded up), none 6th level or higher`
-    : `${name}: ${value}`;
+  // Recovering slots after a Short Rest (Wizard, Circle of the Land): up to half the class level.
+  if (/^(Arcane Recovery|Natural Recovery \(spell slots\))/.test(name)) {
+    return `${name}: once per Long Rest, when you finish a Short Rest, recover expended spell slots with a combined level of up to ${Math.ceil(level / 2)} (half your ${cls?.name ?? "class"} level ${level}, rounded up), none of level 6 or higher`;
+  }
+  if (name.startsWith("Natural Recovery (free Circle spell)")) {
+    return `${name}: once per Long Rest, cast one of your level 1+ Circle of the Land spells without a spell slot`;
+  }
+  if ("fixed" in max) return `${name}: ${value}`;
   return `${name}: ${value}, from the ${cls?.name ?? "class"} level table`;
 }
 
