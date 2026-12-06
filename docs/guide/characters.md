@@ -65,6 +65,12 @@ out, and **warnings** list anything still to choose.
   - From Bard level 10 (Magical Secrets), **+ Bard spell** offers the Cleric, Druid and Wizard
     lists as well; those spells count as Bard spells. Cantrips still come from the Bard list, and
     the sheet notes any spell that's on none of a class's lists.
+  - A Cleric chooses a **Divine Order** and a Druid a **Primal Order** in the header (a Cleric or
+    Druid taken as a later class too). Protector and Warden add their armor and Martial weapons
+    training; Thaumaturge and Magician add one cantrip to the class's number and their Wisdom
+    bonus (at least +1) to the Arcana and Religion, or Arcana and Nature, checks on the Skills
+    panel. A Paladin's **Blessed Warrior** and a Ranger's **Druidic Warrior** are in the Fighting
+    Style list; their two cantrips are chosen under Spells you choose.
   - **+ From a feature** is for any other feature's spells (a magic item's, a homebrew feature's).
   - A character made before this gets its spells the first time it's opened; one you'd already
     added is taken as the granted one (and the sheet says so). To sync, every device needs this

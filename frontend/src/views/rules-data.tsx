@@ -271,6 +271,8 @@ const FIELD_LABELS: Record<string, string> = {
   resources: "uses",
   spell_lists: "other lists its spells can come from",
   spell_choices: "spells the player chooses",
+  feature_options: "roles it chooses one of (Divine Order)",
+  style_options: "Fighting Style options besides the feats",
   resource: "use",
   choices: "lineages, ancestries or legacies",
   choice_label: "choice (its name)",

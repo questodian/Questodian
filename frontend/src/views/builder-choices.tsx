@@ -6,7 +6,7 @@ import { useState } from "react";
 import { SrdPicker, useStatblock } from "../components/srd";
 import { Select, type Option } from "../components/ui";
 import { Icon } from "../components/icons";
-import { FEATURE, choiceWhat, keptPicks, setChoiceAbility, setPicks, type Build, type ChoiceSlot, type Sheet, type SpellPick } from "../lib/builder";
+import { FEATURE, choiceName, choiceWhat, keptPicks, setChoiceAbility, setPicks, type Build, type ChoiceSlot, type Sheet, type SpellPick } from "../lib/builder";
 import { ABILITY_NAMES, signed } from "../lib/util";
 import type { Ability } from "../types";
 import type { EditBuild } from "./builder";
@@ -87,16 +87,16 @@ export function BuilderChoices({ b, s, editBuild }: { b: Build; s: Sheet; editBu
         </div>
       )}
       {picking && (
-        <SrdPicker category="spells" edition="2024" title={`${picking.rule.feature}: choose ${choiceWhat(picking)}`}
+        <SrdPicker category="spells" edition="2024" title={`${choiceName(picking.rule)}: choose ${choiceWhat(picking)}`}
           className={picking.rule.lists.join("|") || undefined} onlyClassFixed={picking.rule.lists.length > 0}
           maxLevel={picking.maxLevel} filters={filtersOf(picking)} onClose={() => setPicking(null)}
-          note={picking.rule.spellbook ? "It must be a spell in your spellbook." : undefined}
+          note={`Choose ${picking.rule.count}; click one to add it.${picking.rule.spellbook ? " It must be a spell in your spellbook." : ""}`}
           refuse={(e) => {
             const now = s.choices.find((c) => c.source === picking.source && c.key === picking.key) ?? picking;
             const level = Number(e.data.level) || 0;
             if (now.picks.some((p) => p.srd_id === e.id)) return `${e.name} is chosen already`;
-            if (level < now.rule.min_level) return `${now.rule.feature} takes spells of level ${now.rule.min_level} or higher`;
-            if (keptPicks(now).length >= now.rule.count) return `${now.rule.feature} takes ${now.rule.count}: remove one first`;
+            if (level < now.rule.min_level) return `${choiceName(now.rule)} takes spells of level ${now.rule.min_level} or higher`;
+            if (keptPicks(now).length >= now.rule.count) return `${choiceName(now.rule)} takes ${now.rule.count}: remove one first`;
             return null;
           }}
           onPick={(e) => editBuild((x) => {
@@ -122,7 +122,7 @@ function Slot({ c, onPick, onSet, showStatblock }: {
   return (
     <div className={`choice-slot${c.active ? "" : " muted"}`}>
       <div>
-        <strong>{c.rule.feature}</strong>: {choiceWhat(c)}.
+        <strong>{choiceName(c.rule)}</strong>: {choiceWhat(c)}.
         {!c.active && <> From {c.owner === FEATURE ? "level" : `${c.owner} level`} {c.rule.level}.</>}
         {c.rule.replaces && <> Instead of {c.rule.replaces}, if you like.</>}
       </div>

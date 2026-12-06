@@ -56,6 +56,10 @@ export interface ClassRules {
   spell_lists?: { feature: string; level: number; lists: string[] }[];
   /** Spells the class lets the player choose (Mystic Arcanum, Spell Mastery, Signature Spells). */
   spell_choices?: SpellChoiceRules[];
+  /** Roles it chooses one of at a level (Divine Order: Protector or Thaumaturge). */
+  feature_options?: FeatureOptions[];
+  /** Fighting Style choices besides the Fighting Style feats (the Paladin's Blessed Warrior). */
+  style_options?: string[];
   fighting_style_level: number | null;
   starting_gear: Record<string, GearLine[]>;
   levels: LevelRow[];
@@ -69,6 +73,19 @@ export interface ClassRules {
   granted_spells?: GrantRules[];
   srd?: boolean;
   source?: Source;
+}
+/** A role a class chooses one of (SRD 5.2.1, Divine Order and Primal Order), and what each gives. */
+export interface FeatureOptions { feature: string; level: number; options: FeatureOption[] }
+export interface FeatureOption {
+  name: string;
+  text: string;
+  martial_weapons: boolean;
+  /** Armor training it adds ("heavy", "medium"), or "". */
+  armor: "" | "light" | "medium" | "heavy";
+  /** Cantrips it adds to the class's number (Thaumaturge: one more Cleric cantrip). */
+  extra_cantrips: number;
+  /** A bonus to these skills' checks: the ability's modifier, at least `min`. */
+  check_bonus: { skills: string[]; ability: Ability; min: number } | null;
 }
 /** Spells a class, subclass, species or lineage gives from a level on (the class's level for a
  *  class or subclass, the character's for a species): always prepared, not counted toward what a
@@ -110,6 +127,8 @@ export interface SpellChoiceRules {
   change: "level" | "long_rest" | "rest" | "never";
   /** A spell the same entry gives that the choice stands in for (the High Elf's Prestidigitation), or "". */
   replaces: string;
+  /** The Fighting Style option it comes with (Blessed Warrior), or "" (none). */
+  option?: string;
 }
 export interface SubclassRules {
   name: string;
@@ -255,6 +274,8 @@ export interface Build {
   made?: Made;
   /** A subclass's option, by class (Circle of the Land's land type: "Arid"). */
   spell_options: Record<string, string>;
+  /** Each class's role chosen (Divine Order: "Protector"), by class, then by feature. */
+  feature_options: Record<string, Record<string, string>>;
   /** The ability the species' spells use (Elf, Gnome, Tiefling: the player chooses). */
   spell_ability: Ability | "";
   /** The spells the player chose for a feature (and, for a feat, the ability they use), by source:
@@ -295,6 +316,9 @@ export function choiceWhat(c: ChoiceSlot): string {
   const extra = [r.ritual && "with the Ritual tag", r.casting_time && `cast as ${/^[aeiou]/i.test(r.casting_time) ? "an" : "a"} ${r.casting_time}`, r.spellbook && "from your spellbook"].filter(Boolean).join(", ");
   return `${n === 1 ? (/^[aeiou]/i.test(kind) ? "an" : "a") : n} ${kind}${lists}${extra ? `, ${extra}` : ""}`;
 }
+
+/** A choice's name for people: its Fighting Style option's (Blessed Warrior), or its feature's. */
+export const choiceName = (r: SpellChoiceRules) => r.option || r.feature;
 
 /** The build with a choice's picks set (an empty list clears them). */
 export function setPicks(b: Build, source: string, key: string, picks: SpellPick[]): Build {
@@ -381,6 +405,9 @@ export function buildOf(ch: Character): Build {
     extra_hp: Number(b.extra_hp) || 0,
     level_log: [...(b.level_log ?? [])],
     spell_options: { ...(b.spell_options && typeof b.spell_options === "object" ? b.spell_options : {}) },
+    feature_options: Object.fromEntries(Object.entries(b.feature_options && typeof b.feature_options === "object" ? b.feature_options : {})
+      .filter(([, v]) => !!v && typeof v === "object" && !Array.isArray(v))
+      .map(([k, v]) => [k, Object.fromEntries(Object.entries(v as object).filter(([, x]) => typeof x === "string"))])),
     spell_ability: ABILITIES.includes(b.spell_ability as Ability) ? b.spell_ability as Ability : "",
     choices: choicesOf(b.choices),
     made: b.made,
@@ -527,6 +554,20 @@ export const chosenStyles = (b: Build, p: Parts) => styleClasses(p).map((t) => s
 export const setStyle = (b: Build, cls: string, style: string): Build =>
   ({ ...b, fighting_styles: { ...b.fighting_styles, [cls]: style } });
 
+/** Each class's roles it has reached (Divine Order), with the option chosen (undefined: none yet). */
+export function featureOptions(b: Build, p: Parts): { cls: string; f: FeatureOptions; chosen?: FeatureOption }[] {
+  return p.taken.flatMap((t) => (t.cls?.feature_options ?? []).filter((f) => t.pick.level >= f.level)
+    .map((f) => ({ cls: t.pick.name, f, chosen: f.options.find((o) => o.name === b.feature_options[t.pick.name]?.[f.feature]) })));
+}
+
+/** The build with a class's role set ("" clears it). */
+export function setFeatureOption(b: Build, cls: string, feature: string, option: string): Build {
+  const mine = { ...b.feature_options[cls] };
+  if (option) mine[feature] = option;
+  else delete mine[feature];
+  return { ...b, feature_options: { ...b.feature_options, [cls]: mine } };
+}
+
 /** The build without one of its later classes: its levels come off, and its Fighting Style. */
 export function removeClass(b: Build, i: number): Build {
   if (i <= 0 || i >= b.classes.length) return b;
@@ -535,7 +576,9 @@ export function removeClass(b: Build, i: number): Build {
   // Its spell choices go with it (its subclass's are kept, unused, in case it comes back).
   const choices = { ...b.choices };
   delete choices[`class:${b.classes[i].name}`];
-  return { ...withClasses(b, b.classes.filter((_, j) => j !== i)), fighting_styles: styles, choices };
+  const options = { ...b.feature_options };
+  delete options[b.classes[i].name];
+  return { ...withClasses(b, b.classes.filter((_, j) => j !== i)), fighting_styles: styles, choices, feature_options: options };
 }
 export const needsLineage = (p: Parts) => (p.species?.choices?.length ?? 0) > 1;
 
@@ -691,7 +734,8 @@ export interface Sheet {
   scoreHow: Record<Ability, string>;
   saves: Ability[];
   /** Proficiency for every skill (by key), and where it comes from. */
-  skills: Record<string, { prof: SkillProficiency; from: string; bonus: number }>;
+  /** `extra`: what else is in the bonus, if anything ("Thaumaturge +1"). */
+  skills: Record<string, { prof: SkillProficiency; from: string; bonus: number; extra?: string; extraBonus?: number }>;
   skillPicks: { used: number; allowed: number; text: string; ok: boolean };
   /** Expertise: how many are allowed at this level, and on which skills (null: any proficient one). */
   expertise: { used: number; allowed: number; options: string[] | null; text: string; ok: boolean };
@@ -805,7 +849,8 @@ function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number
   const light = hasProperty(w, "Light");
   const finesse = hasProperty(w, "Finesse");
   // Martial weapons can also come from a class taken later (Multiclassing: Fighter, Paladin...).
-  const martialFrom = p.taken.find((t) => !t.first && t.cls?.multiclass?.martial_weapons);
+  // And from a role (Divine Order's Protector), whichever class it's in.
+  const martialFrom = p.taken.find((t) => !t.first && t.cls?.multiclass?.martial_weapons) || featureOptions(b, p).some((o) => o.chosen?.martial_weapons);
   const proficient = rule === "All" || w.category === "Simple" || (rule === "Monk" && light) || (rule === "Rogue" && (light || finesse))
     || !!p.cls?.extra_weapons?.includes(w.name) || (!!martialFrom && w.category === "Martial");
   const monkWeapon = martialArts(b, p) && w.kind === "Melee" && (w.category === "Simple" || light);
@@ -900,6 +945,7 @@ export function work(b: Build, rules: Rules): Sheet {
   const sc = scores(b, rules);
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, modOf(sc[a])])) as Record<Ability, number>;
   const styles = chosenStyles(b, p);
+  const roles = featureOptions(b, p);
   const S = signed;
   const named = (t: Taken) => `${t.pick.name} ${t.pick.level}`;
   const classText = taken.map(named).join(" / ");
@@ -923,6 +969,17 @@ export function work(b: Build, rules: Rules): Sheet {
     const prof: SkillProficiency = expert ? "expertise" : fromBg || picked ? "proficient" : jack ? "half" : "none";
     const bonus = mods[ab] + (prof === "expertise" ? 2 * pb : prof === "proficient" ? pb : prof === "half" ? Math.floor(pb / 2) : 0);
     skills[key] = { prof, from: fromBg ? "Background" : picked ? "Your pick" : "", bonus };
+  }
+  // A role's bonus to some skills' checks (Thaumaturge: Wisdom modifier, at least +1, to Arcana and Religion).
+  for (const r of roles) {
+    const cb = r.chosen?.check_bonus;
+    for (const name of cb?.skills ?? []) {
+      const x = skills[skillKey(name)];
+      if (!x) continue;
+      x.bonus += Math.max(cb!.min, mods[cb!.ability]);
+      x.extraBonus = (x.extraBonus ?? 0) + Math.max(cb!.min, mods[cb!.ability]);
+      x.extra = [x.extra, `${r.chosen!.name} +${Math.max(cb!.min, mods[cb!.ability])}`].filter(Boolean).join(", ");
+    }
   }
   const skilled = hasFeat(p, "Skilled");
   // A class taken later may give a skill: from its own list (Ranger, Rogue) or any (Bard).
@@ -983,10 +1040,12 @@ export function work(b: Build, rules: Rules): Sheet {
     + (keenMissing ? ` The ${species!.name}'s skill must be one of ${species!.extra_skill_options!.join(", ")}.` : "");
 
   // Training: the starting class's, plus what each later class gives (Multiclassing).
+  // And a role's (Divine Order's Protector: Heavy armor).
+  const roleArmor = (a: FeatureOption["armor"]) => roles.some((r) => r.chosen?.armor === a);
   const trained = cls ? {
-    light: cls.armor_training.light || added.some((t) => t.cls?.multiclass?.armor_training.light),
-    medium: cls.armor_training.medium || added.some((t) => t.cls?.multiclass?.armor_training.medium),
-    heavy: cls.armor_training.heavy || added.some((t) => t.cls?.multiclass?.armor_training.heavy),
+    light: cls.armor_training.light || added.some((t) => t.cls?.multiclass?.armor_training.light) || roleArmor("light"),
+    medium: cls.armor_training.medium || added.some((t) => t.cls?.multiclass?.armor_training.medium) || roleArmor("medium"),
+    heavy: cls.armor_training.heavy || added.some((t) => t.cls?.multiclass?.armor_training.heavy) || roleArmor("heavy"),
     shield: cls.armor_training.shield || added.some((t) => t.cls?.multiclass?.armor_training.shield),
   } : undefined;
 
@@ -1080,7 +1139,8 @@ export function work(b: Build, rules: Rules): Sheet {
   const dark = Math.max(species?.darkvision ?? 0, lineage?.darkvision ?? 0);
   const darkHow = dark ? `${species?.name} Darkvision: within ${dark} ft you see dim light as bright and darkness as dim (shades of grey).` : "No Darkvision: you need light to see.";
 
-  const perception = skills.perception?.bonus ?? mods.wis;
+  // A role's bonus is to checks only: not passive scores.
+  const perception = (skills.perception?.bonus ?? mods.wis) - (skills.perception?.extraBonus ?? 0);
   const ppHow = `Passive Perception ${10 + perception} = 10 + your Perception bonus ${S(perception)} (Wis ${S(mods.wis)}${perception !== mods.wis ? " + proficiency" : ""}). The DM uses it to see if you notice things without rolling.`;
 
   // Spellcasting, class by class: each uses its own ability, and prepares its own spells.
@@ -1090,7 +1150,8 @@ export function work(b: Build, rules: Rules): Sheet {
     const own = (t.row?.slots ?? []).reduce((h, n, k) => (n > 0 ? k + 1 : h), 0);
     const opened = (t.cls!.spell_lists ?? []).filter((l) => t.pick.level >= l.level);
     return {
-      name: t.pick.name, level: t.pick.level, ability: sa, dc, attack, cantrips: t.row?.cantrips ?? 0, prepared: t.row?.prepared ?? 0,
+      name: t.pick.name, level: t.pick.level, ability: sa, dc, attack, cantrips: (t.row?.cantrips ?? 0) + roles.filter((r) => r.cls === t.pick.name).reduce((n, r) => n + (r.chosen?.extra_cantrips ?? 0), 0),
+      prepared: t.row?.prepared ?? 0,
       highest: Math.max(own, t.row?.pact_level ?? 0),
       lists: [t.pick.name, ...opened.flatMap((l) => l.lists).filter((l) => l !== t.pick.name)].filter((l, i, all) => all.indexOf(l) === i),
       listsFrom: opened.map((l) => l.feature),
@@ -1192,15 +1253,16 @@ export function work(b: Build, rules: Rules): Sheet {
   const picksOf = (source: string, key: string) => b.choices[source]?.spells?.[key] ?? [];
   const choose = (source: string, from: string, rules: SpellChoiceRules[] | undefined, owner: string, ability: Ability | null,
     reached: (r: SpellChoiceRules) => boolean, at: { level: number; row?: LevelRow; cls?: ClassRules; caster?: number; abilities?: Ability[] }) => {
-    for (const r of rules ?? []) {
+    // One that comes with a Fighting Style option is there only while that option is chosen.
+    for (const r of (rules ?? []).filter((x) => !x.option || styleOf(b, owner) === x.option)) {
       const maxLevel = r.up_to_slots ? Math.min(r.max_level, at.caster ?? 0) : r.max_level;
       const slot: ChoiceSlot = { source, key: r.key, from, rule: r, owner, ability, abilities: at.abilities ?? [], maxLevel, picks: picksOf(source, r.key), active: reached(r) };
       choices.push(slot);
       if (!slot.active) continue;
       const kept = keptPicks(slot);
       if (kept.length) {
-        grant({ feature: r.feature, level: r.level, spells: kept, option: "", always_prepared: r.always_prepared, free: r.free }, owner, ability,
-          `${r.feature} (${from}, your choice)`, at.level, at.row, at.cls, { atWill: r.at_will, chosen: true });
+        grant({ feature: choiceName(r), level: r.level, spells: kept, option: "", always_prepared: r.always_prepared, free: r.free }, owner, ability,
+          `${choiceName(r)} (${from}, your choice)`, at.level, at.row, at.cls, { atWill: r.at_will, chosen: true });
       }
     }
   };
@@ -1284,8 +1346,11 @@ export function work(b: Build, rules: Rules): Sheet {
     .map(([n, text]) => `${text} (${n})`);
   const armorWords = (a: MulticlassRules["armor_training"]) => [a.light && "Light", a.medium && "Medium", a.heavy && "Heavy", a.shield && "Shields"].filter(Boolean).join(", ");
   const proficiencies: Character["proficiencies"] = {
-    armor: [cls?.armor_text ?? "", ...fromLater((m) => armorWords(m.armor_training))].filter((x) => x && x !== "—" && x !== "None").join("; ") || (cls?.armor_text ?? ""),
-    weapons: [cls?.weapons_text ?? "", ...fromLater((m) => (m.martial_weapons ? "Martial weapons" : ""))].filter(Boolean).join("; "),
+    armor: [cls?.armor_text ?? "", ...fromLater((m) => armorWords(m.armor_training)),
+      ...roles.filter((r) => r.chosen?.armor).map((r) => `${r.chosen!.armor[0].toUpperCase()}${r.chosen!.armor.slice(1)} armor (${r.chosen!.name})`)]
+      .filter((x) => x && x !== "—" && x !== "None").join("; ") || (cls?.armor_text ?? ""),
+    weapons: [cls?.weapons_text ?? "", ...fromLater((m) => (m.martial_weapons ? "Martial weapons" : "")),
+      ...roles.filter((r) => r.chosen?.martial_weapons).map((r) => `Martial weapons (${r.chosen!.name})`)].filter(Boolean).join("; "),
     // Each tool once (a Rogue with the Wayfarer background has Thieves' Tools from both).
     tools: [...new Set([cls?.tools_text && cls.tools_text !== "—" ? cls.tools_text : "", ...fromLater((m) => m.tools_text), background?.tool ?? ""]
       .filter(Boolean))].join(", "),
@@ -1343,11 +1408,17 @@ export function work(b: Build, rules: Rules): Sheet {
   // Magic Initiate can be taken again only with another list, which is another feat here.
   if (species?.extra_origin_feat && b.human_feat && b.human_feat === background?.feat && b.human_feat !== "Skilled")
     warnings.push(`Your background already gives ${b.human_feat}: pick a different extra feat (only Skilled can be taken twice; Magic Initiate again with another list).`);
+  // A Fighting Style option whose spells the rules data doesn't have (an edit from before them).
+  for (const t of styleClasses(p).filter((x) => x.cls?.style_options?.includes(styleOf(b, x.pick.name))))
+    if (!(t.cls!.spell_choices ?? []).some((c) => c.option === styleOf(b, t.pick.name)))
+      warnings.push(`${styleOf(b, t.pick.name)} (${t.pick.name}): the rules data has no spells for it to choose. Reset ${t.pick.name} on the Rules data page, or add them there.`);
+  for (const r of roles.filter((x) => !x.chosen))
+    warnings.push(`Choose your ${r.f.feature} (${r.cls}): ${r.f.options.map((o) => o.name).join(" or ")}.`);
   // Spells you choose: each choice in use that isn't full, and a feat's ability not chosen.
   // (One that stands in for a spell given, the High Elf's, is optional.)
   for (const c of choices.filter((x) => x.active && !x.rule.replaces)) {
     const have = keptPicks(c).length;
-    if (have < c.rule.count) warnings.push(`${c.rule.feature} (${c.from}): choose ${choiceWhat(c)}${have ? ` (${have} chosen)` : ""} (Spells you choose).`);
+    if (have < c.rule.count) warnings.push(`${choiceName(c.rule)} (${c.from}): choose ${choiceWhat(c)}${have ? ` (${have} chosen)` : ""} (Spells you choose).`);
   }
   for (const g of fromTwo.filter((x) => x.chosen))
     warnings.push(`${g.name} comes from ${g.sources.join(" and ")}: it's one spell on the sheet, cast with ${g.ability ? ABILITY_NAMES[g.ability] : "the ability"} from the first. Picking a different spell gives you both.`);
@@ -1579,7 +1650,9 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
     todo.push(`Choose a ${sub.option_label.toLowerCase()} for ${sub.name} (Spells).`);
   const moreExpertise = after.expertise.allowed - before.expertise.allowed;
   if (moreExpertise > 0) todo.push(`Expertise: choose ${moreExpertise} more of your proficient skills${cls?.expertise_options ? ` (${cls.expertise_options.join(", ")})` : ""}.`);
-  if (has("Fighting Style") && !styleOf(next, className)) todo.push(`Choose a Fighting Style for ${className}${chosenStyles(next, parts(next, rules)).length ? ": not one you already have" : ""}.`);
+  for (const r of featureOptions(next, parts(next, rules)).filter((x) => x.cls === className && !x.chosen))
+    todo.push(`Choose your ${r.f.feature}: ${r.f.options.map((o) => o.name).join(" or ")}.`);
+  if (has("Fighting Style") && !styleOf(next, className)) todo.push(`Choose a Fighting Style for ${className}${cls?.style_options?.length ? ` (or ${cls.style_options.join(" or ")})` : ""}${chosenStyles(next, parts(next, rules)).length ? ": not one you already have" : ""}.`);
   const casterBefore = before.casters.find((c) => c.name === className);
   const casterAfter = after.casters.find((c) => c.name === className);
   if (casterAfter && casterAfter.cantrips > (casterBefore?.cantrips ?? 0)) todo.push(`Learn ${casterAfter.cantrips - (casterBefore?.cantrips ?? 0)} new ${className} cantrip(s).`);
@@ -1588,10 +1661,10 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
   // Spells you choose: new choices, and those a new level lets the player swap one of.
   const was = (c: ChoiceSlot) => before.choices.find((x) => x.source === c.source && x.key === c.key);
   for (const c of after.choices.filter((x) => x.active && !was(x)?.active && !x.rule.replaces && keptPicks(x).length < x.rule.count))
-    todo.push(`${c.rule.feature}: choose ${choiceWhat(c)} (Spells you choose).`);
+    todo.push(`${choiceName(c.rule)}: choose ${choiceWhat(c)} (Spells you choose).`);
   const swaps = after.choices.filter((c) => c.active && was(c)?.active && c.rule.change === "level" && keptPicks(c).length
     && (c.owner === className || c.source.startsWith("feat:")));
-  for (const f of [...new Set(swaps.map((c) => c.rule.feature))])
+  for (const f of [...new Set(swaps.map((c) => choiceName(c.rule)))])
     todo.push(`You can replace one of your ${f} spells with another that fits (Spells you choose).`);
   todo.push(`Read the details of each new feature in the reference (${className}${classNow > 1 || b.classes.length > 1 || isNew ? ` ${classNow}` : ""}).`);
   const entry: LevelLogEntry = { date: new Date().toISOString().slice(0, 10), level: next.level, hp, gained, todo, class: `${className} ${classNow}` };

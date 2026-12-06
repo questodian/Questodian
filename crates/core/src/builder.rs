@@ -108,10 +108,29 @@ fn type_of(value: &Value) -> &'static str {
 /// names, Expertise by level): any keys will do, as long as the values have the right shape.
 const LOOKUPS: [&str; 5] = ["costs", "by_level", "starting_gear", "skills", "expertise"];
 /// Fields an entry may leave out.
-const OPTIONAL: [&str; 7] =
-    ["srd", "source", "granted_spells", "spell_abilities", "resources", "spell_lists", "spell_choices"];
+const OPTIONAL: [&str; 10] = [
+    "srd",
+    "source",
+    "granted_spells",
+    "spell_abilities",
+    "resources",
+    "spell_lists",
+    "spell_choices",
+    "feature_options",
+    "style_options",
+    // A spell choice's Fighting Style option: added after spell choices could be edited.
+    "option",
+];
 /// Fields added after edits could be saved: an edit made before them keeps the bundled entry's.
-const INHERITED: [&str; 5] = ["granted_spells", "spell_abilities", "resources", "spell_lists", "spell_choices"];
+const INHERITED: [&str; 7] = [
+    "granted_spells",
+    "spell_abilities",
+    "resources",
+    "spell_lists",
+    "spell_choices",
+    "feature_options",
+    "style_options",
+];
 /// Uses and free casts: the same shape wherever they are (a class's, a subclass's, a species'),
 /// so an edit may give any of them any form the bundled data uses anywhere.
 const USES: [&str; 3] = ["max", "free", "short_rest"];
@@ -907,6 +926,10 @@ mod tests {
                 "never" => assert!(!has("replace"), "{key}: change"),
                 other => panic!("{key}: change {other}"),
             }
+            // One that comes with a Fighting Style option (Blessed Warrior) is that option's.
+            if let Some(option) = c["option"].as_str().filter(|s| !s.is_empty()) {
+                assert!(has(&format!("**_{option}._**")), "{key}: option {option}");
+            }
             if let Some(spell) = c["replaces"].as_str().filter(|s| !s.is_empty()) {
                 assert!(has(&format!("_{spell}_")), "{key}: replaces {spell}");
             }
@@ -975,7 +998,86 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 15);
+        assert_eq!(checked, 17);
+    }
+
+    #[test]
+    fn a_spell_choice_edit_from_before_options_is_kept() {
+        let mut warlock =
+            bundled()["classes"].as_array().unwrap().iter().find(|e| e["name"] == "Warlock").unwrap().clone();
+        for c in warlock["spell_choices"].as_array_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("option");
+        }
+        warlock["hit_die"] = json!(12);
+        check("classes", "Warlock", Some(warlock)).unwrap();
+    }
+
+    #[test]
+    fn feature_options_match_the_srd() {
+        use crate::schemas::Edition;
+        let data = bundled();
+        let mut checked = 0;
+        for class in data["classes"].as_array().unwrap() {
+            let cname = name_of(class);
+            let text =
+                crate::srd::get(Edition::E2024, &format!("classes/{}", cname.to_lowercase())).unwrap().body.unwrap();
+            for f in class["feature_options"].as_array().unwrap() {
+                let heading = format!("#### Level {}: {}\n", f["level"], f["feature"].as_str().unwrap());
+                let at = text.find(&heading).unwrap_or_else(|| panic!("{cname}: {heading}"));
+                let rest = &text[at + heading.len()..];
+                let passage = &rest[..rest.find("\n#").unwrap_or(rest.len())];
+                for o in f["options"].as_array().unwrap() {
+                    let name = o["name"].as_str().unwrap();
+                    let start = passage.find(&format!("**_{name}._** ")).unwrap_or_else(|| panic!("{cname}: {name}"));
+                    let para = &passage[start..];
+                    let para = &para[..para.find('\n').unwrap_or(para.len())];
+                    // The text is the SRD's, word for word, and each number is read from it.
+                    assert!(para.ends_with(o["text"].as_str().unwrap()), "{cname} {name}: text");
+                    assert_eq!(
+                        o["martial_weapons"] == true,
+                        para.contains("proficiency with Martial weapons"),
+                        "{name}"
+                    );
+                    let armor = o["armor"].as_str().unwrap();
+                    assert_eq!(!armor.is_empty(), para.contains("armor"), "{name}: armor");
+                    if !armor.is_empty() {
+                        let word = format!("{}{}", armor[..1].to_uppercase(), &armor[1..]);
+                        assert!(para.contains(&format!("training with {word} armor")), "{name}: {armor}");
+                    }
+                    assert_eq!(o["extra_cantrips"] == 1, para.contains("one extra cantrip"), "{name}: cantrip");
+                    let bonus = &o["check_bonus"];
+                    assert_eq!(!bonus.is_null(), para.contains("bonus to your"), "{name}: check bonus");
+                    if !bonus.is_null() {
+                        let skills: Vec<&str> =
+                            bonus["skills"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+                        assert!(
+                            para.contains(&format!("Intelligence ({}) checks", skills.join(" or "))),
+                            "{name}: skills"
+                        );
+                        assert_eq!(bonus["ability"], "wis");
+                        assert!(
+                            para.contains("equals your Wisdom modifier (minimum") && para.contains("of +1)"),
+                            "{name}"
+                        );
+                        assert_eq!(bonus["min"], 1);
+                    }
+                    checked += 1;
+                }
+            }
+            // Fighting Style options other than the feats: each is named in the class's Fighting Style.
+            for option in class["style_options"].as_array().unwrap() {
+                assert!(
+                    text.contains(&format!("**_{}._** You learn two", option.as_str().unwrap())),
+                    "{cname}: {option}"
+                );
+                assert!(
+                    class["spell_choices"].as_array().unwrap().iter().any(|c| c["option"] == *option),
+                    "{cname}: {option}'s spells"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 6);
     }
 
     #[test]

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  FEATURE, MULTICLASS_SLOTS, addBack, keptPicks, listsFor, offListSpells, setPicks, setChoiceAbility, apply, buildOf, grantNotes, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
+  FEATURE, MULTICLASS_SLOTS, addBack, keptPicks, listsFor, setFeatureOption, offListSpells, setPicks, setChoiceAbility, apply, buildOf, grantNotes, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
 } from "./builder";
 
 const blank = {
@@ -758,5 +758,89 @@ describe("spells the player chooses for a feature (Spells you choose)", () => {
     const damaged = buildOf({ ...blank, build: { choices: { "class:Warlock": { spells: { "arcanum-6": [{ name: 3 }, sp("Eyebite", 6)], x: "no" }, ability: "luck" }, y: 4 } } });
     expect(damaged.choices).toEqual({ "class:Warlock": { spells: { "arcanum-6": [sp("Eyebite", 6)] } } });
     expect(keptPicks({ ...slot(as("Warlock", 11), "class:Warlock", "arcanum-6"), picks: [sp("Eyebite", 6), sp("True Seeing", 6)] })).toEqual([sp("Eyebite", 6)]);
+  });
+});
+
+describe("roles and Fighting Style options (Divine Order, Primal Order, Blessed Warrior)", () => {
+  const as = (name: string, level: number, more: Partial<Build> = {}) =>
+    withClasses({ ...buildOf(blank), species: "Human", background: "Soldier", ...more }, [{ name, level, subclass: "" }]);
+  const sp = (name: string, level: number) => ({ name, level, srd_id: `spells/${name.toLowerCase().replace(/ /g, "-")}` });
+
+  it("asks for Divine Order, and gives Protector's Heavy armor and Martial weapons", () => {
+    const cleric = as("Cleric", 1, { armor: "Plate Armor", weapons: ["Longsword"] });
+    let s = work(cleric, rules);
+    expect(s.warnings).toContain("Choose your Divine Order (Cleric): Protector or Thaumaturge.");
+    expect(s.warnings.join(" ")).toContain("Not trained in this armor");
+    expect(s.weapons[0].proficient).toBe(false);
+    s = work(setFeatureOption(cleric, "Cleric", "Divine Order", "Protector"), rules);
+    expect(s.warnings.join(" ")).not.toContain("Divine Order");
+    expect(s.warnings.join(" ")).not.toContain("Not trained in this armor");
+    expect(s.weapons[0].proficient).toBe(true);
+    expect(s.proficiencies.armor).toContain("Heavy armor (Protector)");
+    expect(s.proficiencies.weapons).toContain("Martial weapons (Protector)");
+  });
+
+  it("gives Thaumaturge one more Cleric cantrip and its Wisdom bonus (at least +1) to Arcana and Religion", () => {
+    const low = { str: 10, dex: 10, con: 10, int: 10, wis: 8, cha: 10 };
+    const plain = work(as("Cleric", 1, { base: low }), rules);
+    const thaum = work(setFeatureOption(as("Cleric", 1, { base: low }), "Cleric", "Divine Order", "Thaumaturge"), rules);
+    expect(thaum.casters[0].cantrips).toBe(plain.casters[0].cantrips + 1);
+    // Wisdom 8 is −1: the bonus is +1, its minimum.
+    expect(thaum.skills.arcana.bonus).toBe(plain.skills.arcana.bonus + 1);
+    expect(thaum.skills.religion.bonus).toBe(plain.skills.religion.bonus + 1);
+    expect(thaum.skills.nature.bonus).toBe(plain.skills.nature.bonus);
+    // A background skill stays the background's (Acolyte: Insight and Religion).
+    const acolyte = work(setFeatureOption(as("Cleric", 1, { base: low, background: "Acolyte" }), "Cleric", "Divine Order", "Thaumaturge"), rules);
+    expect(acolyte.skills.religion).toMatchObject({ from: "Background", extra: "Thaumaturge +1" });
+  });
+
+  it("gives a Cleric taken later its Divine Order too, and drops it with the class", () => {
+    let b = withClasses(as("Fighter", 1), [{ name: "Fighter", level: 1, subclass: "" }, { name: "Cleric", level: 1, subclass: "" }]);
+    b = setFeatureOption(b, "Cleric", "Divine Order", "Thaumaturge");
+    expect(work(b, rules).casters.find((c) => c.name === "Cleric")!.cantrips).toBe(work(as("Cleric", 1), rules).casters[0].cantrips + 1);
+    expect(removeClass(b, 1).feature_options.Cleric).toBeUndefined();
+  });
+
+  it("asks for Primal Order on the level up that brings it", () => {
+    const up = levelUp(withClasses(as("Fighter", 1), [{ name: "Fighter", level: 1, subclass: "" }]), rules, null, "Druid")!;
+    expect(up.entry.todo).toContain("Choose your Primal Order: Magician or Warden.");
+  });
+
+  it("gives Warden Medium armor, and Magician its bonus to Arcana and Nature, not passive scores", () => {
+    const druid = as("Druid", 1, { armor: "Scale Mail" });
+    expect(work(setFeatureOption(druid, "Druid", "Primal Order", "Warden"), rules).proficiencies.armor).toContain("Medium armor (Warden)");
+    const mage = work(setFeatureOption(druid, "Druid", "Primal Order", "Magician"), rules);
+    expect([mage.skills.arcana.extra, mage.skills.nature.extra, mage.skills.religion.extra]).toEqual(["Magician +1", "Magician +1", undefined]);
+  });
+
+  it("reads an older build without roles, and leaves out damaged ones", () => {
+    expect(buildOf({ ...blank, build: {} }).feature_options).toEqual({});
+    expect(buildOf({ ...blank, build: { feature_options: { Cleric: { "Divine Order": "Protector", x: 3 }, Druid: ["Warden"] } } }).feature_options)
+      .toEqual({ Cleric: { "Divine Order": "Protector" } });
+  });
+
+  it("offers Druidic Warrior to a Ranger, with its Druid cantrips, and names it in the level-up to-do", () => {
+    const up = levelUp(as("Ranger", 1), rules, null, "Ranger")!;
+    expect(up.entry.todo.join(" ")).toContain("Choose a Fighting Style for Ranger (or Druidic Warrior)");
+    const s = work(setStyle(as("Ranger", 2), "Ranger", "Druidic Warrior"), rules);
+    expect(s.choices.find((c) => c.key === "druidic-warrior")).toMatchObject({ owner: "Ranger", rule: { lists: ["Druid"], count: 2 } });
+    // An edit of the Ranger from before its choices: the style is there but has no spells; say so.
+    const old = { ...rules, classes: rules.classes.map((c) => (c.name === "Ranger" ? { ...c, spell_choices: [] } : c)) };
+    expect(work(setStyle(as("Ranger", 2), "Ranger", "Druidic Warrior"), old).warnings.join(" ")).toContain("the rules data has no spells for it to choose");
+  });
+
+  it("gives Blessed Warrior's two Cleric cantrips as Paladin spells with Charisma, only while it's the Fighting Style", () => {
+    let b = as("Paladin", 2);
+    expect(work(b, rules).choices.some((c) => c.key === "blessed-warrior")).toBe(false);
+    b = setStyle(b, "Paladin", "Blessed Warrior");
+    expect(work(b, rules).warnings.join(" ")).toContain("Blessed Warrior (Paladin): choose 2 Cleric cantrips");
+    b = setPicks(b, "class:Paladin", "blessed-warrior", [sp("Guidance", 0), sp("Sacred Flame", 0)]);
+    const s = work(b, rules);
+    expect(s.granted.filter((g) => g.chosen).map((g) => [g.name, g.class])).toEqual([["Guidance", "Paladin"], ["Sacred Flame", "Paladin"]]);
+    expect(s.casters[0].ability).toBe("cha");
+    const ch = apply(blank, b, rules);
+    expect(spellProblems(ch.spellcasting.spells, s)).toEqual([]);
+    // Another style: the cantrips go (kept in the build, unused).
+    expect(work(setStyle(b, "Paladin", "Defense"), rules).granted.some((g) => g.name === "Guidance")).toBe(false);
   });
 });

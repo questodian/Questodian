@@ -310,16 +310,17 @@ SPELL_ABILITY_CHOICE = {"Elf", "Gnome", "Tiefling"}
 
 def choice(key: str, feature: str, level: int, count: int, lists: list[str], low: int, high: int, *, up_to_slots=False,
            ritual=False, casting_time="", spellbook=False, always_prepared=True, free=None, at_will=False,
-           change="level", replaces="") -> dict:
+           change="level", replaces="", option="") -> dict:
     """Spells the player chooses: `count` of them, from `lists` ([] any), of level `low` to `high`.
     `up_to_slots`: no higher than the class has slots for; `spellbook`: from the Wizard's own
     spells; `change`: when the rules let a choice be swapped ("level", "long_rest", "rest" or
-    "never"); `replaces`: a spell the same entry gives that the choice stands in for."""
+    "never"); `replaces`: a spell the same entry gives that the choice stands in for; `option`: the
+    Fighting Style option it comes with ("" for none)."""
     return {"key": key, "feature": feature, "level": level, "count": count, "lists": lists, "min_level": low,
             "max_level": high, "up_to_slots": up_to_slots, "ritual": ritual, "casting_time": casting_time,
             "spellbook": spellbook, "always_prepared": always_prepared,
             "free": {"max": free[0], "short_rest": free[1]} if free else None, "at_will": at_will, "change": change,
-            "replaces": replaces}
+            "replaces": replaces, "option": option}
 
 
 # Spells a class, subclass, feat or lineage lets the player choose. Checked against the SRD by a
@@ -333,6 +334,40 @@ CLASS_CHOICES = {
                       at_will=True, change="long_rest"),
                choice("signature", "Signature Spells", 20, 2, ["Wizard"], 3, 3, spellbook=True,
                       free=({"fixed": 1}, "all"), change="never")],
+    "Paladin": [choice("blessed-warrior", "Fighting Style", 2, 2, ["Cleric"], 0, 0, always_prepared=False,
+                       option="Blessed Warrior")],
+    "Ranger": [choice("druidic-warrior", "Fighting Style", 2, 2, ["Druid"], 0, 0, always_prepared=False,
+                      option="Druidic Warrior")],
+}
+# A class's Fighting Style options besides the Fighting Style feats (SRD 5.2.1, Paladin and Ranger
+# level 2): chosen in the same place, with the spells above.
+STYLE_OPTIONS = {"Paladin": ["Blessed Warrior"], "Ranger": ["Druidic Warrior"]}
+
+
+def order(name: str, text: str, *, martial=False, armor="", extra_cantrips=0, check=None) -> dict:
+    """One option of a level 1 role (Divine Order, Primal Order): its training, extra cantrips and
+    check bonus (`check`: the skills, and the ability whose modifier, at least `min`, is added)."""
+    return {"name": name, "text": text, "martial_weapons": martial, "armor": armor, "extra_cantrips": extra_cantrips,
+            "check_bonus": {"skills": check[0], "ability": check[1], "min": check[2]} if check else None}
+
+
+# Roles a class chooses one of (SRD 5.2.1, Cleric and Druid level 1). Checked against the SRD by a
+# test (crates/core/src/builder.rs, feature_options_match_the_srd).
+FEATURE_OPTIONS = {
+    "Cleric": [{"feature": "Divine Order", "level": 1, "options": [
+        order("Protector", "Trained for battle, you gain proficiency with Martial weapons and training with Heavy armor.",
+              martial=True, armor="heavy"),
+        order("Thaumaturge", "You know one extra cantrip from the Cleric spell list. In addition, your mystical connection"
+              " to the divine gives you a bonus to your Intelligence (Arcana or Religion) checks. The bonus equals your"
+              " Wisdom modifier (minimum of +1).", extra_cantrips=1, check=(["Arcana", "Religion"], "wis", 1)),
+    ]}],
+    "Druid": [{"feature": "Primal Order", "level": 1, "options": [
+        order("Magician", "You know one extra cantrip from the Druid spell list. In addition, your mystical connection"
+              " to nature gives you a bonus to your Intelligence (Arcana or Nature) checks. The bonus equals your Wisdom"
+              " modifier (minimum bonus of +1).", extra_cantrips=1, check=(["Arcana", "Nature"], "wis", 1)),
+        order("Warden", "Trained for battle, you gain proficiency with Martial weapons and training with Medium armor.",
+              martial=True, armor="medium"),
+    ]}],
 }
 SUBCLASS_CHOICES = {
     "College of Lore": [choice("discoveries", "Magical Discoveries", 6, 2, ["Cleric", "Druid", "Wizard"], 0, 9,
@@ -375,6 +410,8 @@ def add_grants(rules: dict) -> None:
         c["granted_spells"] = grants(CLASS_GRANTS.get(c["name"], []), spells)
         c["spell_lists"] = [{"feature": f, "level": lv, "lists": lists} for f, lv, lists in CLASS_LISTS.get(c["name"], [])]
         c["spell_choices"] = CLASS_CHOICES.get(c["name"], [])
+        c["feature_options"] = FEATURE_OPTIONS.get(c["name"], [])
+        c["style_options"] = STYLE_OPTIONS.get(c["name"], [])
     for s in rules["species"]:
         s["granted_spells"] = grants(SPECIES_GRANTS.get(s["name"], []), spells)
         s["spell_abilities"] = ["int", "wis", "cha"] if s["name"] in SPELL_ABILITY_CHOICE else []

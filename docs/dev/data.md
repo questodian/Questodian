@@ -127,7 +127,11 @@ Land's land type, and any free casts) and the SRD's subclasses (`subclasses`) ar
 other lists a class may prepare from, the Bard's Magical Secrets, in `CLASS_LISTS`, checked by
 `spell_lists_match_the_srd`; and the spells the player chooses, `spell_choices` on classes,
 subclasses, feats and lineages, in `CLASS_CHOICES`, `SUBCLASS_CHOICES`, `FEAT_CHOICES` and
-`LINEAGE_CHOICES`, checked against each feature's words by `spell_choices_match_the_srd`), each spell looked up in `data/srd-2024.json.gz`
+`LINEAGE_CHOICES`, checked against each feature's words by `spell_choices_match_the_srd`; the
+Cleric's and Druid's level 1 roles, Divine Order and Primal Order, as `feature_options` in
+`FEATURE_OPTIONS`, and the Paladin's and Ranger's Fighting Style options besides the feats, Blessed
+and Druidic Warrior, as `style_options` in `STYLE_OPTIONS`, both checked by
+`feature_options_match_the_srd`), each spell looked up in `data/srd-2024.json.gz`
 (the build stops on one it can't find). A test (`builder.rs`, `granted_spells_match_the_srd`) reads
 them from the SRD's own words independently: each subclass's spell table row for row, each class
 feature's text, each lineage's row of its table; and every spell a class's text says you "always

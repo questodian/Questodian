@@ -8,7 +8,7 @@ import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../co
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
   METHODS, canStep, changeClass, classSpells, laterClassText, noneOf, overlapNotes, removeClass, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
-  parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, subclassesOf, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
+  featureOptions, parts, pickBackground, setFeatureOption, resetScores, resetText, skillKey, spellGuide, startingGear, step, subclassesOf, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
 } from "../lib/builder";
 import { ABILITIES, ABILITY_NAMES, damageRoll, signed, d20 } from "../lib/util";
 import type { Ability, Campaign, Character, Resource } from "../types";
@@ -136,6 +136,12 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
               onChange={(v) => editBuild((x) => ({ ...x, spell_options: { ...x.spell_options, [t.pick.name]: v } }))} />
           </Field>
         ))}
+        {featureOptions(b, p).map((r) => (
+          <Field key={`${r.cls}:${r.f.feature}`} label={multi ? `${r.f.feature} (${r.cls})` : r.f.feature} hint={r.chosen?.text ?? r.f.options.map((o) => o.name).join(" or ")}>
+            <Select value={r.chosen?.name ?? ""} options={[dash, ...r.f.options.map((o): Option => [o.name, o.name])]}
+              onChange={(v) => editBuild((x) => setFeatureOption(x, r.cls, r.f.feature, v))} />
+          </Field>
+        ))}
         <Field label="Species">
           <Select value={b.species} options={[dash, ...rules.species.map((x): Option => [x.name, label(x)])]} onChange={(v) => editBuild((x) => ({ ...x, species: v, lineage: "", human_feat: "" }))} />
         </Field>
@@ -160,7 +166,8 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
         </Field>
         {styleClasses(p).length <= 1 ? (
           <Field label={multi && styleClasses(p)[0] ? `Fighting style (${styleClasses(p)[0].pick.name})` : "Fighting style"} hint={styleClasses(p).length ? undefined : "Fighters from level 1, Paladins and Rangers from level 2"}>
-            <Select value={styleClasses(p)[0] ? styleOf(b, styleClasses(p)[0].pick.name) : ""} disabled={!styleClasses(p).length} options={[dash, ...rules.fighting_styles]}
+            <Select value={styleClasses(p)[0] ? styleOf(b, styleClasses(p)[0].pick.name) : ""} disabled={!styleClasses(p).length}
+              options={[dash, ...rules.fighting_styles, ...(styleClasses(p)[0]?.cls?.style_options ?? [])]}
               onChange={(v) => editBuild((x) => setStyle(x, styleClasses(p)[0].pick.name, v))} />
           </Field>
         ) : styleClasses(p).map((t) => {
@@ -168,7 +175,7 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
           const others = styleClasses(p).filter((o) => o !== t).map((o) => styleOf(b, o.pick.name)).filter(Boolean);
           return (
             <Field key={t.pick.name} label={`Fighting style (${t.pick.name})`} hint={others.length ? `Not ${others.join(" or ")}: taken already` : undefined}>
-              <Select value={styleOf(b, t.pick.name)} options={[dash, ...rules.fighting_styles.map((f): Option => [f, f, others.includes(f)])]}
+              <Select value={styleOf(b, t.pick.name)} options={[dash, ...[...rules.fighting_styles, ...(t.cls?.style_options ?? [])].map((f): Option => [f, f, others.includes(f)])]}
                 onChange={(v) => editBuild((x) => setStyle(x, t.pick.name, v))} />
             </Field>
           );
@@ -323,7 +330,8 @@ export function BuilderSkills({ b, s, rules, editBuild, roll }: { b: Build; s: S
                     <Checkbox aria-label={`${name} expertise`} checked={b.expertise.includes(key)} onChange={(v) => toggle(key, "expertise", v)}
                       disabled={!b.expertise.includes(key) && (!proficient || s.expertise.used >= s.expertise.allowed || (!!s.expertise.options && !s.expertise.options.includes(key)))} />
                   </td>
-                  <td><button type="button" className="link" onClick={() => roll(d20(sk.bonus), name)}>{signed(sk.bonus)}</button>{sk.prof === "half" && <span className="muted small" title="Jack of All Trades: half Proficiency Bonus"> ½</span>}</td>
+                  <td><button type="button" className="link" onClick={() => roll(d20(sk.bonus), name)}>{signed(sk.bonus)}</button>{sk.prof === "half" && <span className="muted small" title="Jack of All Trades: half Proficiency Bonus"> ½</span>}
+                    {sk.extra && <span className="muted small" title={`Checks only: ${sk.extra}`}> {sk.extra}</span>}</td>
                 </tr>
               );
             })}
@@ -387,7 +395,8 @@ export function BuilderWeapons({ b, s, rules, editBuild, roll }: { b: Build; s: 
       <td>{i !== null && <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => editBuild((x) => ({ ...x, weapons: x.weapons.filter((_, j) => j !== i) }))}><Icon name="close" /></button>}</td>
     </tr>
   );
-  const training = p.cls ? `Training: ${p.cls.armor_text || "none"}. Weapons: ${p.cls.weapons_text}.` : "";
+  // Everything the character is trained with: later classes' and a role's (Protector) too.
+  const training = p.cls ? `Training: ${s.proficiencies.armor || "none"}. Weapons: ${s.proficiencies.weapons}.` : "";
   return (
     <section className="panel">
       <div className="panel-head">

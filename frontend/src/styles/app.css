@@ -466,7 +466,7 @@ input.big-num { width: 80px; padding: 2px; font-size: 1.4rem; }
 textarea.rules-json.invalid { border-color: var(--bad); }
 .grants { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .choice-source { display: grid; gap: 8px; margin-top: 12px; }
-.choice-source h3 { margin: 0; }
+.choice-source h3, .choice-source p { margin: 0; }
 .grants.kept { padding-left: 0; list-style: none; }
 .choice-slot { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .chip.muted { background: var(--surface-2); color: var(--muted); }
