@@ -10,7 +10,8 @@ import { useDialogs, useToast } from "../context/ui";
 import type { Rules } from "../lib/builder";
 import { setRules, useRules } from "./builder";
 import { ABILITIES, ABILITY_NAMES } from "../lib/util";
-import { GrantsEditor, GrantsView, isGrants } from "./rules-grants";
+import { GrantsEditor, GrantsView, LineagesEditor, LineagesView, isGrants, isLineages } from "./rules-grants";
+import { UseEditor, UsesEditor, UsesView, isUse, isUses } from "./rules-uses";
 
 const KINDS: [string, string][] = [
   ["classes", "Classes"], ["subclasses", "Subclasses"], ["species", "Species"], ["backgrounds", "Backgrounds"], ["feats", "Feats"],
@@ -140,9 +141,10 @@ function EntryList({ kind, rules }: { kind: string; rules: Rules }) {
         )}
       </aside>
       {entry ? (
-        <EntryEditor key={`${entry.name}-${adding ? "new" : entry.source}`} entry={entry} isNew={!!adding} onSave={save} onCancel={() => setAdding(null)}
+        <EntryEditor key={`${entry.name}-${adding ? "new" : entry.source}`} kind={kind} entry={entry} isNew={!!adding} onSave={save} onCancel={() => setAdding(null)}
           onReset={entry.source !== "bundled" && !adding ? () => reset(entry) : undefined}
-          onHide={entry.source === "bundled" ? () => hide(entry) : undefined} />
+          onHide={entry.source === "bundled" ? () => hide(entry) : undefined}
+          columnsOf={(cls) => rules.classes.find((c) => c.name === cls)?.column_labels} />
       ) : <EmptyState title="Nothing here" text="Add an entry, or bring back a hidden one." />}
     </div>
   );
@@ -159,8 +161,11 @@ function SourceTags({ e }: { e: Entry }) {
 }
 
 /** One entry: read it, or Edit → change → Done (with a confirmation) to save. */
-function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
+function EntryEditor({ kind, entry, isNew, onSave, onCancel, onReset, onHide, columnsOf }: {
+  kind: string;
   entry: Entry;
+  /** A class's level table columns, by its name. */
+  columnsOf?: (cls: string) => string[] | undefined;
   isNew: boolean;
   onSave: (data: Entry, name: string) => Promise<void>;
   onCancel: () => void;
@@ -196,6 +201,30 @@ function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
     if (isNew) onCancel();
   };
   const fields = Object.keys(draft).filter((k) => k !== "name" && k !== "source");
+  const put = (k: string) => (v: unknown) => setDraft((d) => ({ ...d, [k]: v }));
+  // A subclass's uses can count from its class's level table.
+  const ofClass = (e: Entry) => (Array.isArray(e.column_labels) ? (e.column_labels as string[]) : columnsOf?.(String(e.class ?? "")));
+  /** Fields with an editor of their own (spells, uses, lineages), when they have the shape it reads. */
+  const species = kind === "species";
+  const special = (k: string) => {
+    const [now, was] = [draft[k], entry[k]];
+    if (k === "granted_spells" && isGrants(now) && isGrants(was)) {
+      return editing
+        ? <GrantsEditor value={now} options={Array.isArray(draft.options) ? (draft.options as string[]) : []} name={FIELD_LABELS[k]} onChange={put(k)} species={species} />
+        : <GrantsView grants={was} species={species} />;
+    }
+    if (k === "resources" && isUses(now) && isUses(was)) {
+      return editing ? <UsesEditor value={now} onChange={put(k)} columns={ofClass(draft)} name="Use" /> : <UsesView uses={was} columns={ofClass(entry)} />;
+    }
+    if (k === "resource" && (now === null || isUse(now)) && (was === null || isUse(was))) {
+      return editing ? <UseEditor value={now} onChange={put(k)} name="Use" /> : <UsesView uses={was ? [was] : []} species />;
+    }
+    if (k === "choices" && isLineages(now) && isLineages(was)) {
+      const one = typeof draft.choice_label === "string" && draft.choice_label ? draft.choice_label : "Lineage";
+      return editing ? <LineagesEditor value={now} onChange={put(k)} name={one} /> : <LineagesView lineages={was} />;
+    }
+    return null;
+  };
 
   return (
     <section className="panel rules-entry">
@@ -221,15 +250,10 @@ function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
           <div key={k}>
             <dt>{FIELD_LABELS[k] ?? k.replace(/_/g, " ")}</dt>
             <dd>
-              {k === "granted_spells" && isGrants(draft[k]) && isGrants(entry[k]) ? (
-                editing
-                  ? <GrantsEditor value={draft[k]} options={Array.isArray(draft.options) ? (draft.options as string[]) : []} name={FIELD_LABELS[k]}
-                      onChange={(v) => setDraft((d) => ({ ...d, [k]: v }))} />
-                  : <GrantsView grants={entry[k]} />
-              ) : editing ? (
+              {special(k) ?? (editing ? (
                 <ValueEditor value={draft[k]} shape={entry[k]} name={FIELD_LABELS[k] ?? k.replace(/_/g, " ")} onChange={(v) => setDraft((d) => ({ ...d, [k]: v }))}
                   onBroken={(bad) => setBroken((s) => { const n = new Set(s); if (bad) n.add(k); else n.delete(k); return n; })} />
-              ) : <ValueView value={entry[k]} />}
+              ) : <ValueView value={entry[k]} />)}
             </dd>
           </div>
         ))}
@@ -244,6 +268,10 @@ const FIELD_LABELS: Record<string, string> = {
   primary_any: "either primary ability is enough",
   multiclass: "as a later class (multiclassing)",
   granted_spells: "spells it gives",
+  resources: "uses",
+  resource: "use",
+  choices: "lineages, ancestries or legacies",
+  choice_label: "choice (its name)",
   option_label: "choice (its name)",
   options: "choice (its options)",
   spell_abilities: "abilities its spells can use",
@@ -336,7 +364,7 @@ function SettingsList({ rules }: { rules: Rules }) {
         const edited = rules.edited_settings.includes(key);
         const entry: Entry = { name: title, source: edited ? "edited" : "bundled", value: data[key] };
         return (
-          <EntryEditor key={`${key}-${JSON.stringify(data[key])}`} entry={entry} isNew={false}
+          <EntryEditor key={`${key}-${JSON.stringify(data[key])}`} kind="settings" entry={entry} isNew={false}
             onSave={(d) => save(key, d.value)} onCancel={() => {}}
             onReset={edited ? async () => {
               if (!(await confirm(`Reset ${title.toLowerCase()} to the bundled version?`, { label: "Reset" }))) return;

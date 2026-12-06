@@ -553,6 +553,19 @@ mod tests {
         let mut tiefling = entry("species", "Tiefling");
         tiefling["granted_spells"][0]["free"] = json!({"max": {"fixed": 1}, "short_rest": "none"});
         check("species", "Tiefling", Some(tiefling)).unwrap();
+        // What the Rules data page's editors start a new use, free casts and lineage with.
+        let mut elf = entry("species", "Elf");
+        elf["resource"] = json!({"name": "", "max": {"fixed": 1}, "short_rest": "none"});
+        elf["granted_spells"] = json!([{"feature": "", "level": 1, "spells": [{"name": "", "level": 1, "srd_id": ""}],
+            "option": "", "always_prepared": true, "free": {"max": {"fixed": 2}, "short_rest": "none"}}]);
+        elf["choices"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "Sea Elf", "text": "", "darkvision": 0, "extra_speed": 0, "granted_spells": []}));
+        check("species", "Elf", Some(elf)).unwrap();
+        let mut land = entry("subclasses", "Circle of the Land");
+        land["resources"][0]["max"] = json!({"by_level": {}});
+        check("subclasses", "Circle of the Land", Some(land)).unwrap();
         // But each form must be whole, and one of the forms.
         fiend["resources"][0]["max"] = json!({"ability_mod": "cha"});
         assert!(

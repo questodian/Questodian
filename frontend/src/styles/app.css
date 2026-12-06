@@ -176,6 +176,15 @@ textarea.mono { font-family: var(--mono); font-size: 0.88rem; }
 .table td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table td input[type="text"], .table td input:not([type]) { width: 100%; min-width: 90px; }
 .table.compact td { padding: 3px 4px; }
+/* Editable lists on a phone: a row's cells wrap onto as many lines as they need, each labelled. */
+@media (max-width: 600px) {
+  .table.stack-rows thead { display: none; }
+  .table.stack-rows, .table.stack-rows tbody { display: block; }
+  .table.stack-rows tr { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .table.stack-rows td { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; padding: 0; border: 0; }
+  .table.stack-rows td[data-label]:not([data-label=""])::before { content: attr(data-label); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+  .table.stack-rows td.stack-end { flex: 0 0 auto; margin-left: auto; }
+}
 /* A spell's name keeps room for itself: a tag beside it (Always prepared) moves under it when narrow. */
 .spell-name { flex-wrap: wrap; }
 .table td .spell-name input { flex: 1 1 10em; width: auto; min-width: 10em; }
@@ -464,6 +473,8 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 .grant-head label.row { display: flex; align-self: center; }
 .grant-head .icon-btn { margin-left: auto; }
 .grant-edit .table { width: auto; }
+.use-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.use-line > .muted:first-child { min-width: 7em; font-size: 0.85rem; }
 @media (max-width: 760px) {
   .rules-layout { grid-template-columns: 1fr; }
   .rules-fields > div { grid-template-columns: 1fr; gap: 2px; }

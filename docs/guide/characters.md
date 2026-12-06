@@ -149,7 +149,11 @@ You can change any entry:
 - The spells a class, subclass or species gives are edited as a list of features: each with the
   level it comes at, the option it belongs to (Circle of the Land's land type), whether its spells
   are always prepared, any free casts, and its spells (**+ Spell from SRD**, or **+ Other spell**
-  for one that isn't in the SRD).
+  for one that isn't in the SRD). A species' lineages are edited the same way, each with its text,
+  darkvision, extra speed and spells.
+- Uses (Rage, Natural Recovery, a Breath Weapon) are edited by name, how many (a number, your
+  Proficiency Bonus, an ability modifier, a number from a level, or a column of the class's level
+  table) and when they come back.
 - **Reset** puts a changed entry back to the bundled version.
 - **+ Add** your own entries, and delete them again.
 - **Hide** an entry so the builder stops offering it (characters already using it keep it), and

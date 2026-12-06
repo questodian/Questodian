@@ -213,13 +213,14 @@ export function ListSection<T>({ title, items, onChange, blank, head, row, extra
         </div>
       </div>
       <div className="table-wrap">
-        <table className="table compact">
+        {/* On a phone each row stacks, its cells labelled from the head (.table.stack-rows). */}
+        <table className="table compact stack-rows">
           <thead><tr>{head.map((t, i) => <th key={i}>{t}</th>)}</tr></thead>
           <tbody>
             {items.map((it, i) => (
               <tr key={i}>
-                {row(it, (patch) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x))), i).map((cell, j) => <td key={j}>{cell}</td>)}
-                <td>
+                {row(it, (patch) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x))), i).map((cell, j) => <td key={j} data-label={head[j] ?? ""}>{cell}</td>)}
+                <td className="stack-end">
                   <button type="button" className="icon-btn" aria-label="Remove row" onClick={() => onChange(items.filter((_, j) => j !== i))}><Icon name="close" /></button>
                 </td>
               </tr>
