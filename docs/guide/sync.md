@@ -64,6 +64,8 @@ backup holds: records made since are removed, changed ones go back. Sync then ta
 other devices. Just before restoring, what's there is backed up, so a restore can be undone by
 restoring that one ("before a restore").
 
+The panel shows the newest three backups; **Show older backups** lists the rest.
+
 Handout images are kept once in the folder and shared by every backup, so a day's backup is
 small unless something big changed.
 

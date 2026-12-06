@@ -461,8 +461,8 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 .backup-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 4px; }
 .backup-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .sync-section { margin-top: 20px; }
-.kept { margin: 12px 0; }
-.kept summary { cursor: pointer; }
+.kept, .older-backups { margin: 12px 0; }
+.kept summary, .older-backups summary { cursor: pointer; }
 /* Big enough to tap on a tablet or phone. */
 @media (pointer: coarse) {
   .backup-list .btn, .sync-actions .btn { min-height: 40px; }
