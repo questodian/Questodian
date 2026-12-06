@@ -209,6 +209,9 @@ export interface Rules {
 
 // ------------------------------------------------------------------ the player's choices
 
+export interface SpellPick { name: string; level: number; srd_id: string }
+export interface SourceChoices { spells?: Record<string, SpellPick[]>; ability?: Ability }
+
 export type Method = "point_buy" | "standard_array" | "rolled";
 export const METHODS: [Method, string][] = [["point_buy", "Point Buy"], ["standard_array", "Standard Array"], ["rolled", "Rolled"]];
 
@@ -254,6 +257,11 @@ export interface Build {
   spell_options: Record<string, string>;
   /** The ability the species' spells use (Elf, Gnome, Tiefling: the player chooses). */
   spell_ability: Ability | "";
+  /** The spells the player chose for a feature (and, for a feat, the ability they use), by source:
+   *  "class:Warlock", "subclass:College of Lore", "feat:Magic Initiate (Wizard)", "lineage:High Elf";
+   *  then by the choice's key. Kept by name, so they survive changes of level, class order and
+   *  background; picks for a source not taken now are kept but not used. */
+  choices: Record<string, SourceChoices>;
   /** Edited by hand: the builder keeps these choices but works nothing out until switched back on. */
   manual?: boolean;
 }
@@ -275,6 +283,62 @@ export const isBuilt = (ch: Character) => {
 };
 
 /** A character's build with anything missing filled in. */
+/** What a choice takes, in words: "a level 7 Warlock spell", "2 Wizard cantrips", "2 spells of level 0–3 from the Cleric, Druid or Wizard lists". */
+export function choiceWhat(c: ChoiceSlot): string {
+  const r = c.rule;
+  const n = r.count;
+  const lists = r.lists.length ? r.lists.length > 1 ? ` from the ${r.lists.slice(0, -1).join(", ")} or ${r.lists.at(-1)} lists` : "" : " from any list";
+  const one = r.lists.length === 1 ? `${r.lists[0]} ` : "";
+  const top = c.maxLevel;
+  const kind = r.min_level === top
+    ? top === 0 ? `${one}cantrip${n > 1 ? "s" : ""}` : `level ${top} ${one}spell${n > 1 ? "s" : ""}`
+    : `${one}spell${n > 1 ? "s" : ""} of level ${r.min_level === 0 ? "0 (cantrip)" : r.min_level} to ${top}`;
+  const extra = [r.ritual && "with the Ritual tag", r.casting_time && `cast as ${/^[aeiou]/i.test(r.casting_time) ? "an" : "a"} ${r.casting_time}`, r.spellbook && "from your spellbook"].filter(Boolean).join(", ");
+  return `${n === 1 ? (/^[aeiou]/i.test(kind) ? "an" : "a") : n} ${kind}${lists}${extra ? `, ${extra}` : ""}`;
+}
+
+/** The build with a choice's picks set (an empty list clears them). */
+export function setPicks(b: Build, source: string, key: string, picks: SpellPick[]): Build {
+  const mine = b.choices[source] ?? {};
+  const spells = { ...mine.spells, [key]: picks };
+  if (!picks.length) delete spells[key];
+  return { ...b, choices: { ...b.choices, [source]: { ...mine, spells } } };
+}
+
+/** The build with the ability a source's spells use (a feat's) set. */
+export function setChoiceAbility(b: Build, source: string, ability: Ability | ""): Build {
+  const mine = { ...b.choices[source] };
+  if (ability) mine.ability = ability;
+  else delete mine.ability;
+  return { ...b, choices: { ...b.choices, [source]: mine } };
+}
+
+/** The picks a choice uses: the first `count` of the right level. */
+export function keptPicks(c: ChoiceSlot): SpellPick[] {
+  return c.picks.filter((x) => x.level >= c.rule.min_level && x.level <= c.maxLevel).slice(0, c.rule.count);
+}
+
+/** The saved choices, with anything of the wrong shape (a damaged or hand-edited build) left out. */
+function choicesOf(saved: unknown): Record<string, SourceChoices> {
+  const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+  const out: Record<string, SourceChoices> = {};
+  if (!obj(saved)) return out;
+  for (const [source, c] of Object.entries(saved)) {
+    if (!obj(c)) continue;
+    const spells: Record<string, SpellPick[]> = {};
+    if (obj(c.spells)) {
+      for (const [key, list] of Object.entries(c.spells)) {
+        if (!Array.isArray(list)) continue;
+        spells[key] = list.filter((x): x is SpellPick => obj(x) && typeof x.name === "string" && !!x.name && typeof x.level === "number" && typeof x.srd_id === "string")
+          .map((x) => ({ name: x.name, level: x.level, srd_id: x.srd_id }));
+      }
+    }
+    out[source] = { ...c, spells, ...(ABILITIES.includes(c.ability as Ability) ? { ability: c.ability as Ability } : { ability: undefined }) };
+    if (!out[source].ability) delete out[source].ability;
+  }
+  return out;
+}
+
 export function buildOf(ch: Character): Build {
   const b = (ch.build ?? {}) as Partial<Build>;
   const zero = () => Object.fromEntries(ABILITIES.map((a) => [a, 0])) as Record<Ability, number>;
@@ -317,6 +381,7 @@ export function buildOf(ch: Character): Build {
     level_log: [...(b.level_log ?? [])],
     spell_options: { ...(b.spell_options && typeof b.spell_options === "object" ? b.spell_options : {}) },
     spell_ability: ABILITIES.includes(b.spell_ability as Ability) ? b.spell_ability as Ability : "",
+    choices: choicesOf(b.choices),
     made: b.made,
     manual: b.manual,
   }, classes);
@@ -466,7 +531,10 @@ export function removeClass(b: Build, i: number): Build {
   if (i <= 0 || i >= b.classes.length) return b;
   const styles = { ...b.fighting_styles };
   delete styles[b.classes[i].name];
-  return { ...withClasses(b, b.classes.filter((_, j) => j !== i)), fighting_styles: styles };
+  // Its spell choices go with it (its subclass's are kept, unused, in case it comes back).
+  const choices = { ...b.choices };
+  delete choices[`class:${b.classes[i].name}`];
+  return { ...withClasses(b, b.classes.filter((_, j) => j !== i)), fighting_styles: styles, choices };
 }
 export const needsLineage = (p: Parts) => (p.species?.choices?.length ?? 0) > 1;
 
@@ -590,7 +658,31 @@ export interface BuiltResource { name: string; max: number; reset: Resource["res
 /** A spell the character is given: always prepared, not counted toward a class's numbers. `class`
  *  is the class it counts as (a class's or subclass's), or FEATURE (a species'); `ability` the one it
  *  uses (null: not chosen yet). The same spell from two sources is one, with both sources. */
-export interface GrantedSpell { name: string; level: number; srd_id: string; class: string; sources: string[]; ability: Ability | null }
+export interface GrantedSpell {
+  name: string; level: number; srd_id: string; class: string; sources: string[]; ability: Ability | null;
+  /** Always prepared (false: Mystic Arcanum, which is just castable); cast at will (Spell Mastery);
+   *  one the player chose (Spells you choose), not one the feature names. */
+  always: boolean; atWill: boolean; chosen: boolean;
+}
+/** One choice of spells, as the builder shows it: the rule, what's picked, and whether it's in use. */
+export interface ChoiceSlot {
+  /** The source's key in Build.choices ("class:Warlock") and the choice's key ("arcanum-6"). */
+  source: string;
+  key: string;
+  /** Where it comes from, for people: "Warlock 11", "Magic Initiate (Wizard): background". */
+  from: string;
+  rule: SpellChoiceRules;
+  /** The class the spells count as, or FEATURE. */
+  owner: string;
+  ability: Ability | null;
+  /** The abilities the player can choose for the source's spells (a feat's), if any. */
+  abilities: Ability[];
+  /** The highest level a pick can be (Magical Discoveries: no higher than the Bard's slots). */
+  maxLevel: number;
+  picks: SpellPick[];
+  /** The source is taken and its level reached. */
+  active: boolean;
+}
 export interface Sheet {
   pb: number;
   scores: Record<Ability, number>;
@@ -623,6 +715,11 @@ export interface Sheet {
   carry: Explained<number>;
   /** Spells the classes, subclasses, species and lineage give. */
   granted: GrantedSpell[];
+  /** The spells the player chooses for features, each choice with its picks. */
+  choices: ChoiceSlot[];
+  /** The ability, save DC and attack of each source whose spells use their own ability (a
+   *  species', a feat's), with its spells. */
+  featureCasting: { source: string; ability: Ability | null; dc: number; attack: number; spells: string[] }[];
   features: Feature[];
   proficiencies: Character["proficiencies"];
   checks: { abilities: string; background: string; points: string };
@@ -748,7 +845,8 @@ export interface CasterClass {
   name: string; level: number; ability: Ability; dc: number; attack: number; cantrips: number; prepared: number;
   /** The highest level of spell it can prepare: by its own table, whatever slots multiclassing gives. */
   highest: number;
-  /** The lists it prepares from: its own, and any a feature opens at its level (Magical Secrets). */
+  /** The lists its level 1+ spells come from: its own, and any a feature opens at its level
+   *  (Magical Secrets). Its cantrips come from its own list only. */
   lists: string[];
   /** The features that open the other lists ("Magical Secrets"), for saying why. */
   listsFrom: string[];
@@ -1061,11 +1159,17 @@ export function work(b: Build, rules: Rules): Sheet {
   // Spells the classes, subclasses, species and lineage give, from the level each comes at (a
   // class's for a class or subclass, the character's for a species), with their free casts.
   const granted: GrantedSpell[] = [];
-  const grant = (g: GrantRules, cls: string, ability: Ability | null, source: string, level: number, row?: LevelRow, owner?: ClassRules) => {
+  const grant = (g: GrantRules, cls: string, ability: Ability | null, source: string, level: number, row?: LevelRow, owner?: ClassRules,
+    how: { always?: boolean; atWill?: boolean; chosen?: boolean } = {}) => {
+    const always = how.always ?? g.always_prepared;
     for (const sp of g.spells) {
       const same = granted.find((x) => x.class === cls && sameSpell(x, sp));
-      if (!same) granted.push({ name: sp.name, level: sp.level, srd_id: sp.srd_id, class: cls, sources: [source], ability });
-      else if (!same.sources.includes(source)) same.sources.push(source);
+      if (!same) granted.push({ name: sp.name, level: sp.level, srd_id: sp.srd_id, class: cls, sources: [source], ability, always, atWill: !!how.atWill, chosen: !!how.chosen });
+      else {
+        if (!same.sources.includes(source)) same.sources.push(source);
+        same.always ||= always;
+        same.atWill ||= !!how.atWill;
+      }
       const name = `${sp.name} (free cast)`;
       const max = g.free ? resourceMax(g.free.max, level, row, mods, pb) : 0;
       if (g.free && max > 0 && !resources.some((r) => r.name === name))
@@ -1080,12 +1184,66 @@ export function work(b: Build, rules: Rules): Sheet {
       if (t.pick.level >= g.level && (!g.option || g.option === option)) grant(g, t.pick.name, t.cls.spell_ability, where(g), t.pick.level, t.row, t.cls);
   }
   const speciesAbility = b.spell_ability && species?.spell_abilities?.includes(b.spell_ability) ? b.spell_ability : null;
+
+  // Spells the player chooses for a feature (Spells you choose): each source's choices, with the
+  // picks that fit (the first `count` of the right level), given like the fixed ones above.
+  const choices: ChoiceSlot[] = [];
+  const picksOf = (source: string, key: string) => b.choices[source]?.spells?.[key] ?? [];
+  const choose = (source: string, from: string, rules: SpellChoiceRules[] | undefined, owner: string, ability: Ability | null,
+    reached: (r: SpellChoiceRules) => boolean, at: { level: number; row?: LevelRow; cls?: ClassRules; caster?: number; abilities?: Ability[] }) => {
+    for (const r of rules ?? []) {
+      const maxLevel = r.up_to_slots ? Math.min(r.max_level, at.caster ?? 0) : r.max_level;
+      const slot: ChoiceSlot = { source, key: r.key, from, rule: r, owner, ability, abilities: at.abilities ?? [], maxLevel, picks: picksOf(source, r.key), active: reached(r) };
+      choices.push(slot);
+      if (!slot.active) continue;
+      const kept = keptPicks(slot);
+      if (kept.length) {
+        grant({ feature: r.feature, level: r.level, spells: kept, option: "", always_prepared: r.always_prepared, free: r.free }, owner, ability,
+          `${r.feature} (${from}, your choice)`, at.level, at.row, at.cls, { atWill: r.at_will, chosen: true });
+      }
+    }
+  };
+  for (const t of taken) {
+    if (!t.cls) continue;
+    const highest = casters.find((c) => c.name === t.pick.name)?.highest ?? 0;
+    const at = { level: t.pick.level, row: t.row, cls: t.cls, caster: highest };
+    choose(`class:${t.pick.name}`, t.pick.name, t.cls.spell_choices, t.pick.name, t.cls.spell_ability, (r) => t.pick.level >= r.level, at);
+    if (t.sub) choose(`subclass:${t.sub.name}`, t.sub.name, t.sub.spell_choices, t.pick.name, t.cls.spell_ability, (r) => t.pick.level >= r.level, at);
+  }
+  for (const name of p.feats.filter((f, i, all) => all.indexOf(f) === i)) {
+    const feat = find(rules.feats, name);
+    if (!feat?.spell_choices?.length) continue;
+    const abilities = feat.spell_abilities ?? [];
+    const own = b.choices[`feat:${feat.name}`]?.ability;
+    const ability = own && abilities.includes(own) ? own : null;
+    const from = feat.name === background?.feat ? `background, ${background.name}` : `${species?.name ?? "species"} feat`;
+    choose(`feat:${feat.name}`, from, feat.spell_choices, FEATURE, ability, () => true, { level: b.level, abilities });
+  }
+  if (lineage) choose(`lineage:${lineage.name}`, lineage.name, lineage.spell_choices, FEATURE, speciesAbility, (r) => b.level >= r.level, { level: b.level });
+  // A lineage's choice that stands in for a spell it gives (the High Elf's cantrip) replaces it once picked.
+  const swapped = choices.filter((c) => c.active && c.rule.replaces && c.source === `lineage:${lineage?.name}` && keptPicks(c).length).map((c) => c.rule.replaces);
+
   const fromSpecies: [GrantRules, string][] = [
     ...(species?.granted_spells ?? []).map((g): [GrantRules, string] => [g, species!.name]),
-    ...(lineage?.granted_spells ?? []).map((g): [GrantRules, string] => [g, lineage!.name]),
+    ...(lineage?.granted_spells ?? []).map((g): [GrantRules, string] => [{ ...g, spells: g.spells.filter((sp) => !swapped.some((n) => sameSpell(sp, { name: n, srd_id: "" }))) }, lineage!.name]),
   ];
   for (const [g, from] of fromSpecies)
     if (b.level >= g.level) grant(g, FEATURE, speciesAbility, `${g.feature} (${from}${g.level > 1 ? `, level ${g.level}` : ""})`, b.level);
+
+  // The ability, DC and attack of each source whose spells use an ability of their own.
+  const featureCasting: Sheet["featureCasting"] = [];
+  const castingOf = (source: string, ability: Ability | null, spells: string[]) => {
+    if (!spells.length) return;
+    featureCasting.push({ source, ability, dc: ability ? 8 + pb + mods[ability] : 0, attack: ability ? pb + mods[ability] : 0, spells });
+  };
+  for (const name of p.feats.filter((f, i, all) => all.indexOf(f) === i)) {
+    const slots = choices.filter((c) => c.source === `feat:${name}` && c.active);
+    castingOf(name, slots[0]?.ability ?? null, slots.flatMap((c) => keptPicks(c).map((x) => x.name)));
+  }
+  if (species?.spell_abilities?.length) {
+    const own = granted.filter((g) => g.class === FEATURE && g.sources.some((src) => [species.name, lineage?.name].some((n) => n && src.includes(n))));
+    castingOf(lineage ? `${species.name} (${lineage.name})` : species.name, speciesAbility, own.map((g) => g.name));
+  }
 
   const carryMult = species?.carry_multiplier ?? 1;
   const carry = sc.str * 15 * carryMult;
@@ -1178,10 +1336,19 @@ export function work(b: Build, rules: Rules): Sheet {
     if (sub?.options.length && !sub.options.includes(option) && (sub.granted_spells ?? []).some((g) => g.option && t.pick.level >= g.level))
       warnings.push(`Choose a ${sub.option_label.toLowerCase()} for ${sub.name}: it decides which of its spells you have prepared.`);
   }
-  if (!speciesAbility && species?.spell_abilities?.length && granted.some((g) => g.class === FEATURE))
+  if (!speciesAbility && species?.spell_abilities?.length && featureCasting.some((f) => f.source.startsWith(species.name)))
     warnings.push(`Choose the ability your ${lineage?.name ?? species.name} spells use (${species.spell_abilities.map((a) => ABILITY_NAMES[a]).join(", ")}).`);
-  if (species?.extra_origin_feat && b.human_feat && b.human_feat === background?.feat && b.human_feat !== "Skilled" && !b.human_feat.startsWith("Magic Initiate"))
-    warnings.push(`Your background already gives ${b.human_feat}: pick a different extra feat (only Skilled and Magic Initiate can be taken twice).`);
+  // Magic Initiate can be taken again only with another list, which is another feat here.
+  if (species?.extra_origin_feat && b.human_feat && b.human_feat === background?.feat && b.human_feat !== "Skilled")
+    warnings.push(`Your background already gives ${b.human_feat}: pick a different extra feat (only Skilled can be taken twice; Magic Initiate again with another list).`);
+  // Spells you choose: each choice in use that isn't full, and a feat's ability not chosen.
+  // (One that stands in for a spell given, the High Elf's, is optional.)
+  for (const c of choices.filter((x) => x.active && !x.rule.replaces)) {
+    const have = keptPicks(c).length;
+    if (have < c.rule.count) warnings.push(`${c.rule.feature} (${c.from}): choose ${choiceWhat(c)}${have ? ` (${have} chosen)` : ""} (Spells you choose).`);
+  }
+  for (const f of featureCasting.filter((x) => !x.ability && choices.some((c) => c.source === `feat:${x.source}`)))
+    warnings.push(`Choose the ability ${f.source}'s spells use (Spells you choose).`);
   if (abilitiesCheck !== "OK") warnings.push(`Ability scores: ${abilitiesCheck}.`);
   if (backgroundCheck !== "OK") warnings.push(`Background bonuses: ${backgroundCheck}.`);
   if (!pickOK) warnings.push(`Skill picks: ${pickText}`);
@@ -1220,6 +1387,8 @@ export function work(b: Build, rules: Rules): Sheet {
     pact,
     carry: { value: carry, how: carryHow },
     granted,
+    choices,
+    featureCasting,
     features,
     proficiencies,
     checks: { abilities: abilitiesCheck, background: backgroundCheck, points: pointsText },
@@ -1412,6 +1581,14 @@ export function levelUp(b: Build, rules: Rules, rolled: number | null, className
   if (casterAfter && casterAfter.cantrips > (casterBefore?.cantrips ?? 0)) todo.push(`Learn ${casterAfter.cantrips - (casterBefore?.cantrips ?? 0)} new ${className} cantrip(s).`);
   if (casterAfter && casterAfter.prepared > (casterBefore?.prepared ?? 0)) todo.push(`Prepare ${casterAfter.prepared - (casterBefore?.prepared ?? 0)} more ${className} spell(s) (${casterAfter.prepared} ${className} spells in all).`);
   if (after.masteries.value > before.masteries.value) todo.push(`Pick ${after.masteries.value - before.masteries.value} more weapon mastery.`);
+  // Spells you choose: new choices, and those a new level lets the player swap one of.
+  const was = (c: ChoiceSlot) => before.choices.find((x) => x.source === c.source && x.key === c.key);
+  for (const c of after.choices.filter((x) => x.active && !was(x)?.active && !x.rule.replaces))
+    todo.push(`${c.rule.feature}: choose ${choiceWhat(c)} (Spells you choose).`);
+  const swaps = after.choices.filter((c) => c.active && was(c)?.active && c.rule.change === "level" && keptPicks(c).length
+    && (c.owner === className || c.source.startsWith("feat:")));
+  for (const f of [...new Set(swaps.map((c) => c.rule.feature))])
+    todo.push(`You can replace one of your ${f} spells with another that fits (Spells you choose).`);
   todo.push(`Read the details of each new feature in the reference (${className}${classNow > 1 || b.classes.length > 1 || isNew ? ` ${classNow}` : ""}).`);
   const entry: LevelLogEntry = { date: new Date().toISOString().slice(0, 10), level: next.level, hp, gained, todo, class: `${className} ${classNow}` };
   next.level_log = [...b.level_log, entry];
@@ -1610,12 +1787,13 @@ export function grantNotes(spells: SheetSpell[], s: Sheet, made: Made): GrantNot
     const k = grantKey(g);
     const row = spells.find((sp) => grantOf(sp, s) === g);
     if (!row) {
-      if (made.removed?.includes(k)) notes.push({ text: `${g.name} isn't on your list, but ${by} gives it, always prepared.`, restore: g });
+      if (made.removed?.includes(k)) notes.push({ text: `${g.name} isn't on your list, but ${by} gives it${g.always ? ", always prepared" : ""}.`, restore: g });
       continue;
     }
-    if (made.adopted?.some((a) => a.key === k))
+    // One the player chose from their own spells (Spell Mastery's, from the spellbook) is meant to be.
+    if (made.adopted?.some((a) => a.key === k) && !g.chosen)
       notes.push({ text: `${g.name}: you already had this spell, and ${by} now gives it too. It's the same spell, so it's listed once: always prepared, and not counted toward ${g.class === FEATURE ? "a class's" : `your ${g.class}`} prepared spells.` });
-    if (g.level > 0 && !row.prepared) notes.push({ text: `${g.name} is always prepared (${by}), though it's unticked here.` });
+    if (g.always && g.level > 0 && !row.prepared) notes.push({ text: `${g.name} is always prepared (${by}), though it's unticked here.` });
   }
   return notes;
 }
@@ -1692,6 +1870,28 @@ export function overlapNotes(features: Feature[], s: Sheet): string[] {
 
 /** What's wrong with the spell list, class by class (cantrips over a class's number, spells
  *  above the level a class can prepare, spells with no class). */
+/** The lists a class's spell of this level may come from: a cantrip its own; a level 1+ spell any it prepares from. */
+export const listsFor = (c: CasterClass, level: number) => (level > 0 ? c.lists : [c.name]);
+
+/**
+ * Spells on the list for a class whose lists they aren't on (by the SRD's spell lists,
+ * `listsOf`): one added with Magical Secrets when the Bard is now below level 10, say, or typed in.
+ * Spells a feature gives are left out: they count as the class's whatever their list.
+ */
+export function offListSpells(spells: SheetSpell[], s: Sheet, listsOf: (srdId: string) => string[] | undefined): string[] {
+  const out: string[] = [];
+  for (const sp of spells) {
+    const c = s.casters.find((x) => x.name === spellClassOf(sp, s));
+    const lists = sp.srd_id ? listsOf(sp.srd_id) : undefined;
+    if (!c || !lists?.length || grantOf(sp, s)) continue;
+    const allowed = listsFor(c, sp.level);
+    if (lists.some((l) => allowed.includes(l))) continue;
+    const why = sp.level === 0 && c.lists.length > 1 ? ` (${c.listsFrom.join(", ")} is for level 1+ spells; cantrips come from the ${c.name} list)` : "";
+    out.push(`${sp.name} is a ${lists.join(", ")} spell, not on the ${allowed.join(", ")} list${allowed.length > 1 ? "s" : ""} ${c.name} ${c.level} prepares from${why}.`);
+  }
+  return out;
+}
+
 export function spellProblems(spells: SheetSpell[], s: Sheet): string[] {
   const problems: string[] = [];
   const untagged = spells.filter((sp) => sp.name && spellClassOf(sp, s) === "");

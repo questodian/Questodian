@@ -163,14 +163,18 @@ fn inherit(edit: &mut Value, bundled: &Value) {
 /// A species' lineages (and an entry's spell choices) each have a name, and no two the same (ignoring case and spaces at the
 /// ends): the builder finds the chosen one by name, and takes no name for none chosen.
 fn named_apart(entry: &Value) -> std::result::Result<(), String> {
-    // And its spell choices each have a key of their own: the player's picks are kept by it.
-    let mut keys: Vec<&str> = vec![];
-    for c in entry.get("spell_choices").and_then(Value::as_array).into_iter().flatten() {
-        let key = c.get("key").and_then(Value::as_str).unwrap_or("");
-        if key.trim().is_empty() || keys.contains(&key) {
-            return Err(format!("each spell choice needs a key of its own ({key:?})"));
+    // And its spell choices (and each lineage's) each have a key of their own: the player's picks
+    // are kept by it.
+    let lineages = entry.get("choices").and_then(Value::as_array).into_iter().flatten();
+    for holder in std::iter::once(entry).chain(lineages) {
+        let mut keys: Vec<&str> = vec![];
+        for c in holder.get("spell_choices").and_then(Value::as_array).into_iter().flatten() {
+            let key = c.get("key").and_then(Value::as_str).unwrap_or("").trim();
+            if key.is_empty() || keys.contains(&key) {
+                return Err(format!("each spell choice needs a key of its own ({key:?})"));
+            }
+            keys.push(key);
         }
-        keys.push(key);
     }
     let mut seen: Vec<String> = vec![];
     for choice in entry.get("choices").and_then(Value::as_array).into_iter().flatten() {
@@ -1011,6 +1015,12 @@ mod tests {
         let first = warlock["spell_choices"][0].clone();
         warlock["spell_choices"].as_array_mut().unwrap().push(first);
         assert!(check("classes", "Warlock", Some(warlock)).unwrap_err().to_string().contains("a key of its own"));
+        let mut elf = bundled()["species"].as_array().unwrap().iter().find(|e| e["name"] == "Elf").unwrap().clone();
+        let high = elf["choices"].as_array_mut().unwrap().iter_mut().find(|l| l["name"] == "High Elf").unwrap();
+        let mut again = high["spell_choices"][0].clone();
+        again["key"] = json!(" cantrip ");
+        high["spell_choices"].as_array_mut().unwrap().push(again);
+        assert!(check("species", "Elf", Some(elf)).unwrap_err().to_string().contains("a key of its own"));
     }
 
     #[test]

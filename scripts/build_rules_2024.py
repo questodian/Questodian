@@ -384,7 +384,8 @@ def add_grants(rules: dict) -> None:
     for f in rules["feats"]:
         f["spell_choices"] = FEAT_CHOICES.get(f["name"], [])
         f["spell_abilities"] = ["int", "wis", "cha"] if f["spell_choices"] else []
-        f["text"] = dict(FEATS)[f["name"]]
+        if f["spell_choices"]:  # Magic Initiate's text says what its choices are
+            f["text"] = dict(FEATS)[f["name"]]
     rules["subclasses"] = [
         {"name": name, "class": cls, "option_label": option[0] if option else "", "options": option[1] if option else [],
          "granted_spells": grants(rows, spells),
@@ -401,13 +402,19 @@ def write(rules: dict) -> None:
 def spells_only() -> None:
     """Update only the granted spells in the file already built (no character sheet needed)."""
     rules = json.loads(gzip.decompress(OUT.read_bytes()))
-    before = json.dumps({k: v for k, v in rules.items() if k not in ("classes", "species", "subclasses", "feats")}, sort_keys=True)
+    # Feats change only in their spells (and Magic Initiate's text, which describes them).
+    def rest(r: dict) -> str:
+        feats = [{k: v for k, v in f.items() if k not in ("spell_choices", "spell_abilities")
+                  and not (k == "text" and f["name"] in FEAT_CHOICES)} for f in r["feats"]]
+        return json.dumps([{k: v for k, v in r.items() if k not in ("classes", "species", "subclasses", "feats")}, feats],
+                          sort_keys=True)
+    before = rest(rules)
     add_grants(rules)
     texts = {(l[0], l[1]): l[2] for l in LINEAGES}  # what they say about spells changes with them
     for sp in rules["species"]:
         for choice in sp["choices"]:
             choice["text"] = texts[(sp["name"], choice["name"])]
-    assert json.dumps({k: v for k, v in rules.items() if k not in ("classes", "species", "subclasses", "feats")}, sort_keys=True) == before
+    assert rest(rules) == before
     write(rules)
     print(f"wrote {OUT}: granted spells for {len(rules['classes'])} classes, {len(rules['subclasses'])} subclasses, "
           f"{len(rules['species'])} species")

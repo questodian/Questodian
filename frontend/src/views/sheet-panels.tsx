@@ -10,7 +10,7 @@ import {
 import { useApp } from "../context/app";
 import { Modal, useToast } from "../context/ui";
 import {
-  FEATURE, cantPrepare, classSpells, enforceSpells, addBack, grantNotes, grantOf, itemWeight, madeBy, resetText, sameSpell, spellClassOf, type Build, type Rules, type Sheet as Built,
+  FEATURE, cantPrepare, classSpells, enforceSpells, addBack, grantNotes, grantOf, itemWeight, listsFor, madeBy, offListSpells, resetText, sameSpell, spellClassOf, type Build, type Rules, type Sheet as Built,
 } from "../lib/builder";
 import { type Derived } from "../lib/derive";
 import { useLoad } from "../lib/hooks";
@@ -462,6 +462,10 @@ export function AttacksPanel({ ch, edit, roll, title = "Attacks & Actions" }: { 
 export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d: Derived; edit: Edit; roll: Roll; built?: Built; b?: Build }) {
   const toast = useToast();
   const showStatblock = useStatblock();
+  // Each SRD 5.2.1 spell's lists, to say when one on the list isn't on its class's (the builder's
+  // sheets only: 2024).
+  const { data: srdSpells } = useLoad(() => (built ? api.srdSearch({ category: "spells", edition: "2024", limit: 500 }) : Promise.resolve(null)), [!!built]);
+  const spellLists = srdSpells ? new Map(srdSpells.results.map((e) => [e.id, (e.data.classes ?? []) as string[]])) : null;
   // "class": the class's own spells, within its limits. "feature": spells a feature, feat or
   // species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum), which don't count.
   // With several casting classes, "class" is the class whose list is open.
@@ -488,10 +492,12 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
     const mine = perClass.find((c) => c.name === cls);
     // Only the lists the class prepares from: its own, and any Magical Secrets opens.
     const caster = built.casters.find((c) => c.name === cls);
-    const allowed = caster?.lists ?? [cls];
+    const allowed = caster ? listsFor(caster, e.data.level) : [cls];
     const lists = (e.data.classes ?? []) as string[];
     if (mine && lists.length && !lists.some((l) => allowed.includes(l))) {
-      return `${e.name} isn't on the ${allowed.length > 1 ? `${allowed.join(", ")} lists` : `${cls} list`} (it's ${lists.join(", ")})`;
+      return e.data.level === 0 && caster && caster.lists.length > 1
+        ? `${cls} cantrips come from the ${cls} list (${caster.listsFrom.join(", ")} is for level 1+ spells)`
+        : `${e.name} isn't on the ${allowed.length > 1 ? `${allowed.join(", ")} lists` : `${cls} list`} (it's ${lists.join(", ")})`;
     }
     if (mine && e.data.level === 0 && mine.cantrips >= mine.maxCantrips) return `${cls} knows ${mine.maxCantrips} cantrips already: remove one first`;
     if (mine && e.data.level > mine.highest) return `${cls} can only have spells up to level ${mine.highest}`;
@@ -561,6 +567,7 @@ export function SpellsPanel({ ch, d, edit, roll, built, b }: { ch: Character; d:
       </div>
       {several && <p className="small muted">Each spell uses the ability of the class it's for: {built!.casters.map((c) => `${c.name} ${ABILITY_NAMES[c.ability]}`).join(", ")}.</p>}
       {built && b && <BuilderSpellNotes b={b} s={built} ch={ch} />}
+      {built && spellLists && offListSpells(sc.spells, built, (id) => spellLists.get(id)).map((t) => <p key={t} className="check-result small">{t}</p>)}
       {built && grantNotes(sc.spells, built, madeBy(ch)).map((n) => (
         <p key={n.text} className="check-result small">
           {n.text}{" "}

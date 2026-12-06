@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rules } from "../test/rules";
 import type { Character } from "../types";
 import {
-  FEATURE, MULTICLASS_SLOTS, addBack, apply, buildOf, grantNotes, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
+  FEATURE, MULTICLASS_SLOTS, addBack, keptPicks, listsFor, offListSpells, setPicks, setChoiceAbility, apply, buildOf, grantNotes, madeBy, changeClass, overlapNotes, classSpells, spellClassOf, canStep, cantPrepare, enforceSpells, isBuilt, removeClass, levelUp, setStyle, spellProblems, styleOf, pickBackground, resetScores, startBuild, startingGear, step, withClasses, work, type Build, type Rules,
 } from "./builder";
 
 const blank = {
@@ -497,6 +497,24 @@ describe("spells a class, subclass or species gives (always prepared)", () => {
     expect(multi.casters.find((c) => c.name === "Bard")!.lists).toEqual(["Bard"]);
   });
 
+  it("keeps a Bard's cantrips on the Bard list after Magical Secrets, and flags spells off its lists", () => {
+    const at = (level: number) => work(as("Bard", level), rules);
+    const c10 = at(10).casters[0];
+    expect(listsFor(c10, 0)).toEqual(["Bard"]);
+    expect(listsFor(c10, 3)).toEqual(["Bard", "Cleric", "Druid", "Wizard"]);
+    const lists: Record<string, string[]> = { guidance: ["Cleric", "Druid"], revivify: ["Cleric", "Paladin"], fireball: ["Sorcerer", "Wizard"] };
+    const spell = (name: string, level: number) => ({ name, level, prepared: true, notes: "", srd_id: name.toLowerCase(), class: "Bard" });
+    const off = (level: number) => offListSpells([spell("Guidance", 0), spell("Revivify", 3), spell("Fireball", 3)], at(level), (id) => lists[id]);
+    expect(off(9)).toHaveLength(3);
+    expect(off(9)[1]).toBe("Revivify is a Cleric, Paladin spell, not on the Bard list Bard 9 prepares from.");
+    // From 10 the level 1+ spells are fine; the cantrip still isn't, and says why.
+    expect(off(10)).toEqual([
+      "Guidance is a Cleric, Druid spell, not on the Bard list Bard 10 prepares from (Magical Secrets is for level 1+ spells; cantrips come from the Bard list).",
+    ]);
+    // A spell with no lists known (homebrew) isn't flagged.
+    expect(offListSpells([spell("Homebrew", 1)], at(9), () => undefined)).toEqual([]);
+  });
+
   it("gives a Circle of the Land Druid Natural Recovery's two uses from Druid level 6", () => {
     const natural = (level: number) => work(as("Druid", level, "Circle of the Land"), rules).resources.filter((r) => r.name.startsWith("Natural Recovery"));
     expect(natural(5)).toEqual([]);
@@ -603,5 +621,115 @@ describe("spells a class, subclass or species gives (always prepared)", () => {
     const b = { ...life, species: "Elf", lineage: "Drow", human_feat: "", spell_ability: "wis" as const };
     const once = apply(blank, b, rules);
     expect(apply(once, buildOf(once), rules)).toEqual(once);
+  });
+});
+
+describe("spells the player chooses for a feature (Spells you choose)", () => {
+  const as = (name: string, level: number, subclass = "", more: Partial<Build> = {}) =>
+    withClasses({ ...buildOf(blank), species: "Human", background: "Soldier", ...more }, [{ name, level, subclass }]);
+  const sp = (name: string, level: number) => ({ name, level, srd_id: `spells/${name.toLowerCase().replace(/[’']/g, "").replace(/ /g, "-")}` });
+  const names = (ch: Character) => ch.spellcasting.spells.map((x) => x.name);
+  const slot = (b: Build, source: string, key: string) => work(b, rules).choices.find((c) => c.source === source && c.key === key)!;
+
+  it("gives Magic Initiate's cantrips and spell, with a free cast and the ability chosen for them", () => {
+    let b = as("Fighter", 1, "", { background: "Sage", base: { str: 15, dex: 13, con: 14, int: 12, wis: 10, cha: 8 } });
+    expect(work(b, rules).warnings.join(" ")).toContain("Magic Initiate (Wizard) (background, Sage): choose 2 Wizard cantrips");
+    b = setPicks(b, "feat:Magic Initiate (Wizard)", "cantrips", [sp("Fire Bolt", 0), sp("Mage Hand", 0)]);
+    b = setPicks(b, "feat:Magic Initiate (Wizard)", "spell", [sp("Shield", 1)]);
+    let s = work(b, rules);
+    expect(s.granted.filter((g) => g.chosen).map((g) => [g.name, g.class])).toEqual([["Fire Bolt", FEATURE], ["Mage Hand", FEATURE], ["Shield", FEATURE]]);
+    expect(s.resources.find((r) => r.name === "Shield (free cast)")).toMatchObject({ max: 1, reset: "long" });
+    expect(s.warnings.join(" ")).toContain("Choose the ability Magic Initiate (Wizard)'s spells use");
+    b = setChoiceAbility(b, "feat:Magic Initiate (Wizard)", "int");
+    s = work(b, rules);
+    expect(s.featureCasting).toEqual([{ source: "Magic Initiate (Wizard)", ability: "int", dc: 8 + 2 + 1, attack: 2 + 1, spells: ["Fire Bolt", "Mage Hand", "Shield"] }]);
+    expect(s.warnings.join(" ")).not.toContain("Magic Initiate");
+    const ch = apply(blank, b, rules);
+    expect(names(ch)).toEqual(["Fire Bolt", "Mage Hand", "Shield"]);
+    expect(ch.spellcasting.spells.find((x) => x.name === "Shield")).toMatchObject({ prepared: true, class: FEATURE });
+    expect(apply(ch, buildOf(ch), rules)).toEqual(ch);
+  });
+
+  it("keeps two Magic Initiates apart, each with its own ability; the same one twice is warned", () => {
+    let b = as("Fighter", 1, "", { background: "Acolyte", human_feat: "Magic Initiate (Wizard)" });
+    b = setChoiceAbility(setChoiceAbility(b, "feat:Magic Initiate (Wizard)", "int"), "feat:Magic Initiate (Cleric)", "wis");
+    b = setPicks(setPicks(b, "feat:Magic Initiate (Wizard)", "spell", [sp("Shield", 1)]), "feat:Magic Initiate (Cleric)", "spell", [sp("Bless", 1)]);
+    const s = work(b, rules);
+    expect(s.featureCasting.map((f) => [f.source, f.ability, f.spells])).toEqual([["Magic Initiate (Cleric)", "wis", ["Bless"]], ["Magic Initiate (Wizard)", "int", ["Shield"]]]);
+    expect(work({ ...b, human_feat: "Magic Initiate (Cleric)" }, rules).warnings.join(" ")).toContain("Your background already gives Magic Initiate (Cleric)");
+  });
+
+  it("holds Magical Discoveries to what the Bard has slots for, counted as Bard spells but not toward its numbers", () => {
+    let b = as("Bard", 6, "College of Lore");
+    b = setPicks(b, "subclass:College of Lore", "discoveries", [sp("Fireball", 3), sp("Polymorph", 4)]);
+    expect(slot(b, "subclass:College of Lore", "discoveries").maxLevel).toBe(3);
+    const s = work(b, rules);
+    expect(s.granted.filter((g) => g.chosen).map((g) => [g.name, g.class])).toEqual([["Fireball", "Bard"]]);
+    expect(s.warnings.join(" ")).toContain("Magical Discoveries (College of Lore): choose 2 spells of level 0 (cantrip) to 3 from the Cleric, Druid or Wizard lists (1 chosen)");
+    const ch = apply(blank, b, rules);
+    expect(classSpells(ch.spellcasting.spells, s)[0]).toMatchObject({ prepared: 0 });
+    // At Bard 7, level 4 fits: the kept pick comes in.
+    expect(work({ ...b, ...withClasses(b, [{ name: "Bard", level: 7, subclass: "College of Lore" }]) }, rules).granted.some((g) => g.name === "Polymorph")).toBe(true);
+  });
+
+  it("gives Mystic Arcanum's spells from Warlock 11, 13…, castable once a Long Rest without a slot", () => {
+    let b = as("Warlock", 13);
+    b = setPicks(setPicks(b, "class:Warlock", "arcanum-6", [sp("Eyebite", 6)]), "class:Warlock", "arcanum-7", [sp("Finger of Death", 7)]);
+    const s = work(b, rules);
+    expect(s.granted.filter((g) => g.chosen).map((g) => [g.name, g.always])).toEqual([["Eyebite", false], ["Finger of Death", false]]);
+    expect(s.resources.find((r) => r.name === "Eyebite (free cast)")).toMatchObject({ max: 1, reset: "long" });
+    const ch = apply(blank, b, rules);
+    expect(spellProblems(ch.spellcasting.spells, s)).toEqual([]);
+    expect(ch.spellcasting.spells.find((x) => x.name === "Eyebite")).toMatchObject({ prepared: true, class: "Warlock" });
+    // A level lower, the level 7 one isn't used but is kept for when it's back.
+    const lower = withClasses(b, [{ name: "Warlock", level: 12, subclass: "" }]);
+    expect(work(lower, rules).granted.map((g) => g.name)).not.toContain("Finger of Death");
+    expect(lower.choices["class:Warlock"].spells!["arcanum-7"]).toHaveLength(1);
+    expect(names(apply(ch, lower, rules))).not.toContain("Finger of Death");
+  });
+
+  it("casts Spell Mastery's at will (no uses) and Signature Spells once a Short Rest each", () => {
+    let b = as("Wizard", 20);
+    b = setPicks(b, "class:Wizard", "mastery-1", [sp("Magic Missile", 1)]);
+    b = setPicks(b, "class:Wizard", "signature", [sp("Fireball", 3), sp("Fly", 3)]);
+    const s = work(b, rules);
+    expect(s.granted.find((g) => g.name === "Magic Missile")).toMatchObject({ atWill: true, always: true, class: "Wizard" });
+    expect(s.resources.some((r) => r.name.startsWith("Magic Missile"))).toBe(false);
+    expect(s.resources.find((r) => r.name === "Fly (free cast)")).toMatchObject({ max: 1, reset: "short" });
+    expect(s.warnings.join(" ")).toContain("Spell Mastery (Wizard): choose a level 2 Wizard spell, cast as an Action, from your spellbook");
+  });
+
+  it("takes a spell from the spellbook as the chosen one without a note that it was had already", () => {
+    let b = as("Wizard", 18);
+    const book = { name: "Magic Missile", level: 1, prepared: false, notes: "", srd_id: "spells/magic-missile", class: "Wizard" };
+    b = setPicks(b, "class:Wizard", "mastery-1", [sp("Magic Missile", 1)]);
+    const ch = apply({ ...blank, spellcasting: { ...blank.spellcasting, spells: [book] } }, b, rules);
+    expect(ch.spellcasting.spells).toEqual([{ ...book, prepared: true }]);
+    expect(grantNotes(ch.spellcasting.spells, work(b, rules), madeBy(ch))).toEqual([]);
+  });
+
+  it("swaps the High Elf's Prestidigitation for the Wizard cantrip chosen, and back", () => {
+    const elf = as("Fighter", 1, "", { species: "Elf", lineage: "High Elf", spell_ability: "int" });
+    expect(work(elf, rules).warnings.join(" ")).not.toContain("Elven Lineage");
+    const swapped = setPicks(elf, "lineage:High Elf", "cantrip", [sp("Fire Bolt", 0)]);
+    let ch = apply(blank, swapped, rules);
+    expect(names(ch)).toEqual(["Fire Bolt"]);
+    ch = apply(ch, setPicks(buildOf(ch), "lineage:High Elf", "cantrip", []), rules);
+    expect(names(ch)).toEqual(["Prestidigitation"]);
+  });
+
+  it("asks for each choice when a level brings it, and says when one can be swapped", () => {
+    const at10 = as("Warlock", 10);
+    const up = levelUp(at10, rules, null, "Warlock")!;
+    expect(up.entry.todo).toContain("Mystic Arcanum: choose a level 6 Warlock spell (Spells you choose).");
+    const picked = setPicks(up.build, "class:Warlock", "arcanum-6", [sp("Eyebite", 6)]);
+    expect(levelUp(picked, rules, null, "Warlock")!.entry.todo).toContain("You can replace one of your Mystic Arcanum spells with another that fits (Spells you choose).");
+  });
+
+  it("reads an older build without choices, and leaves out damaged ones", () => {
+    expect(buildOf({ ...blank, build: { classes: [{ name: "Warlock", level: 11, subclass: "" }] } }).choices).toEqual({});
+    const damaged = buildOf({ ...blank, build: { choices: { "class:Warlock": { spells: { "arcanum-6": [{ name: 3 }, sp("Eyebite", 6)], x: "no" }, ability: "luck" }, y: 4 } } });
+    expect(damaged.choices).toEqual({ "class:Warlock": { spells: { "arcanum-6": [sp("Eyebite", 6)] } } });
+    expect(keptPicks({ ...slot(as("Warlock", 11), "class:Warlock", "arcanum-6"), picks: [sp("Eyebite", 6), sp("True Seeing", 6)] })).toEqual([sp("Eyebite", 6)]);
   });
 });
