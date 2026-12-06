@@ -143,9 +143,13 @@ have" prepared must be granted. To change only these, without the character shee
 python3 scripts/build_rules_2024.py --spells
 ```
 
-It rewrites the classes', species', subclasses' and feats' granted and chosen spells, the
-subclasses' uses, and the texts that describe them (the lineages', Magic Initiate's) in the file
-already built, and stops if anything else would change. An edit saved
+It rewrites the classes', species', subclasses' and feats' granted and chosen spells, the classes',
+subclasses' and species' uses (`RESOURCES`, `SUBCLASS_RESOURCES`, `SPECIES_RESOURCES`; a use counted
+by an ability modifier that starts later has a `level`, such as the Ranger's Tireless at 10), each
+class's and subclass's features with their SRD text (`feature_texts`, read from the class's own
+page by `features()`), the species' and lineages' Damage Resistances (`resistances`, checked by
+`species_resistances_and_uses_match_the_srd`), and the texts that describe them (the lineages',
+Magic Initiate's) in the file already built, and stops if anything else would change. An edit saved
 before these fields existed keeps the bundled entry's (`inherit` in `builder.rs`), so leaving the
 field out of an edit keeps the bundled spells: to have none, give an empty list.
 

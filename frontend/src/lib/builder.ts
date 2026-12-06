@@ -17,6 +17,11 @@ export type ResourceMax =
   | { fixed: number }
   | { proficiency_bonus: true };
 
+/** Uses a class, subclass or species gives: how many, what a Short Rest gives back, and the level
+ *  they start at when the count doesn't say (one counted by an ability modifier). */
+export interface UseRules { name: string; max: ResourceMax; short_rest: ShortRest; level?: number }
+/** A class or subclass feature's SRD text, and the class level it comes at. */
+export interface FeatureText { name: string; level: number; text: string }
 export interface GearLine { item: string; qty: number }
 export interface LevelRow {
   level: number;
@@ -50,7 +55,9 @@ export interface ClassRules {
   tools_text: string;
   column_labels: string[];
   standard_array: number[];
-  resources: { name: string; max: ResourceMax; short_rest: ShortRest }[];
+  resources: UseRules[];
+  /** Its features' SRD text (missing in rules data saved before they were in it). */
+  feature_texts?: FeatureText[];
   /** Other classes' lists it may prepare its spells from, from a class level (the Bard's Magical
    *  Secrets): each chosen spell counts as this class's. */
   spell_lists?: { feature: string; level: number; lists: string[] }[];
@@ -155,6 +162,8 @@ export interface SubclassRules {
   /** Uses it gives (Natural Recovery), by the class's level like the class's own. */
   resources: ClassRules["resources"];
   spell_choices?: SpellChoiceRules[];
+  /** Its features, with their SRD text: they take the class table's "Subclass feature" places. */
+  feature_texts?: FeatureText[];
   srd?: boolean;
   source?: Source;
 }
@@ -168,6 +177,8 @@ export interface MulticlassRules {
 }
 export interface Lineage {
   name: string; text: string; darkvision: number; extra_speed: number; granted_spells?: GrantRules[];
+  /** Damage Resistances it gives (a Dragonborn's ancestry, a Tiefling's legacy). */
+  resistances?: string[];
   /** Spells it lets the player choose (the High Elf's cantrip). */
   spell_choices?: SpellChoiceRules[];
 }
@@ -188,7 +199,11 @@ export interface SpeciesRules {
   granted_spells?: GrantRules[];
   /** The abilities its spells can use, chosen by the player; [] when it gives none. */
   spell_abilities?: Ability[];
-  resource: { name: string; max: ResourceMax; short_rest: ShortRest } | null;
+  resource: UseRules | null;
+  /** Its other uses (Draconic Flight, Large Form), by character level. */
+  resources?: UseRules[];
+  /** Damage Resistances it gives whatever its lineage (Dwarven Resilience). */
+  resistances?: string[];
   heroic_inspiration_on_long_rest: boolean;
   extra_origin_feat: boolean;
   srd?: boolean;
@@ -310,10 +325,20 @@ export interface Build {
 /** What the builder wrote last time, so it changes only its own rows. For granted spells (see
  *  placeGranted), by grantKey: `spells` it added; `adopted`, the player's own it took as granted
  *  ones, with their class and prepared box before; `removed`, ones the player removed; `parked`,
- *  rows it took off when their grant went, to put back as they were. */
+ *  rows it took off when their grant went, to put back as they were. `texts`: a fingerprint of each
+ *  feature description it wrote, by feature key, so one the player hasn't changed is written again
+ *  (they change with level and choices) and one they have is kept; `languages`, what it wrote there. */
 export interface Made {
   features: string[]; attacks: string[]; resources: string[];
   spells?: string[]; adopted?: Adopted[]; removed?: string[]; parked?: Character["spellcasting"]["spells"];
+  texts?: Record<string, string>; languages?: string;
+}
+
+/** A short fingerprint of a text (FNV-1a), to tell later whether it was changed. */
+export function fingerprint(t: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16);
 }
 export interface Adopted { key: string; name: string; srd_id: string; class: string; was: { class: string; prepared: boolean } }
 
@@ -791,6 +816,18 @@ export interface Sheet {
   mods: Record<Ability, number>;
   scoreHow: Record<Ability, string>;
   saves: Ability[];
+  /** Where the saving throw proficiencies come from. */
+  savesHow: string;
+  /** Aura of Protection's bonus to saves (0: none): not in the save bonuses, as it depends on not being Incapacitated. */
+  aura: Explained<number>;
+  /** Damage Resistances (types), and where each comes from. */
+  resistances: Explained<string[]>;
+  /** The resistance choices reached (Elemental Affinity), with the type chosen ("": not yet). */
+  resistanceChoices: ReturnType<typeof resistanceChoices>;
+  /** Blindsight, Truesight and the like ("": none). */
+  senses: Explained<string>;
+  /** Climb and Swim Speeds ("": none). */
+  otherSpeeds: Explained<string>;
   /** Proficiency for every skill (by key), and where it comes from. */
   /** `extra`: what else is in the bonus, if anything ("Thaumaturge +1"). */
   skills: Record<string, { prof: SkillProficiency; from: string; bonus: number; extra?: string; extraBonus?: number }>;
@@ -904,7 +941,70 @@ function attacksFrom(t: Taken): number {
   return EXTRA_ATTACK_AT_5.includes(n) && lvl >= 5 ? 2 : 1;
 }
 
-function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number>, sc: Record<Ability, number>, pb: number, rules: Rules, masteries: number): BuiltWeapon {
+/** The SRD's Markdown emphasis taken out, for the sheet's plain text. */
+const plain = (t: string) => t.replace(/\*\*_|_\*\*|\*\*|\b_|_\b/g, "");
+/** A feature's name as the SRD's are matched: ’ as ', without the class table's "(two uses)". */
+const featureKey = (n: string) => n.replace(/’/g, "'").replace(/ \(.*\)$/, "").trim().toLowerCase();
+/** A class's value in its level table's column of this label ("Rage damage"), or "". */
+const column = (t: Taken | undefined, label: string) => {
+  const i = t?.cls?.column_labels.indexOf(label) ?? -1;
+  return i >= 0 ? String(t?.row?.columns[i] ?? "") : "";
+};
+
+/** A feature a class has by its level, with the SRD text the rules data has for it. */
+export interface Gained extends FeatureText { t: Taken; sub: boolean }
+/** A class's features up to its level (its level table's), its subclass's in the table's
+ *  "Subclass feature" places when the rules data has them. */
+function gainedOf(t: Taken): Gained[] {
+  const texts = t.cls?.feature_texts ?? [];
+  const subs = t.sub?.feature_texts ?? [];
+  const out: Gained[] = [];
+  for (const r of t.cls?.levels ?? []) {
+    if (r.level > t.pick.level) break;
+    for (const name of r.features) {
+      if (name === "Subclass feature" && subs.length) continue;
+      out.push({ name, level: r.level, text: texts.find((x) => featureKey(x.name) === featureKey(name))?.text ?? "", t, sub: false });
+    }
+    out.push(...subs.filter((f) => f.level === r.level).map((f) => ({ ...f, t, sub: true })));
+  }
+  return out;
+}
+
+/** The damage types (SRD 5.2.1, Rules Glossary). */
+export const DAMAGE_TYPES = ["Acid", "Bludgeoning", "Cold", "Fire", "Force", "Lightning", "Necrotic", "Piercing", "Poison", "Psychic", "Radiant", "Slashing", "Thunder"];
+/** Resistances a subclass feature lets the player choose: the damage types it can be, and when it
+ *  can be changed (SRD 5.2.1: Draconic Sorcery's Elemental Affinity, the Fiend's Fiendish Resilience). */
+export const RESISTANCE_CHOICES: { feature: string; cls: string; types: string[]; change: string }[] = [
+  { feature: "Elemental Affinity", cls: "Sorcerer", types: ["Acid", "Cold", "Fire", "Lightning", "Poison"], change: "you choose it once" },
+  { feature: "Fiendish Resilience", cls: "Warlock", types: DAMAGE_TYPES.filter((d) => d !== "Force"), change: "you can choose again after each Short or Long Rest" },
+];
+/** Circle of the Land's Nature's Ward: a Resistance by the land chosen (SRD 5.2.1, Druid level 10). */
+const NATURES_WARD: Record<string, string> = { Arid: "Fire", Polar: "Cold", Temperate: "Lightning", Tropical: "Poison" };
+
+/** The resistance choices a build has reached (its subclass has the feature by its level), with the type chosen. */
+export function resistanceChoices(b: Build, p: Parts) {
+  return p.taken.flatMap((t) => gainedOf(t).filter((g) => g.sub).flatMap((g) => RESISTANCE_CHOICES
+    .filter((c) => c.cls === t.pick.name && featureKey(c.feature) === featureKey(g.name))
+    .map((c) => {
+      const chosen = b.feature_options[t.pick.name]?.[c.feature] ?? "";
+      return { ...c, chosen: c.types.includes(chosen) ? chosen : "" };
+    })));
+}
+
+/** What a weapon's attack gets from features besides its numbers: the Critical Hit range
+ *  (Champion), Rage Damage and Sneak Attack at the character's level ("" without), and Pact of the
+ *  Blade. */
+interface AttackExtras { crit: number; rage: string; sneak: string; pactBlade: boolean }
+
+/** The four Fighting Style feats (SRD 5.2.1), as the sheet applies them. */
+export const STYLE_TEXT: Record<string, string> = {
+  Archery: "You gain a +2 bonus to attack rolls you make with Ranged weapons (included in your attacks).",
+  Defense: "While you're wearing Light, Medium, or Heavy armor, you gain a +1 bonus to Armor Class (included in your AC).",
+  "Great Weapon Fighting": "When you roll damage for an attack you make with a Melee weapon that you are holding with two hands, you can treat any 1 or 2 on a damage die as a 3. The weapon must have the Two-Handed or Versatile property to gain this benefit (noted on those weapons).",
+  "Two-Weapon Fighting": "When you make an extra attack as a result of using a weapon that has the Light property, you can add your ability modifier to the damage of that attack if you aren't already adding it to the damage (included in the off-hand damage of Light weapons).",
+};
+
+function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number>, sc: Record<Ability, number>, pb: number, rules: Rules, masteries: number, extra: AttackExtras): BuiltWeapon {
   const rule = p.cls?.weapon_rule ?? "Simple";
   const light = hasProperty(w, "Light");
   const finesse = hasProperty(w, "Finesse");
@@ -917,14 +1017,16 @@ function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number
   const ranged = w.kind === "Ranged";
   const ability: Ability = finesse || monkWeapon ? (mods.dex > mods.str ? "dex" : "str") : ranged ? "dex" : "str";
   const mod = mods[ability];
-  const archery = chosenStyles(b, p).includes("Archery") && ranged;
+  const styles = chosenStyles(b, p);
+  const archery = styles.includes("Archery") && ranged;
   const attack = mod + (proficient ? pb : 0) + (archery ? 2 : 0);
   const [weaponDie, ...type] = w.damage.split(" ");
   // Martial Arts: a Monk weapon can use the Martial Arts die instead, when it's bigger.
   const artsDie = monkWeapon ? String(takenOf(p, "Monk")?.row?.columns[0] ?? "") : "";
   const sides = (d: string) => Number(d.match(/d(\d+)/)?.[1] ?? 0);
   const dice = artsDie && sides(artsDie) > sides(weaponDie) ? artsDie : weaponDie;
-  const damage = `${dice}${mod === 0 ? "" : signed(mod)} ${type.join(" ")}`.trim();
+  const plus = (m: number) => (m === 0 ? "" : signed(m));
+  const damage = `${dice}${plus(mod)} ${type.join(" ")}`.trim();
   const why = finesse
     ? " (finesse: Str or Dex, whichever is higher)"
     : monkWeapon ? " (Martial Arts: Monks can use Dex)"
@@ -936,12 +1038,29 @@ function weapon(w: WeaponRules, b: Build, p: Parts, mods: Record<Ability, number
     + (archery ? " + Archery 2" : "")
     + (heavyLow ? `. Heavy weapon and your ${ranged ? "Dex" : "Str"} is under 13: Disadvantage.` : "");
   const masteryText = rules.masteries.find((m) => m.name === w.mastery)?.text ?? "";
-  const twf = chosenStyles(b, p).includes("Two-Weapon Fighting");
+  const twf = styles.includes("Two-Weapon Fighting");
+  // Great Weapon Fighting: a Melee weapon with Two-Handed or Versatile, held in two hands.
+  const gwf = styles.includes("Great Weapon Fighting") && !ranged && (/two-handed/i.test(w.properties) || hasProperty(w, "Versatile"));
+  // Rage Damage: attacks using Strength. Sneak Attack: a Finesse or a Ranged weapon.
+  const rage = extra.rage && ability === "str" ? extra.rage : "";
+  const sneak = extra.sneak && (finesse || ranged) ? extra.sneak : "";
+  // Pact of the Blade: a Melee weapon bonded as the pact weapon, with Charisma and proficiency.
+  const pact = extra.pactBlade && !ranged ? { attack: mods.cha + pb, damage: `${dice}${plus(mods.cha)}` } : null;
+  const offHand = `${dice}${twf || mod < 0 ? plus(mod) : ""}`;
+  const gwfText = "Great Weapon Fighting: held in two hands, treat any 1 or 2 on a damage die as a 3";
+  const critText = extra.crit < 20 ? `Critical Hit on ${extra.crit}–20` : "";
   const damageHow = `Damage ${damage} = ${dice === weaponDie ? "weapon die" : "Martial Arts die (bigger than the weapon's)"} + the same ${ABILITY_NAMES[ability].slice(0, 3)} modifier.`
     + (hasProperty(w, "Versatile") ? " Versatile: bigger die two-handed (see properties)." : "")
-    + (light ? ` Light: extra off-hand attack as a Bonus Action, without the modifier unless it's negative${twf ? " (Two-Weapon Fighting adds it)" : ""}.` : "")
+    + (light ? ` Light: an extra attack with a different Light weapon as a Bonus Action, ${offHand} damage (${twf ? "Two-Weapon Fighting adds the modifier" : "no modifier unless it's negative"}).` : "")
+    + (gwf ? ` ${gwfText}.` : "")
+    + (rage ? ` While raging: ${rage} damage (Rage Damage).` : "")
+    + (sneak ? ` Sneak Attack: +${sneak} once per turn, with Advantage or an ally next to the target.` : "")
+    + (pact ? ` As your pact weapon (Pact of the Blade): ${signed(pact.attack)} to hit with Cha, ${pact.damage} damage.` : "")
+    + (critText ? ` ${critText}.` : "")
     + (masteries > 0 ? ` Mastery ${w.mastery}: ${masteryText}` : "");
-  const notes = [`Uses ${ABILITY_NAMES[ability].slice(0, 3)}`, w.properties, proficient ? "" : "NOT PROFICIENT"].filter(Boolean).join(" · ");
+  const notes = [`Uses ${ABILITY_NAMES[ability].slice(0, 3)}`, w.properties, proficient ? "" : "NOT PROFICIENT",
+    light && `off-hand ${offHand}`, gwf && "GWF: 1s and 2s on damage dice count as 3 (two-handed)", rage && `Rage ${rage}`,
+    sneak && `Sneak Attack +${sneak} once a turn (Advantage, or an ally by the target)`, pact && `pact weapon ${signed(pact.attack)}, ${pact.damage} (Cha)`, critText].filter(Boolean).join(" · ");
   return { name: w.name, attack, damage, mastery: masteries > 0 ? w.mastery : "", notes, proficient, how, damageHow };
 }
 
@@ -1007,6 +1126,10 @@ export function work(b: Build, rules: Rules): Sheet {
   const styles = chosenStyles(b, p);
   const roles = featureOptions(b, p);
   const invocations = invocationsOf(b, p);
+  // Every class feature reached, the subclasses' with them: what the sheet applies by name.
+  const gained = taken.flatMap(gainedOf);
+  const has = (name: string) => gained.find((g) => featureKey(g.name) === featureKey(name));
+  const invoked = (name: string) => !!invocations?.list.some((i) => i.name === name && i.rules && i.rules.level <= invocations.taken.pick.level);
   const S = signed;
   const named = (t: Taken) => `${t.pick.name} ${t.pick.level}`;
   const classText = taken.map(named).join(" / ");
@@ -1045,7 +1168,16 @@ export function work(b: Build, rules: Rules): Sheet {
   // Skilled can be taken more than once (a background's, and Lessons of the First Ones'): 3 each time.
   const skilled = p.feats.filter((f) => f === "Skilled").length;
   // A class taken later may give a skill: from its own list (Ranger, Rogue) or any (Bard).
-  const mcSkills = added.map((t) => ({ t, picks: t.cls?.multiclass?.skill_picks ?? 0, options: t.cls?.multiclass?.skill_options ?? [] })).filter((x) => x.picks > 0);
+  const mcSkills: { from: string; picks: number; options: string[] | "any" }[] = added
+    .map((t) => ({ from: t.pick.name, picks: t.cls?.multiclass?.skill_picks ?? 0, options: t.cls?.multiclass?.skill_options ?? [] })).filter((x) => x.picks > 0);
+  // Features that give skills: Primal Knowledge (one from the Barbarian's list), the College of
+  // Lore's Bonus Proficiencies (any three).
+  const primal = has("Primal Knowledge");
+  const featureSkills = [
+    ...(primal ? [{ from: "Primal Knowledge", picks: 1, options: primal.t.cls!.skill_options }] : []),
+    ...(has("Bonus Proficiencies") ? [{ from: "Bonus Proficiencies", picks: 3, options: "any" as const }] : []),
+  ];
+  mcSkills.push(...featureSkills);
   const mcAny = mcSkills.filter((x) => x.options === "any").reduce((n, x) => n + x.picks, 0);
   const mcListed = mcSkills.filter((x) => x.options !== "any");
   const classPicks = (cls?.skill_picks ?? 0) + mcListed.reduce((n, x) => n + x.picks, 0);
@@ -1056,7 +1188,7 @@ export function work(b: Build, rules: Rules): Sheet {
   const listOf = (o: string[] | "any") => (o === "any" ? null : o.map(skillKey));
   const classSlots: { from: string; list: string[] | null }[] = [
     ...Array.from({ length: cls?.skill_picks ?? 0 }, () => ({ from: cls!.name, list: listOf(cls!.skill_options) })),
-    ...mcSkills.flatMap((x) => Array.from({ length: x.picks }, () => ({ from: x.t.pick.name, list: listOf(x.options) }))),
+    ...mcSkills.flatMap((x) => Array.from({ length: x.picks }, () => ({ from: x.from, list: listOf(x.options) }))),
   ];
   const freePicks = allowed - classSlots.length;
   const placed = matchSlots(picks, [...classSlots.map((x) => x.list), ...Array.from({ length: Math.max(0, freePicks) }, () => null)]);
@@ -1094,7 +1226,7 @@ export function work(b: Build, rules: Rules): Sheet {
     ? `Expertise ${expertiseUsed} of ${expertiseAllowed}${limitNames ? ` (${limitNames.join(", ")})` : " (on skills you're proficient in)"}.`
     : expertiseUsed ? `${multi ? "Your classes give" : `${b.class || "This class"} gets`} no Expertise${someLater ? " yet" : ""}: remove it.` : "";
   const pickText = `Used ${picks.length} of ${allowed} (class ${cls?.skill_picks ?? 0}`
-    + mcSkills.map((x) => `, ${x.t.pick.name} ${x.picks}`).join("")
+    + mcSkills.map((x) => `, ${x.from} ${x.picks}`).join("")
     + (species?.extra_skill_picks ? `, ${species.name} ${species.extra_skill_picks}` : "") + (skilled ? `, Skilled feat${skilled > 1 ? ` ×${skilled}` : ""} ${3 * skilled} skills or tools` : "") + ")."
     + (outsideClass > 0 ? ` ${outsideClass} of your picks ${outsideClass > 1 ? "aren't" : "isn't"} on a list with room for ${outsideClass > 1 ? "them" : "it"}.` : "")
     + (shortLists.length ? ` Still to pick from the ${shortLists.join(" and ")} list${shortLists.length > 1 ? "s" : ""}.` : "")
@@ -1132,7 +1264,8 @@ export function work(b: Build, rules: Rules): Sheet {
     [acValue, acHow] = ways.reduce((best, w) => (w[0] > best[0] ? w : best));
     if (ways.length > 2) acHow += ` (the highest of ${ways.length - 1} ways: only one counts at a time)`;
   } else {
-    const dex = Math.min(mods.dex, armor!.max_dex);
+    // Heavy armor has no Dex at all, not even a negative one (SRD 5.2.1, Armor table).
+    const dex = cat === "Heavy" ? 0 : Math.min(mods.dex, armor!.max_dex);
     acValue = armor!.base_ac + dex;
     acHow = `${armor!.name} ${armor!.base_ac}` + (cat === "Heavy" ? " (heavy armor: no Dex)" : ` + Dex ${S(dex)}${cat === "Medium" ? " (medium armor: Dex counts up to +2)" : ""}`);
   }
@@ -1192,14 +1325,50 @@ export function work(b: Build, rules: Rules): Sheet {
   const strShort = !!armor && armor.str_required > 0 && sc.str < armor.str_required;
   const monkMove = martialArts(b, p) ? parseInt(String(monk?.row?.columns[2] ?? "").replace(/[^\d]/g, ""), 10) || 0 : 0;
   const barbMove = classLevel(b, "Barbarian") >= 5 && cat !== "Heavy" ? 10 : 0;
+  // Roving (Ranger 6): +10 ft without Heavy armor.
+  const roving = !!has("Roving");
+  const roveMove = roving && cat !== "Heavy" ? 10 : 0;
   const linSpeed = lineage?.extra_speed ?? 0;
-  const speedValue = (species?.speed ?? 30) + linSpeed + monkMove + barbMove - (strShort ? 10 : 0);
+  const speedValue = (species?.speed ?? 30) + linSpeed + monkMove + barbMove + roveMove - (strShort ? 10 : 0);
   const speedHow = `Speed ${speedValue} ft = ${species?.name ?? "base"} ${species?.speed ?? 30} ft`
     + (linSpeed ? ` + ${lineage!.name} ${linSpeed} ft` : "") + (monkMove ? ` + Unarmored Movement ${monkMove} ft` : "")
-    + (barbMove ? " + Fast Movement 10 ft" : "") + (strShort ? ` − 10 ft (Str ${sc.str} is below this armor's ${armor!.str_required})` : "");
+    + (barbMove ? " + Fast Movement 10 ft" : "") + (roveMove ? " + Roving 10 ft" : "")
+    + (strShort ? ` − 10 ft (Str ${sc.str} is below this armor's ${armor!.str_required})` : "");
+  // Climb and Swim Speeds equal to the Speed: Roving (both), the Thief's Second-Story Work (Climb),
+  // the Gift of the Depths invocation (Swim).
+  const climbFrom = [roving && "Roving", has("Second-Story Work") && "Second-Story Work"].filter(Boolean) as string[];
+  const swimFrom = [roving && "Roving", invoked("Gift of the Depths") && "Gift of the Depths"].filter(Boolean) as string[];
+  const otherSpeeds = [climbFrom.length && `Climb ${speedValue} ft`, swimFrom.length && `Swim ${speedValue} ft`].filter(Boolean).join(", ");
+  const otherSpeedsHow = otherSpeeds
+    ? [climbFrom.length && `Climb Speed equal to your Speed (${climbFrom.join(", ")})`, swimFrom.length && `Swim Speed equal to your Speed (${swimFrom.join(", ")})`].filter(Boolean).join("; ") + "."
+    : "No Climb, Swim or Fly Speed: climbing and swimming cost 1 extra foot per foot moved.";
 
+  const fromLineage = (lineage?.darkvision ?? 0) > (species?.darkvision ?? 0);
   const dark = Math.max(species?.darkvision ?? 0, lineage?.darkvision ?? 0);
-  const darkHow = dark ? `${species?.name} Darkvision: within ${dark} ft you see dim light as bright and darkness as dim (shades of grey).` : "No Darkvision: you need light to see.";
+  const darkHow = dark ? `${fromLineage ? lineage!.name : species?.name} Darkvision: within ${dark} ft you see dim light as bright and darkness as dim (shades of grey).` : "No Darkvision: you need light to see.";
+  // Other senses: Feral Senses (Ranger 18), Devil's Sight and Witch Sight (invocations).
+  const senses = [
+    has("Feral Senses") && ["Blindsight 30 ft", "Blindsight 30 ft", "Feral Senses"],
+    invoked("Witch Sight") && ["Truesight 30 ft", "Truesight 30 ft", "Witch Sight"],
+    invoked("Devil's Sight") && ["Devil's Sight 120 ft", "You see normally in Dim Light and Darkness, magical or not, within 120 ft", "Devil's Sight"],
+  ].filter((x): x is string[] => !!x);
+  const sensesText = senses.map(([short]) => short).join(", ");
+  const sensesHow = senses.length ? `${senses.map(([, what, from]) => `${what} (${from})`).join("; ")}.` : "";
+
+  // Damage Resistances: the species' and lineage's, and subclass features' (Nature's Ward by the
+  // land chosen; Elemental Affinity and Fiendish Resilience by the type chosen).
+  const resist: [string, string][] = [
+    ...(species?.resistances ?? []).filter(Boolean).map((d): [string, string] => [d, species!.name]),
+    ...(lineage?.resistances ?? []).filter(Boolean).map((d): [string, string] => [d, lineage!.name]),
+  ];
+  const ward = has("Nature's Ward");
+  if (ward && NATURES_WARD[b.spell_options[ward.t.pick.name] ?? ""]) resist.push([NATURES_WARD[b.spell_options[ward.t.pick.name]], "Nature's Ward"]);
+  const typeChoices = resistanceChoices(b, p);
+  for (const c of typeChoices.filter((x) => x.chosen)) resist.push([c.chosen, c.feature]);
+  const resistances = [...new Set(resist.map(([d]) => d))];
+  const rageResist = has("Rage") && cat !== "Heavy" ? " While raging: Resistance to Bludgeoning, Piercing and Slashing damage (Rage)." : "";
+  const resistHow = (resist.length ? `Resistance (half damage) to ${resist.map(([d, from]) => `${d} (${from})`).join(", ")}.` : "No Damage Resistances.") + rageResist
+    + (ward ? " Nature's Ward: you can't be Poisoned." : "");
 
   // A role's bonus is to checks only: not passive scores.
   const perception = (skills.perception?.bonus ?? mods.wis) - (skills.perception?.extraBonus ?? 0);
@@ -1246,7 +1415,14 @@ export function work(b: Build, rules: Rules): Sheet {
   const masteryHow = masteries > 0 ? `Weapon Mastery: you can use the mastery property of ${masteries} kinds of weapon you're proficient with. You can swap one after a Long Rest.`
     : `${multi ? "Your classes don't" : b.class ? `${b.class}s don't` : "This class doesn't"} get Weapon Mastery.`;
 
-  const weapons = b.weapons.map((n) => find(rules.weapons, n)).filter((w): w is WeaponRules => !!w).map((w) => weapon(w, b, p, mods, sc, pb, rules, masteries));
+  const extra: AttackExtras = {
+    crit: has("Superior Critical") ? 18 : has("Improved Critical") ? 19 : 20,
+    // No Rage in Heavy armor (SRD 5.2.1: it can't be entered, and ends if you don it).
+    rage: has("Rage") && cat !== "Heavy" ? column(takenOf(p, "Barbarian"), "Rage damage") : "",
+    sneak: has("Sneak Attack") ? column(takenOf(p, "Rogue"), "Sneak Attack") : "",
+    pactBlade: invoked("Pact of the Blade"),
+  };
+  const weapons = b.weapons.map((n) => find(rules.weapons, n)).filter((w): w is WeaponRules => !!w).map((w) => weapon(w, b, p, mods, sc, pb, rules, masteries, extra));
   // Martial Arts: the higher of Str or Dex for Unarmed Strikes, and for the Grapple and Shove DC.
   const monkOK = martialArts(b, p);
   const uaAbility: Ability = monkOK && mods.dex > mods.str ? "dex" : "str";
@@ -1257,9 +1433,11 @@ export function work(b: Build, rules: Rules): Sheet {
   const grappleDC = 8 + mods[grappleAbility] + pb;
   const unarmed: BuiltWeapon = {
     name: "Unarmed Strike", attack: uaMod + pb, damage: uaDamage, mastery: "", proficient: true,
-    notes: `Uses ${ABILITY_NAMES[uaAbility].slice(0, 3)} · 5 ft reach · or Grapple / Shove (DC ${grappleDC})`,
+    notes: [`Uses ${ABILITY_NAMES[uaAbility].slice(0, 3)} · 5 ft reach · or Grapple / Shove (DC ${grappleDC})`,
+      extra.rage && uaAbility === "str" && `Rage ${extra.rage}`, extra.crit < 20 && `Critical Hit on ${extra.crit}–20`].filter(Boolean).join(" · "),
     how: `Unarmed Strike: ${S(uaMod + pb)} = ${ABILITY_NAMES[uaAbility].slice(0, 3)} ${S(uaMod)}${monkOK ? " (Martial Arts: higher of Str or Dex)" : ""} + Prof ${S(pb)} (everyone is proficient).`,
-    damageHow: `Damage ${uaDamage}${monkOK ? " (Martial Arts die + modifier)" : 1 + mods.str < 0 ? " (1 + Str, but never below 0)" : " (1 + Str)"}. Grapple or Shove instead: the target makes a Str or Dex save (its choice) against DC ${grappleDC} = 8 + ${ABILITY_NAMES[grappleAbility].slice(0, 3)} ${S(mods[grappleAbility])} + Prof ${S(pb)}.`,
+    damageHow: `Damage ${uaDamage}${monkOK ? " (Martial Arts die + modifier)" : 1 + mods.str < 0 ? " (1 + Str, but never below 0)" : " (1 + Str)"}. Grapple or Shove instead: the target makes a Str or Dex save (its choice) against DC ${grappleDC} = 8 + ${ABILITY_NAMES[grappleAbility].slice(0, 3)} ${S(mods[grappleAbility])} + Prof ${S(pb)}.`
+      + (extra.rage && uaAbility === "str" ? ` While raging: ${extra.rage} damage (Rage Damage).` : "") + (extra.crit < 20 ? ` Critical Hit on ${extra.crit}–20.` : ""),
   };
 
   // Resources, each by its class's level. Two classes with one of the same name keep their own
@@ -1267,15 +1445,17 @@ export function work(b: Build, rules: Rules): Sheet {
   // is named with its class.
   const resources: BuiltResource[] = [];
   const fromClasses = taken.flatMap((t) => [...(t.cls?.resources ?? []), ...(t.sub?.resources ?? [])].map((r) => ({ r, t })));
+  // One that starts at a later level (Tireless at Ranger 10) isn't there before it.
+  const started = (r: UseRules, level: number) => level >= (r.level ?? 1);
   for (const { r, t } of fromClasses) {
-    const max = resourceMax(r.max, t.pick.level, t.row, mods, pb);
+    const max = started(r, t.pick.level) ? resourceMax(r.max, t.pick.level, t.row, mods, pb) : 0;
     if (max <= 0) continue;
-    const shared = fromClasses.filter((x) => x.r.name === r.name && resourceMax(x.r.max, x.t.pick.level, x.t.row, mods, pb) > 0).length > 1;
+    const shared = fromClasses.filter((x) => x.r.name === r.name && started(x.r, x.t.pick.level) && resourceMax(x.r.max, x.t.pick.level, x.t.row, mods, pb) > 0).length > 1;
     const name = shared ? `${r.name} (${t.pick.name})` : r.name;
     resources.push({ name, max, reset: resetOf(r.short_rest, t.pick.level), how: resourceHow(r.max, name, max, t.pick.level, t.cls, pb, mods) });
   }
-  if (species?.resource) {
-    const r = species.resource;
+  for (const r of [species?.resource, ...(species?.resources ?? [])]) {
+    if (!r || !started(r, b.level)) continue;
     const max = resourceMax(r.max, b.level, undefined, mods, pb);
     if (max > 0) resources.push({ name: r.name, max, reset: resetOf(r.short_rest, b.level), how: resourceHow(r.max, r.name, max, b.level, undefined, pb, mods) });
   }
@@ -1386,12 +1566,31 @@ export function work(b: Build, rules: Rules): Sheet {
   const carryHow = `Carrying capacity ${carry} lb = Str ${sc.str} × 15${carryMult !== 1 ? ` × ${carryMult} (${species!.name})` : ""} (drag/lift ${carry * 2} lb)`;
 
   const features: Feature[] = [];
+  // What an invocation comes to at the Warlock's level (Agonizing Blast, Eldritch Spear).
+  const invocationNow = (name: string, pick?: string) => {
+    const cantrip = pick || "the cantrip you chose";
+    if (name === "Agonizing Blast") return `At your level: ${S(mods.cha)} (Charisma) to each damage roll of ${cantrip}.`;
+    if (name === "Eldritch Spear") return `At your level: +${30 * (invocations?.taken.pick.level ?? 0)} ft range for ${cantrip}.`;
+    return "";
+  };
+  // What a feature comes to at the character's level, before its SRD text.
+  const rageDamage = column(takenOf(p, "Barbarian"), "Rage damage");
+  const sneakDice = column(takenOf(p, "Rogue"), "Sneak Attack");
+  const aura = has("Aura of Protection") ? Math.max(1, mods.cha) : 0;
+  const now = (g: Gained): string => {
+    switch (featureKey(g.name)) {
+      case "rage": return `At your level: Rage Damage ${rageDamage}.`;
+      case "bardic inspiration": return `At your level: your Bardic Inspiration die is a ${column(g.t, "Bardic Inspiration die").toLowerCase()}.`;
+      case "martial arts": return `At your level: your Martial Arts die is a ${column(g.t, "Martial Arts die")}.`;
+      case "sneak attack": return `At your level: ${sneakDice}.`;
+      case "aura of protection": return `At your level: +${aura} to saving throws (Charisma modifier, at least +1), within ${has("Aura Expansion") ? 30 : 10} ft. Not in the sheet's save bonuses: add it while you aren't Incapacitated.`;
+      default: return "";
+    }
+  };
   for (const t of taken) {
     if (!t.first && t.cls?.multiclass) features.push({ name: `Multiclassing: ${t.cls.name}`, source: `${t.cls.name} 1`, description: laterClassText(t.cls) });
-    for (const r of t.cls?.levels ?? []) {
-      if (r.level > t.pick.level) break;
-      for (const f of r.features) features.push({ name: f, source: `${t.cls!.name} ${r.level}`, description: "" });
-    }
+    for (const g of gained.filter((x) => x.t === t))
+      features.push({ name: g.name, source: `${t.cls!.name} ${g.level}${g.sub ? ` (${t.sub!.name})` : ""}`, description: [now(g), plain(g.text)].filter(Boolean).join("\n\n") });
   }
   // Features from two classes that don't add up stay listed, marked: Extra Attack from a second
   // class adds nothing, and Unarmored Defense isn't gained again.
@@ -1401,14 +1600,21 @@ export function work(b: Build, rules: Rules): Sheet {
   for (const f of features.filter((x) => x.name === "Unarmored Defense" && ud && !x.source.startsWith(`${ud.pick.name} `)))
     f.description = `Not gained: you have Unarmored Defense from ${ud!.pick.name} already, and it can't be gained twice.`;
   if (draconic) features.push({ name: "Draconic Resilience", source: "Sorcerer 3", description: "Hit Point maximum +3, and +1 for each Sorcerer level after 3. Without armor, base AC 10 + Dex + Cha (one unarmored way at a time: the highest is used)." });
-  if (species) features.push({ name: `${species.name} traits`, source: "Species", description: species.traits + (lineage ? `\n${lineage.name}: ${lineage.text}` : "") });
+  // Breath Weapon: 1d10, +1d10 at character levels 5, 11 and 17 (SRD 5.2.1, Dragonborn).
+  const breath = species?.resource?.name === "Breath Weapon"
+    ? `Breath Weapon at your level: Dexterity save DC ${8 + mods.con + pb} (8 + Con ${S(mods.con)} + Prof ${S(pb)}), ${1 + [5, 11, 17].filter((l) => b.level >= l).length}d10 ${lineage?.resistances?.[0] ? `${lineage.resistances[0]} ` : ""}damage, half on a success.`
+    : "";
+  if (species) features.push({ name: `${species.name} traits`, source: "Species", description: [breath, species.traits + (lineage ? `\n${lineage.name}: ${lineage.text}` : "")].filter(Boolean).join("\n") });
+  // Resistances, other senses and speeds: the sheet has no place of its own for them.
+  const defenses = [resistances.length && `Resistances: ${resistHow}`, sensesHow && `Senses: ${sensesHow}`, otherSpeeds && `Speeds: ${otherSpeedsHow}`].filter(Boolean);
+  if (defenses.length) features.push({ name: "Resistances, senses and speeds", source: "Worked out", description: defenses.join("\n") });
   for (const [n, name] of p.feats.entries()) {
     const feat = find(rules.feats, name);
     features.push({ name, source: p.featSources[n], description: feat?.text ?? "" });
   }
   for (const i of invocations?.list ?? [])
     features.push({ name: i.pick ? `${i.name} (${i.pick})` : i.name, source: `${invocations!.taken.pick.name} invocation`,
-      description: i.rules ? i.rules.text.replace(/\*\*_|_\*\*|\*\*|\b_|_\b/g, "") : "Not in the rules data." });
+      description: i.rules ? [invocationNow(i.name, i.pick), plain(i.rules.text)].filter(Boolean).join("\n\n") : "Not in the rules data." });
   // A role's feature says which was chosen (Divine Order: Protector).
   for (const r of roles.filter((x) => x.chosen)) {
     const f = features.find((x) => x.name === r.f.feature && x.source.startsWith(`${r.cls} `));
@@ -1416,9 +1622,16 @@ export function work(b: Build, rules: Rules): Sheet {
   }
   for (const t of styleClasses(p)) {
     const chosen = styleOf(b, t.pick.name);
-    if (chosen) features.push({ name: `Fighting Style: ${chosen}`, source: t.pick.name, description: "" });
+    if (chosen) features.push({ name: `Fighting Style: ${chosen}`, source: t.pick.name, description: STYLE_TEXT[chosen] ?? "" });
   }
 
+  // Languages: Common and two of your choice (SRD 5.2.1, Character Creation), and what features
+  // add: Thieves' Cant and one more (Rogue), Druidic (Druid), two more with Deft Explorer (Ranger 2).
+  function languages() {
+    const known = ["Common", has("Druidic") && "Druidic", has("Thieves' Cant") && "Thieves' Cant"].filter(Boolean);
+    const more = 2 + (has("Thieves' Cant") ? 1 : 0) + (has("Deft Explorer") ? 2 : 0);
+    return `${known.join(", ")} + ${more} of your choice`;
+  }
   // Proficiencies: the starting class's in full; from each later class, what it gives a multiclass.
   const fromLater = (what: (m: MulticlassRules) => string) => added
     .map((t) => (t.cls?.multiclass ? [t.pick.name, what(t.cls.multiclass)] : null))
@@ -1434,7 +1647,7 @@ export function work(b: Build, rules: Rules): Sheet {
     // Each tool once (a Rogue with the Wayfarer background has Thieves' Tools from both).
     tools: [...new Set([cls?.tools_text && cls.tools_text !== "—" ? cls.tools_text : "", ...fromLater((m) => m.tools_text), background?.tool ?? ""]
       .filter(Boolean))].join(", "),
-    languages: "Common + 2 of your choice",
+    languages: languages(),
   };
 
   // The checks shown beside the ability table.
@@ -1451,6 +1664,15 @@ export function work(b: Build, rules: Rules): Sheet {
     : bgValues.reduce((x, y) => x + y, 0) === 3 && bgValues.filter((v) => v === 2).length <= 1 && onBg ? "OK"
     : `Put +2/+1 or +1/+1/+1 on ${bgNames.slice(0, -1).join(", ")} or ${bgNames.at(-1)}`;
   const pointsText = spent === null ? "—" : `${spent} of ${pbLimits.budget}`;
+
+  // Saving throws: the starting class's, and features that add them: Disciplined Survivor (all,
+  // Monk 14), Slippery Mind (Wisdom and Charisma, Rogue 15).
+  const saveFrom: [Ability[], string][] = [[cls?.saves ?? [], cls ? cls.name : ""]];
+  if (has("Disciplined Survivor")) saveFrom.push([[...ABILITIES], "Disciplined Survivor"]);
+  if (has("Slippery Mind")) saveFrom.push([["wis", "cha"], "Slippery Mind"]);
+  const saves = ABILITIES.filter((a) => saveFrom.some(([list]) => list.includes(a)));
+  const savesHow = saveFrom.filter(([list, from]) => list.length && from).map(([list, from]) =>
+    `${list.length === 6 ? "all" : list.map((a) => ABILITY_NAMES[a]).join(" and ")} (${from})`).join("; ");
 
   // Warnings and notes.
   const warnings: string[] = [];
@@ -1478,7 +1700,7 @@ export function work(b: Build, rules: Rules): Sheet {
     warnings.push(`Not in the SRD: ${b.lineage} isn't a${/^[aeiou]/i.test(species.choice_label ?? "l") ? "n" : ""} ${(species.choice_label ?? "lineage").toLowerCase()} of the ${species.name} in the 2024 SRD (5.2.1) or your rules data, so the sheet adds none of its traits or spells. `
       + `Pick another in the ${species.choice_label ?? "Lineage"} list (or none), or add it on the Rules data page.`);
   // Feats and Fighting Styles the sheet applies by name, whatever the rules data has.
-  const BY_NAME = ["Alert", "Skilled", "Tough", "Archery", "Defense", "Two-Weapon Fighting"];
+  const BY_NAME = ["Alert", "Skilled", "Tough", "Archery", "Defense", "Great Weapon Fighting", "Two-Weapon Fighting"];
   const effect = (name: string) => BY_NAME.includes(name)
     ? "; the sheet still applies it (it's built in), so don't add it again" : ", so the sheet works out none of it. Add what it gives yourself, or add it on the Rules data page";
   for (const [n, f] of p.feats.entries())
@@ -1504,6 +1726,7 @@ export function work(b: Build, rules: Rules): Sheet {
   if (b.shield && trained && !trained.shield) warnings.push("Not trained with shields: it gives no AC bonus (not counted).");
   if (strShort) warnings.push("Strength too low for this armor: Speed −10 ft (included).");
   if (armor?.stealth === "Disadvantage") warnings.push("This armor gives Disadvantage on Stealth.");
+  if (has("Rage") && cat === "Heavy") warnings.push("You can't Rage in Heavy armor (and a Rage ends if you put it on).");
   if (monk && !monkOK) warnings.push("Monks lose Unarmored Defense, Unarmored Movement and Martial Arts in armor or with a shield.");
   // One Fighting Style per class that gives one, never the same one twice.
   const unstyled = styleClasses(p).filter((t) => !styleOf(b, t.pick.name)).map((t) => t.pick.name);
@@ -1547,6 +1770,7 @@ export function work(b: Build, rules: Rules): Sheet {
     for (const f of p.lessons.filter((f) => f !== "Skilled" && others.includes(f)))
       warnings.push(`${LESSONS}: you have ${f} already: choose a different Origin feat.`);
   }
+  for (const c of typeChoices.filter((x) => !x.chosen)) warnings.push(`Choose the damage type for ${c.feature} (${c.cls}).`);
   for (const r of roles.filter((x) => !x.chosen))
     warnings.push(`Choose your ${r.f.feature} (${r.cls}): ${r.f.options.map((o) => o.name).join(" or ")}.`);
   // Spells you choose: each choice in use that isn't full, and a feat's ability not chosen.
@@ -1575,7 +1799,13 @@ export function work(b: Build, rules: Rules): Sheet {
     scores: sc,
     mods,
     scoreHow,
-    saves: cls?.saves ?? [],
+    saves,
+    savesHow,
+    aura: { value: aura, how: aura ? `Aura of Protection: +${aura} to all your saving throws (and allies' within ${has("Aura Expansion") ? 30 : 10} ft) while you aren't Incapacitated. Charisma modifier, at least +1. Not in the save bonuses: add it to the roll.` : "" },
+    resistances: { value: resistances, how: resistHow },
+    resistanceChoices: typeChoices,
+    senses: { value: sensesText, how: sensesHow },
+    otherSpeeds: { value: otherSpeeds, how: otherSpeedsHow },
     skills,
     skillPicks: { used: picks.length, allowed, text: pickText, ok: pickOK },
     expertise: { used: expertiseUsed, allowed: expertiseAllowed, options: expertiseOptions, text: expertiseText, ok: expertiseOK },
@@ -1622,6 +1852,7 @@ function resourceHow(max: ResourceMax, name: string, value: number, level: numbe
     return `${name}: once per Long Rest, cast one of your level 1+ Circle of the Land spells without a spell slot`;
   }
   if ("fixed" in max) return `${name}: ${value}`;
+  if ("by_level" in max) return `${name}: ${value} at ${cls ? `${cls.name} ` : "character "}level ${level}`;
   return `${name}: ${value}, from the ${cls?.name ?? "class"} level table`;
 }
 
@@ -1642,6 +1873,8 @@ export function madeBy(ch: Character): Made {
       && obj(a.was) && text(a.was.class) && typeof a.was.prepared === "boolean")),
     removed: optional(list<string>(m.removed, text)),
     parked: optional(list<SheetSpell>(m.parked, (x) => obj(x) && text(x.name) && text(x.srd_id) && typeof x.level === "number")),
+    texts: obj(m.texts) ? Object.fromEntries(Object.entries(m.texts).filter(([, v]) => text(v))) as Record<string, string> : undefined,
+    languages: text(m.languages) ? m.languages as string : undefined,
   };
 }
 
@@ -1680,7 +1913,11 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
     const old = diceBefore.find((p) => p.sides === d.die);
     return { sides: d.die, count: d.count, left: old ? Math.min(d.count, old.left + Math.max(0, d.count - old.count)) : d.count };
   }));
-  out.proficiencies = { ...s.proficiencies, languages: ch.proficiencies.languages && ch.proficiencies.languages !== "Common" ? ch.proficiencies.languages : s.proficiencies.languages };
+  // The player's own languages stay; the builder's "Common + 2 of your choice" is worked out again.
+  // (From before `made.languages`, the builder always wrote "Common + 2 of your choice".)
+  const wrote = before.languages ?? "Common + 2 of your choice";
+  const ownLanguages = ch.proficiencies.languages && ch.proficiencies.languages !== "Common" && ch.proficiencies.languages !== wrote;
+  out.proficiencies = { ...s.proficiencies, languages: ownLanguages ? ch.proficiencies.languages : s.proficiencies.languages };
 
   // Rows the builder makes replace the ones it made last time (and same-named ones); the
   // player's own rows stay.
@@ -1716,12 +1953,27 @@ export function apply(ch: Character, b: Build, rules: Rules): Character {
     ...ch.resources.filter((r) => !resourceNames.has(r.name)),
   ];
   const key = (f: Feature) => `${f.name}|${f.source}`;
-  const featureKeys = new Set([...before.features, ...s.features.map(key)]);
+  // A description is the builder's until the player changes it: it's written again each time (a
+  // feature's numbers change with level and choices); one the player wrote is kept. Saved before
+  // the builder kept fingerprints, an old one is its own if the new one contains it (the same
+  // text, or with the numbers added in front) or it was empty.
+  const theirs = (k: string, old: string, now: string) => !!old && (before.texts
+    ? before.texts[k] !== fingerprint(old) && old !== now
+    : !now.includes(old));
+  // The rows the class table's "Subclass feature" places used to make: a note the player wrote
+  // there stays, as their own row.
+  const notes = new Set(ch.features.filter((f) => f.name === "Subclass feature" && f.description.trim()).map(key));
+  const featureKeys = new Set([...before.features.filter((k) => !notes.has(k)), ...s.features.map(key)]);
   out.features = [
-    ...s.features.map((f) => ({ ...f, description: ch.features.find((x) => key(x) === key(f))?.description || f.description })),
+    ...s.features.map((f) => {
+      const old = ch.features.find((x) => key(x) === key(f))?.description ?? "";
+      return { ...f, description: theirs(key(f), old, f.description) ? old : f.description };
+    }),
     ...ch.features.filter((f) => !featureKeys.has(key(f))),
   ];
-  const made: Made = { features: s.features.map(key), attacks: attacks.map((a) => a.name), resources: builtResources.map((r) => r.name), ...placed.made };
+  const texts = Object.fromEntries(s.features.map((f) => [key(f), fingerprint(f.description)]));
+  const made: Made = { features: s.features.map(key), attacks: attacks.map((a) => a.name), resources: builtResources.map((r) => r.name), ...placed.made,
+    texts, languages: s.proficiencies.languages };
   out.build = { ...b, made } as unknown as Record<string, unknown>;
   return out;
 }

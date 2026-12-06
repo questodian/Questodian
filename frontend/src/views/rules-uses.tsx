@@ -9,7 +9,7 @@ import type { ResourceMax, ShortRest } from "../lib/builder";
 import { ABILITIES, ABILITY_NAMES } from "../lib/util";
 import type { Ability } from "../types";
 
-export interface Use { name: string; max: ResourceMax; short_rest: ShortRest }
+export interface Use { name: string; max: ResourceMax; short_rest: ShortRest; level?: number }
 
 type Form = "fixed" | "proficiency_bonus" | "ability_mod" | "per_level" | "by_level" | "column";
 const FORMS: [Form, string, ResourceMax][] = [
@@ -52,7 +52,7 @@ export function UsesView({ uses, columns, species = false }: { uses: Use[]; colu
   if (!uses.length) return <span className="muted">None</span>;
   return (
     <ul className="grants">
-      {uses.map((u, i) => <li key={i}><strong>{u.name || "Unnamed"}</strong>: {countText(u.max, columns, species)}, {restText(u.short_rest)}</li>)}
+      {uses.map((u, i) => <li key={i}><strong>{u.name || "Unnamed"}</strong>: {countText(u.max, columns, species)}, {restText(u.short_rest)}{(u.level ?? 1) > 1 && `, from level ${u.level}`}</li>)}
     </ul>
   );
 }
@@ -158,6 +158,9 @@ function UseFields({ use, onChange, onRemove, columns, species, name }: {
       </div>
       <div className="use-line"><span className="muted">How many</span><CountEditor value={use.max} onChange={(max) => onChange({ ...use, max })} columns={columns} species={species} name={use.name || name} /></div>
       <div className="use-line"><span className="muted">Comes back</span><RestEditor value={use.short_rest} onChange={(short_rest) => onChange({ ...use, short_rest })} name={use.name || name} /></div>
+      <div className="use-line"><span className="muted" title="The level it starts at, when its count doesn't say (1: from the start)">From level</span>
+        <NumInput className="num-input tiny" min={1} max={20} value={use.level ?? 1} aria-label={`${use.name || name}: from level`}
+          onChange={(n) => { const { level: _, ...rest } = use; onChange(n > 1 ? { ...rest, level: n } : rest); }} /></div>
     </fieldset>
   );
 }

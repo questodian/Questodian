@@ -147,6 +147,7 @@ export function LineagesView({ lineages }: { lineages: Lineage[] }) {
       {lineages.map((l, i) => (
         <div key={i}>
           <strong>{l.name}</strong>{l.darkvision > 0 && <> · Darkvision {l.darkvision} ft</>}{l.extra_speed > 0 && <> · Speed +{l.extra_speed} ft</>}
+          {(l.resistances ?? []).filter(Boolean).length > 0 && <> · Resistance to {l.resistances!.filter(Boolean).join(", ")}</>}
           {l.text && <div className="small">{l.text}</div>}
           {(l.granted_spells ?? []).length > 0 && <GrantsView grants={l.granted_spells!} species />}
         </div>
@@ -176,12 +177,14 @@ export function LineagesEditor({ value, onChange, name }: { value: Lineage[]; on
               onChange={(v) => set(i, { extra_speed: v })} aria-label={`${l.name || name}: extra speed`} /></label>
             <button type="button" className="icon-btn" aria-label={`Remove ${l.name || "this one"}`} onClick={() => onChange(value.filter((_, j) => j !== i))}><Icon name="close" /></button>
           </div>
+          <label className="small">Damage Resistances (comma between) <TextInput value={(l.resistances ?? []).join(", ")}
+            onChange={(v) => set(i, { resistances: v.split(",").map((x) => x.trim()) })} aria-label={`${l.name || name}: resistances`} /></label>
           <TextArea rows={2} value={l.text} onChange={(v) => set(i, { text: v })} aria-label={`${l.name || name}: text`} />
           <div className="small muted">Spells it gives</div>
           <GrantsEditor value={l.granted_spells ?? []} options={[]} onChange={(g) => set(i, { granted_spells: g })} name={`${l.name || name} spells`} species />
         </fieldset>
       ))}
-      <button type="button" className="btn small" onClick={() => onChange([...value, { name: "", text: "", darkvision: 0, extra_speed: 0, granted_spells: [] }])}>+ {name}</button>
+      <button type="button" className="btn small" onClick={() => onChange([...value, { name: "", text: "", darkvision: 0, extra_speed: 0, granted_spells: [], resistances: [] }])}>+ {name}</button>
     </div>
   );
 }

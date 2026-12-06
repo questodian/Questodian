@@ -5,9 +5,9 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
-import { Checkbox, EmptyState, LoadError, Loading, NumInput, TextArea, TextInput } from "../components/ui";
+import { Checkbox, EmptyState, LoadError, Loading, Markdown, NumInput, TextArea, TextInput } from "../components/ui";
 import { useDialogs, useToast } from "../context/ui";
-import type { Rules } from "../lib/builder";
+import type { FeatureText, Rules } from "../lib/builder";
 import { setRules, useRules } from "./builder";
 import { ABILITIES, ABILITY_NAMES } from "../lib/util";
 import { GrantsEditor, GrantsView, LineagesEditor, LineagesView, isGrants, isLineages } from "./rules-grants";
@@ -214,10 +214,17 @@ function EntryEditor({ kind, entry, isNew, onSave, onCancel, onReset, onHide, co
         : <GrantsView grants={was} species={species} />;
     }
     if (k === "resources" && isUses(now) && isUses(was)) {
-      return editing ? <UsesEditor value={now} onChange={put(k)} columns={ofClass(draft)} name="Use" /> : <UsesView uses={was} columns={ofClass(entry)} />;
+      return editing ? <UsesEditor value={now} onChange={put(k)} columns={ofClass(draft)} name="Use" /> : <UsesView uses={was} columns={ofClass(entry)} species={species} />;
     }
     if (k === "resource" && (now === null || isUse(now)) && (was === null || isUse(was))) {
       return editing ? <UseEditor value={now} onChange={put(k)} name="Use" /> : <UsesView uses={was ? [was] : []} species />;
+    }
+    if (k === "feature_texts" && !editing && isFeatureTexts(was)) {
+      return was.length ? (
+        <div className="grants-edit">
+          {was.map((f, i) => <details key={i} className="small"><summary>Level {f.level}: {f.name}</summary><Markdown source={f.text} /></details>)}
+        </div>
+      ) : <span className="muted">None</span>;
     }
     if (k === "choices" && isLineages(now) && isLineages(was)) {
       const one = typeof draft.choice_label === "string" && draft.choice_label ? draft.choice_label : "Lineage";
@@ -280,7 +287,12 @@ const FIELD_LABELS: Record<string, string> = {
   option_label: "choice (its name)",
   options: "choice (its options)",
   spell_abilities: "abilities its spells can use",
+  feature_texts: "features, with their SRD text",
+  resistances: "Damage Resistances",
 };
+
+const isFeatureTexts = (v: unknown): v is FeatureText[] =>
+  Array.isArray(v) && v.every((f) => !!f && typeof f === "object" && typeof f.name === "string" && typeof f.text === "string");
 
 function ValueView({ value }: { value: unknown }) {
   if (value === null || value === undefined || value === "") return <span className="muted">—</span>;

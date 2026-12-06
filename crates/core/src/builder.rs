@@ -108,7 +108,7 @@ fn type_of(value: &Value) -> &'static str {
 /// names, Expertise by level): any keys will do, as long as the values have the right shape.
 const LOOKUPS: [&str; 5] = ["costs", "by_level", "starting_gear", "skills", "expertise"];
 /// Fields an entry may leave out.
-const OPTIONAL: [&str; 11] = [
+const OPTIONAL: [&str; 13] = [
     "srd",
     "source",
     "granted_spells",
@@ -121,9 +121,13 @@ const OPTIONAL: [&str; 11] = [
     // A spell choice's Fighting Style option: added after spell choices could be edited.
     "option",
     "invocations",
+    // Features' SRD text and Damage Resistances. (A use's starting `level` needs no entry: only
+    // some uses have one.)
+    "feature_texts",
+    "resistances",
 ];
 /// Fields added after edits could be saved: an edit made before them keeps the bundled entry's.
-const INHERITED: [&str; 8] = [
+const INHERITED: [&str; 10] = [
     "granted_spells",
     "spell_abilities",
     "resources",
@@ -132,6 +136,8 @@ const INHERITED: [&str; 8] = [
     "feature_options",
     "style_options",
     "invocations",
+    "feature_texts",
+    "resistances",
 ];
 /// Uses and free casts: the same shape wherever they are (a class's, a subclass's, a species'),
 /// so an edit may give any of them any form the bundled data uses anywhere.
@@ -571,6 +577,32 @@ mod tests {
         assert_eq!(got("classes", "Paladin")["granted_spells"], find("classes", "Paladin")["granted_spells"]);
         assert_eq!(got("species", "Elf")["spell_abilities"], json!(["int", "wis", "cha"]));
         assert_eq!(got("species", "Elf")["choices"], find("species", "Elf")["choices"]);
+    }
+
+    /// A species or class edited before resistances, species uses and feature texts existed gets
+    /// the bundled ones (a lineage's by name).
+    #[test]
+    fn an_edit_from_before_resistances_and_feature_texts_keeps_the_bundled_ones() {
+        let find = |kind: &str, name: &str| {
+            bundled()[kind].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone()
+        };
+        let mut tiefling = find("species", "Tiefling");
+        for field in ["resistances", "resources"] {
+            tiefling.as_object_mut().unwrap().remove(field);
+        }
+        for c in tiefling["choices"].as_array_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("resistances");
+        }
+        let mut monk = find("classes", "Monk");
+        monk.as_object_mut().unwrap().remove("feature_texts");
+        let tiefling = check("species", "Tiefling", Some(tiefling)).unwrap();
+        let monk = check("classes", "Monk", Some(monk)).unwrap();
+        let data = merged(&[edit("species", "Tiefling", tiefling), edit("classes", "Monk", monk)]);
+        let got =
+            |kind: &str, name: &str| data[kind].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap().clone();
+        assert_eq!(got("species", "Tiefling")["choices"], find("species", "Tiefling")["choices"]);
+        assert_eq!(got("species", "Tiefling")["resistances"], json!([]));
+        assert_eq!(got("classes", "Monk")["feature_texts"], find("classes", "Monk")["feature_texts"]);
     }
 
     #[test]
@@ -1211,31 +1243,90 @@ mod tests {
     #[test]
     fn subclass_resources_are_srd_features() {
         use crate::schemas::Edition;
-        // Each use a subclass gives is a feature of its class's text, at the level it starts from,
-        // back on a Long Rest only (short_rest "none") when the feature says so.
+        // Each use a class or subclass gives that starts at a level (by its count, its `level`, or
+        // a fixed number from level 1) is a feature of its class's text at that level, back on a
+        // Long Rest only (short_rest "none") when the feature says so. Uses counted by the class
+        // table or an ability modifier from level 1 have no level of their own to check.
         let mut found = 0;
-        for sub in bundled()["subclasses"].as_array().unwrap() {
-            let class = sub["class"].as_str().unwrap();
+        let classes = bundled()["classes"].as_array().unwrap().iter().map(|c| (name_of(c), c, false));
+        let subclasses =
+            bundled()["subclasses"].as_array().unwrap().iter().map(|s| (s["class"].as_str().unwrap(), s, true));
+        for (class, entry, sub) in classes.chain(subclasses) {
             let text =
                 crate::srd::get(Edition::E2024, &format!("classes/{}", class.to_lowercase())).unwrap().body.unwrap();
-            for r in sub["resources"].as_array().unwrap() {
+            for r in entry["resources"].as_array().unwrap() {
                 let name = r["name"].as_str().unwrap();
-                let feature = name.split(" (").next().unwrap();
-                let levels = r["max"]["by_level"].as_object().expect("by the class's level");
-                let from = levels.keys().map(|k| k.parse::<u32>().unwrap()).min().unwrap();
+                let feature = name.split(" (").next().unwrap().replace('\'', "’");
+                let by_level = r["max"]["by_level"]
+                    .as_object()
+                    .map(|l| l.keys().map(|k| k.parse::<u64>().unwrap()).min().unwrap());
+                let fixed = r["max"].get("fixed").map(|_| 1);
+                let Some(from) = r["level"].as_u64().or(by_level).or(fixed) else {
+                    assert!(!sub, "{name}: a subclass's use starts at a level");
+                    continue;
+                };
                 let heading = format!("#### Level {from}: {feature}\n");
                 let start = text.find(&heading).unwrap_or_else(|| panic!("{name}: no {heading:?} in {class}"));
                 let rest = &text[start + heading.len()..];
                 let body = &rest[..rest.find("\n#").unwrap_or(rest.len())];
                 if r["short_rest"] == "none" {
                     assert!(
-                        body.contains("until you finish a Long Rest") || body.contains("finish a Long Rest before"),
+                        body.contains("until you finish a Long Rest")
+                            || body.contains("finish a Long Rest before")
+                            || body.contains("when you finish a Long Rest"),
                         "{name}"
                     );
+                } else {
+                    assert!(body.contains("Short or Long Rest"), "{name}");
                 }
                 found += 1;
             }
         }
         assert!(found > 0);
+    }
+
+    #[test]
+    fn species_resistances_and_uses_match_the_srd() {
+        use crate::schemas::Edition;
+        // A species' Resistances are in its text ("Resistance to Poison"), a lineage's on its row
+        // (a Tiefling legacy's) or in the Draconic Ancestors table (a Dragonborn's: "| Black | Acid |").
+        // Its other uses are traits of its text, once per Long Rest.
+        let mut found = 0;
+        for sp in bundled()["species"].as_array().unwrap() {
+            let name = name_of(sp);
+            let text =
+                crate::srd::get(Edition::E2024, &format!("species/{}", name.to_lowercase())).unwrap().body.unwrap();
+            for d in sp["resistances"].as_array().unwrap() {
+                assert!(text.contains(&format!("Resistance to {}", d.as_str().unwrap())), "{name}: {d}");
+                found += 1;
+            }
+            for l in sp["choices"].as_array().unwrap() {
+                for d in l["resistances"].as_array().unwrap() {
+                    let d = d.as_str().unwrap();
+                    let lineage = name_of(l).split(" (").next().unwrap();
+                    let row = text.lines().find(|r| r.starts_with(&format!("| {lineage} |"))).unwrap_or("");
+                    assert!(
+                        row.contains(&format!("Resistance to {d}")) || row == format!("| {lineage} | {d} |"),
+                        "{name} {lineage}: {d} not in {row:?}"
+                    );
+                    found += 1;
+                }
+            }
+            for r in sp["resources"].as_array().unwrap() {
+                let trait_name = r["name"].as_str().unwrap();
+                let start =
+                    text.find(&format!("**_{trait_name}._**")).unwrap_or_else(|| panic!("{name}: no {trait_name}"));
+                let body = &text[start..text[start..].find("\n\n").map_or(text.len(), |e| start + e)];
+                assert!(body.contains("Long Rest"), "{name}: {trait_name}");
+                if let Some(from) = r["max"]["by_level"].as_object().and_then(|l| l.keys().next()) {
+                    assert!(
+                        text[start..].contains(&format!("character level {from}")),
+                        "{name}: {trait_name} from {from}"
+                    );
+                }
+                found += 1;
+            }
+        }
+        assert_eq!(found, 17, "1 species and 13 lineage resistances, 3 uses");
     }
 }

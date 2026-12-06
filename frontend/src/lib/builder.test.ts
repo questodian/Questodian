@@ -371,7 +371,8 @@ describe("multiclassing", () => {
     it("marks Extra Attack from a second class as redundant, and Thirsting Blade beside it", () => {
       const s = work(multi(fighter, ["Fighter", 5], ["Paladin", 5]), rules);
       const extra = s.features.filter((f) => f.name === "Extra Attack");
-      expect(extra.map((f) => f.description)).toEqual(["", "Redundant: Extra Attack from two classes doesn't add up (you have it from Fighter 5)."]);
+      expect(extra[0].description).toContain("attack twice");
+      expect(extra[1].description).toBe("Redundant: Extra Attack from two classes doesn't add up (you have it from Fighter 5).");
       const blade = [{ name: "Thirsting Blade", source: "Warlock invocation", description: "" }];
       expect(overlapNotes(blade, s)[0]).toContain("doesn't add an attack (you make 2)");
       expect(overlapNotes(blade, work(multi(fighter, ["Fighter", 4], ["Warlock", 5]), rules))).toEqual([]);
@@ -960,5 +961,136 @@ describe("names the rules data doesn't have (Not in the SRD)", () => {
     // Blessed Warrior, the default armor and Lessons' feats aren't flagged.
     expect(notes(setStyle(withClasses(b, [{ name: "Paladin", level: 2, subclass: "" }]), "Paladin", "Blessed Warrior")).some((x) => x.includes("Fighting Style"))).toBe(false);
     expect(notes(fighter)).toEqual([]);
+  });
+});
+
+describe("what features give (SRD 5.2.1)", () => {
+  const one = (name: string, level: number, more: Partial<Build> = {}, subclass = "") =>
+    withClasses({ ...fighter, fighting_styles: {}, ...more }, [{ name, level, subclass }]);
+
+  it("gives heavy armor no Dex, even a negative one", () => {
+    expect(work({ ...fighter, base: { ...fighter.base, dex: 8 }, shield: false, fighting_styles: {} }, rules).ac.value).toBe(16);
+  });
+
+  it("notes Great Weapon Fighting on two-handed and versatile melee weapons only", () => {
+    const s = work({ ...fighter, fighting_styles: { Fighter: "Great Weapon Fighting" }, weapons: ["Greatsword", "Longsword", "Shortbow", "Dagger"] }, rules);
+    const gwf = s.weapons.map((w) => w.notes.includes("GWF"));
+    expect(gwf).toEqual([true, true, false, false]);
+    expect(s.features.find((f) => f.name === "Fighting Style: Great Weapon Fighting")?.description).toContain("1 or 2 on a damage die as a 3");
+    expect(s.warnings.some((w) => w.includes("Great Weapon Fighting"))).toBe(false);
+  });
+
+  it("works out a Light weapon's off-hand damage, with the modifier under Two-Weapon Fighting", () => {
+    const off = (style: string) => work({ ...fighter, fighting_styles: { Fighter: style }, weapons: ["Shortsword"] }, rules).weapons[0].notes;
+    expect(off("Defense")).toMatch(/off-hand 1d6($| ·)/);
+    expect(off("Two-Weapon Fighting")).toContain("off-hand 1d6+3");
+  });
+
+  it("adds Rage Damage, Sneak Attack and the Champion's Critical Hit range to attacks", () => {
+    expect(work(one("Barbarian", 9, { weapons: ["Greataxe"], armor: "Hide Armor" }), rules).weapons[0].notes).toContain("Rage +3");
+    expect(work(one("Rogue", 5, { weapons: ["Rapier", "Club"] }), rules).weapons.map((w) => w.notes.includes("Sneak Attack +3d6"))).toEqual([true, false]);
+    expect(work(one("Fighter", 3, {}, "Champion"), rules).weapons[0].notes).toContain("Critical Hit on 19–20");
+    expect(work(one("Fighter", 15, {}, "Champion"), rules).weapons[0].notes).toContain("Critical Hit on 18–20");
+  });
+
+  it("lists subclass features by name, with the SRD's text and the class's own", () => {
+    const f = work(one("Fighter", 3, {}, "Champion"), rules).features;
+    expect(f.find((x) => x.name === "Improved Critical")?.description).toContain("19 or 20");
+    expect(f.some((x) => x.name === "Subclass feature")).toBe(false);
+    expect(f.find((x) => x.name === "Second Wind")?.description).toContain("1d10");
+  });
+
+  it("adds saving throws from Disciplined Survivor and Slippery Mind, and works out Aura of Protection", () => {
+    expect(work(one("Monk", 14, { armor: "None (unarmored)", shield: false }), rules).saves).toEqual(["str", "dex", "con", "int", "wis", "cha"]);
+    expect(work(one("Rogue", 15), rules).saves).toEqual(["dex", "int", "wis", "cha"]);
+    const paladin = work(one("Paladin", 6, { base: { ...fighter.base, cha: 16 } }), rules);
+    expect(paladin.aura.value).toBe(3);
+    expect(paladin.features.find((x) => x.name === "Aura of Protection")?.description).toContain("+3 to saving throws");
+  });
+
+  it("counts Primal Knowledge's and Bonus Proficiencies' skills", () => {
+    expect(work(one("Barbarian", 3), rules).skillPicks.allowed).toBe(work(one("Barbarian", 2), rules).skillPicks.allowed + 1);
+    expect(work(one("Bard", 3, {}, "College of Lore"), rules).skillPicks.allowed).toBe(work(one("Bard", 3), rules).skillPicks.allowed + 3);
+  });
+
+  it("adds the languages features give", () => {
+    expect(work(one("Rogue", 1), rules).proficiencies.languages).toBe("Common, Thieves' Cant + 3 of your choice");
+    expect(work(one("Druid", 1), rules).proficiencies.languages).toBe("Common, Druidic + 2 of your choice");
+    expect(work(one("Ranger", 2), rules).proficiencies.languages).toBe("Common + 4 of your choice");
+  });
+
+  it("gives Roving's Speed and Climb and Swim Speeds", () => {
+    const ranger = work(one("Ranger", 6, { armor: "Leather Armor", shield: false }), rules);
+    expect(ranger.speed.value).toBe(40);
+    expect(ranger.otherSpeeds.value).toBe("Climb 40 ft, Swim 40 ft");
+    expect(work(one("Ranger", 18), rules).senses.value).toBe("Blindsight 30 ft");
+  });
+
+  it("lists Damage Resistances from the species, lineage and subclass", () => {
+    expect(work({ ...fighter, species: "Dwarf" }, rules).resistances.value).toEqual(["Poison"]);
+    expect(work({ ...fighter, species: "Tiefling", lineage: "Infernal" }, rules).resistances.value).toEqual(["Fire"]);
+    const land = one("Druid", 10, { spell_options: { Druid: "Polar" } }, "Circle of the Land");
+    expect(work(land, rules).resistances.value).toEqual(["Cold"]);
+    const draconic = one("Sorcerer", 6, {}, "Draconic Sorcery");
+    expect(work(draconic, rules).warnings).toContain("Choose the damage type for Elemental Affinity (Sorcerer).");
+    expect(work(setFeatureOption(draconic, "Sorcerer", "Elemental Affinity", "Acid"), rules).resistances.value).toEqual(["Acid"]);
+  });
+
+  it("counts the uses features give, from the level they start", () => {
+    const names = (b: Build) => work(b, rules).resources.map((r) => r.name);
+    expect(names(one("Ranger", 9))).not.toContain("Tireless");
+    expect(names(one("Ranger", 10))).toContain("Tireless");
+    expect(names({ ...fighter, species: "Orc" })).toContain("Relentless Endurance");
+    expect(names({ ...fighter, species: "Goliath" })).not.toContain("Large Form");
+    expect(names(one("Fighter", 5, { species: "Goliath" }))).toContain("Large Form");
+  });
+});
+
+describe("writing features to the sheet", () => {
+  const one = (name: string, level: number, more: Partial<Build> = {}, subclass = "") =>
+    withClasses({ ...fighter, fighting_styles: {}, ...more }, [{ name, level, subclass }]);
+  const desc = (ch: Character, name: string) => ch.features.find((f) => f.name === name)?.description ?? "";
+
+  it("writes a description again when its numbers or choice change, unless the player changed it", () => {
+    let ch = apply(blank, one("Barbarian", 1), rules);
+    expect(desc(ch, "Rage")).toContain("Rage Damage +2");
+    ch = apply(ch, one("Barbarian", 9), rules);
+    expect(desc(ch, "Rage")).toContain("Rage Damage +3");
+    ch = { ...ch, features: ch.features.map((f) => (f.name === "Rage" ? { ...f, description: "My own note" } : f)) };
+    expect(desc(apply(ch, one("Barbarian", 16), rules), "Rage")).toBe("My own note");
+
+    const cleric = apply(blank, one("Cleric", 1), rules);
+    expect(desc(apply(cleric, setFeatureOption(one("Cleric", 1), "Cleric", "Divine Order", "Protector"), rules), "Divine Order")).toMatch(/^Protector: /);
+  });
+
+  it("updates text written before the builder kept fingerprints, and keeps notes on the old Subclass feature rows", () => {
+    const old = {
+      ...blank,
+      features: [{ name: "Human traits", source: "Species", description: "" }, { name: "Subclass feature", source: "Fighter 3", description: "Crits on 19" }],
+      build: { made: { features: ["Human traits|Species", "Subclass feature|Fighter 3"], attacks: [], resources: [] } },
+    } as unknown as Character;
+    const ch = apply(old, one("Fighter", 3, {}, "Champion"), rules);
+    expect(desc(ch, "Human traits")).not.toBe("");
+    expect(desc(ch, "Subclass feature")).toBe("Crits on 19");
+    expect(desc(ch, "Improved Critical")).toContain("19 or 20");
+  });
+
+  it("works out languages again, unless the player wrote their own", () => {
+    let ch = apply(blank, fighter, rules);
+    expect(ch.proficiencies.languages).toBe("Common + 2 of your choice");
+    ch = apply(ch, one("Rogue", 1), rules);
+    expect(ch.proficiencies.languages).toBe("Common, Thieves' Cant + 3 of your choice");
+    ch = { ...ch, proficiencies: { ...ch.proficiencies, languages: "Common, Elvish + 1 of your choice" } };
+    expect(apply(ch, one("Rogue", 2), rules).proficiencies.languages).toBe("Common, Elvish + 1 of your choice");
+  });
+
+  it("gives no Rage in Heavy armor, and fills Primal Knowledge's pick from the Barbarian's list", () => {
+    const heavy = work(one("Barbarian", 9, { weapons: ["Greataxe"] }), rules);
+    expect(heavy.weapons[0].notes).not.toContain("Rage");
+    expect(heavy.warnings).toContain("You can't Rage in Heavy armor (and a Rage ends if you put it on).");
+    // A Dwarf Soldier: Athletics and Intimidation from the background, no extra skill from the species.
+    const picks = (skill_picks: string[]) => work(one("Barbarian", 3, { skill_picks, species: "Dwarf", human_feat: "" }), rules).skillPicks;
+    expect(picks(["nature", "perception", "survival"]).ok).toBe(true);
+    expect(picks(["nature", "perception", "arcana"]).text).toContain("isn't on a list with room");
   });
 });

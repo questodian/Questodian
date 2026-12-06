@@ -3,8 +3,9 @@
     python3 scripts/build_rules_2024.py path/to/dnd/tools/character-sheet
     python3 scripts/build_rules_2024.py --spells
 
-The second form changes only the spells sources grant (GRANTS below) in the file already built,
-so they can be updated without the character sheet.
+The second form changes only what's set from SRD 5.2.1 here (add_grants below: granted and chosen
+spells, uses, features' text, Resistances) in the file already built, so they can be updated
+without the character sheet.
 
 The data comes from the character sheet in the `dnd` repo: `origins.py` (backgrounds and
 starting gear), `srd.json` (class level tables and weapons, from SRD 5.2.1) and `items.json`
@@ -130,6 +131,23 @@ RESOURCES = {
     "Rogue": [], "Sorcerer": [("Sorcery Points", {"column": 0}, "none")], "Warlock": [],
     "Wizard": [("Arcane Recovery", {"fixed": 1}, "none")],
 }
+# Uses that start later than level 1 and aren't counted by level (an ability modifier's): the class
+# level they start at. Others start when their count is above 0.
+# (SRD 5.2.1: Innate Sorcery, Uncanny Metabolism, Magical Cunning, Sorcerous Restoration, Divine
+# Intervention, Tireless, Nature's Veil and Stroke of Luck.)
+RESOURCES["Cleric"] += [("Divine Intervention", {"by_level": {"10": 1}}, "none")]
+RESOURCES["Monk"] += [("Uncanny Metabolism", {"by_level": {"2": 1}}, "none")]
+RESOURCES["Ranger"] += [("Tireless", {"ability_mod": "wis", "min": 1}, "none", 10),
+                        ("Nature's Veil", {"ability_mod": "wis", "min": 1}, "none", 14)]
+RESOURCES["Rogue"] += [("Stroke of Luck", {"by_level": {"20": 1}}, "all")]
+RESOURCES["Sorcerer"] += [("Innate Sorcery", {"fixed": 2}, "none"), ("Sorcerous Restoration", {"by_level": {"5": 1}}, "none")]
+RESOURCES["Warlock"] += [("Magical Cunning", {"by_level": {"2": 1}}, "none")]
+
+
+def uses(rows: list[tuple]) -> list[dict]:
+    """Resources as the builder reads them: name, most, what a Short Rest gives back, and the level
+    they start at (when it isn't 1 and the count doesn't say)."""
+    return [{"name": r[0], "max": r[1], "short_rest": r[2], **({"level": r[3]} if len(r) > 3 else {})} for r in rows]
 
 SPECIES = [  # name, size, speed, darkvision, HP per level, extra skill picks, carry multiplier, traits
     ("Dragonborn", "Medium", 30, 60, 0, 0, 1, "Draconic Ancestry (choose dragon colour) · Breath Weapon (replaces one attack; uses = Proficiency Bonus per Long Rest) · Damage Resistance (ancestry type) · Darkvision 60 ft · Draconic Flight at level 5"),
@@ -144,6 +162,15 @@ SPECIES = [  # name, size, speed, darkvision, HP per level, extra skill picks, c
 ]
 SPECIES_RESOURCE = {"Dragonborn": ("Breath Weapon", "none"), "Dwarf": ("Stonecunning", "none"),
                     "Goliath": ("Giant Ancestry boon", "none"), "Orc": ("Adrenaline Rush", "all")}
+# A species' other uses, by character level (SRD 5.2.1: Draconic Flight and Large Form from level 5,
+# Relentless Endurance), each once per Long Rest.
+SPECIES_RESOURCES = {"Dragonborn": [("Draconic Flight", {"by_level": {"5": 1}}, "none")],
+                     "Goliath": [("Large Form", {"by_level": {"5": 1}}, "none")],
+                     "Orc": [("Relentless Endurance", {"fixed": 1}, "none")]}
+# Damage Resistances a species gives, whatever its lineage, and each lineage's (SRD 5.2.1: Dwarven
+# Resilience, Draconic Ancestry by dragon, Fiendish Legacy).
+SPECIES_RESISTANCES = {"Dwarf": ["Poison"]}
+LINEAGE_RESISTANCES = {"Abyssal": ["Poison"], "Chthonic": ["Necrotic"], "Infernal": ["Fire"]}
 # Species whose extra skill comes from a list (Elf: Keen Senses); others choose any skill.
 SPECIES_SKILLS = {"Elf": ["Insight", "Perception", "Survival"]}
 CHOICE_LABEL = {"Dragonborn": "Dragon ancestor", "Elf": "Elven lineage", "Gnome": "Gnomish lineage", "Goliath": "Giant ancestry", "Tiefling": "Fiendish legacy"}
@@ -283,6 +310,12 @@ SUBCLASSES = [
 SUBCLASS_RESOURCES = {
     "Circle of the Land": [("Natural Recovery (free Circle spell)", {"by_level": {"6": 1}}, "none"),
                            ("Natural Recovery (spell slots)", {"by_level": {"6": 1}}, "none")],
+    # Each once per Long Rest (or by spending a resource the sheet already counts).
+    "Warrior of the Open Hand": [("Wholeness of Body", {"ability_mod": "wis", "min": 1}, "none", 6)],
+    "Fiend Patron": [("Dark One's Own Luck", {"ability_mod": "cha", "min": 1}, "none", 6),
+                     ("Hurl Through Hell", {"by_level": {"14": 1}}, "none")],
+    "Draconic Sorcery": [("Dragon Wings", {"by_level": {"14": 1}}, "none")],
+    "Oath of Devotion": [("Holy Nimbus", {"by_level": {"20": 1}}, "none")],
 }
 
 
@@ -423,6 +456,26 @@ def invocations(spells: dict[str, dict]) -> list[dict]:
     return out
 
 
+def features(body: str, start: str) -> list[dict]:
+    """The features under one heading of a class's SRD 5.2.1 text ("### Monk Class Features", or a
+    subclass's): each one's name, the class level it comes at, and its text."""
+    i = body.index(start)
+    end = body.find("\n### ", i + len(start))
+    section = body[i:end if end >= 0 else len(body)]
+    out = []
+    for part in section.split("\n#### ")[1:]:
+        head, text = part.split("\n", 1)
+        m = re.fullmatch(r"Level (\d+): (.+)", head.strip())
+        if m:
+            out.append({"name": m[2].replace("’", "'"), "level": int(m[1]), "text": text.strip()})
+    return out
+
+
+def srd_body(cls: str) -> str:
+    srd = json.loads(gzip.decompress(SRD_2024.read_bytes()))
+    return next(e["body"] for e in srd["entries"] if e["id"] == f"classes/{cls.lower()}")
+
+
 def spell_index() -> dict[str, dict]:
     """SRD 5.2.1's spells by name (lower case, ’ as '): id and level."""
     srd = json.loads(gzip.decompress(SRD_2024.read_bytes()))
@@ -451,10 +504,17 @@ def add_grants(rules: dict) -> None:
         c["feature_options"] = FEATURE_OPTIONS.get(c["name"], [])
         c["style_options"] = STYLE_OPTIONS.get(c["name"], [])
         c["invocations"] = invocations(spells) if c["name"] == "Warlock" else []
+        c["resources"] = uses(RESOURCES[c["name"]])
+        c["feature_texts"] = features(srd_body(c["name"]), f"### {c['name']} Class Features")
     for s in rules["species"]:
         s["granted_spells"] = grants(SPECIES_GRANTS.get(s["name"], []), spells)
         s["spell_abilities"] = ["int", "wis", "cha"] if s["name"] in SPELL_ABILITY_CHOICE else []
+        s["resources"] = uses(SPECIES_RESOURCES.get(s["name"], []))
+        s["resistances"] = SPECIES_RESISTANCES.get(s["name"], [])
         for choice in s["choices"]:
+            # Dragonborn: the damage type is in the lineage's name ("Black (Acid)").
+            dragon = re.fullmatch(r".+ \((\w+)\)", choice["name"]) if s["name"] == "Dragonborn" else None
+            choice["resistances"] = [dragon[1]] if dragon else LINEAGE_RESISTANCES.get(choice["name"], [])
             choice["granted_spells"] = grants(LINEAGE_GRANTS.get(choice["name"], []), spells)
             choice["spell_choices"] = LINEAGE_CHOICES.get(choice["name"], [])
     for f in rules["feats"]:
@@ -465,8 +525,9 @@ def add_grants(rules: dict) -> None:
     rules["subclasses"] = [
         {"name": name, "class": cls, "option_label": option[0] if option else "", "options": option[1] if option else [],
          "granted_spells": grants(rows, spells),
-         "resources": [{"name": n, "max": m, "short_rest": r} for n, m, r in SUBCLASS_RESOURCES.get(name, [])],
-         "spell_choices": SUBCLASS_CHOICES.get(name, []), "srd": True}
+         "resources": uses(SUBCLASS_RESOURCES.get(name, [])),
+         "spell_choices": SUBCLASS_CHOICES.get(name, []),
+         "feature_texts": features(srd_body(cls), f"### {cls} Subclass: {name}"), "srd": True}
         for cls, name, option, rows in SUBCLASSES
     ]
 

@@ -142,6 +142,12 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
               onChange={(v) => editBuild((x) => setFeatureOption(x, r.cls, r.f.feature, v))} />
           </Field>
         ))}
+        {s.resistanceChoices.map((c) => (
+          <Field key={c.feature} label={multi ? `${c.feature} (${c.cls})` : c.feature} hint={`You have Resistance to this damage type: ${c.change}`}>
+            <Select value={c.chosen} options={[dash, ...c.types.map((t): Option => [t, t])]}
+              onChange={(v) => editBuild((x) => setFeatureOption(x, c.cls, c.feature, v))} />
+          </Field>
+        ))}
         <Field label="Species">
           <Select value={b.species} options={[dash, ...rules.species.map((x): Option => [x.name, label(x)])]} onChange={(v) => editBuild((x) => ({ ...x, species: v, lineage: "", human_feat: "" }))} />
         </Field>
@@ -268,7 +274,7 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
                 <td data-label="Score"><strong className="score">{s.scores[a]}</strong></td>
                 <td data-label="Mod"><button type="button" className="link mod" title={`Roll ${ABILITY_NAMES[a]} check`} onClick={() => roll(d20(s.mods[a]), `${ABILITY_NAMES[a]} check`)}>{signed(s.mods[a])}</button></td>
                 <td data-label="Save">
-                  <button type="button" className="link" title={s.saves.includes(a) ? "Proficient (your class)" : "Not proficient"} onClick={() => roll(d20(s.mods[a] + (s.saves.includes(a) ? s.pb : 0)), `${ABILITY_NAMES[a]} save`)}>
+                  <button type="button" className="link" title={`${s.saves.includes(a) ? `Proficient: ${s.savesHow}` : "Not proficient"}${s.aura.value ? `. Aura of Protection: +${s.aura.value} more, not included` : ""}`} onClick={() => roll(d20(s.mods[a] + (s.saves.includes(a) ? s.pb : 0)), `${ABILITY_NAMES[a]} save`)}>
                     {s.saves.includes(a) && <><Icon name="check" label="Proficient" />{" "}</>}{signed(s.mods[a] + (s.saves.includes(a) ? s.pb : 0))}
                   </button>
                 </td>
@@ -282,6 +288,7 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
         <Check label="Ability scores" result={s.checks.abilities} />
         <Check label="Background +" result={s.checks.background} />
       </div>
+      {s.aura.value > 0 && <p className="small">{s.aura.how}</p>}
       <p className="muted small">{methodNote} {bg ? `${bg.name}: +2 to one and +1 to another of ${bg.abilities.map((x) => ABILITY_NAMES[x]).join(", ")}, or +1 to all three. Nothing above ${rules.score_cap}.` : "Pick a background: it decides which abilities get +2 and +1."}</p>
     </section>
   );
@@ -365,6 +372,9 @@ export function BuilderTiles({ s, initiative, roll }: { s: Sheet; initiative: nu
       {tile("Speed", `${s.speed.value} ft`, s.speed.how)}
       {tile("HP max", s.hp.value, s.hp.how)}
       {tile("Darkvision", s.darkvision.value ? `${s.darkvision.value} ft` : "None", s.darkvision.how)}
+      {s.senses.value && tile("Senses", s.senses.value, s.senses.how)}
+      {s.otherSpeeds.value && tile("Climb / Swim", s.otherSpeeds.value, s.otherSpeeds.how)}
+      {s.resistances.value.length > 0 && tile("Resistances", s.resistances.value.join(", "), s.resistances.how)}
       {tile("Passive Perception", s.passivePerception.value, s.passivePerception.how)}
       {tile("Attacks / action", s.attacksPerAction.value, s.attacksPerAction.how)}
       {tile("Weapon masteries", s.masteries.value, s.masteries.how)}
@@ -498,6 +508,10 @@ export function BuilderHow({ b, s, rules }: { b: Build; s: Sheet; rules: Rules }
     ["Proficiency Bonus", `${signed(s.pb)} at level ${b.level} (+2 at levels 1–4, +3 at 5–8, +4 at 9–12, +5 at 13–16, +6 at 17–20). Added to anything you're proficient in.`],
     ["Passive Perception", s.passivePerception.how],
     ["Darkvision", s.darkvision.how],
+    ["Saving throws", `Proficient: ${s.savesHow || "none"}.${s.aura.how ? ` ${s.aura.how}` : ""}`],
+    ["Resistances", s.resistances.how],
+    ...(s.senses.how ? [["Senses", s.senses.how] as [string, string]] : []),
+    ["Other speeds", s.otherSpeeds.how],
     ["Spellcasting", s.spell ? [s.spell.how, s.slotHow].filter(Boolean).join(" ")
       : `${noneOf(b, "cast")} spells (their spellcasting subclasses aren't in the SRD).`],
     ["Attacks", s.attacksPerAction.how],

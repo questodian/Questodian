@@ -29,6 +29,32 @@ From those choices it works out saves, skills, AC, HP, speed, initiative, attack
 masteries, class resources, spell slots and features. Each number has a note on how it was worked
 out, and **warnings** list anything still to choose.
 
+It applies what class, subclass and species features give, from the SRD:
+
+- **Features** are listed with their SRD text, your subclass's among them, and with what they come
+  to at your level first (your Rage Damage, Sneak Attack dice, Bardic Inspiration or Martial Arts
+  die, a Dragonborn's Breath Weapon save DC and damage).
+- **Saving throws** from Disciplined Survivor (Monk 14) and Slippery Mind (Rogue 15). A Paladin's
+  Aura of Protection is worked out and shown, but not added to the save bonuses, as it stops while
+  you're Incapacitated: add it to the roll.
+- **Skills**: Primal Knowledge (Barbarian 3) and the College of Lore's Bonus Proficiencies add to the
+  skills you pick. **Languages**: Druidic, Thieves' Cant and one more, and Deft Explorer's two.
+- **Speed** with Roving (Ranger 6), and Climb and Swim Speeds (Roving, the Thief's Second-Story
+  Work, Gift of the Depths); **senses** (Feral Senses' Blindsight, Witch Sight's Truesight, Devil's
+  Sight); **Damage Resistances** from your species and lineage, Nature's Ward (by your land), and
+  Elemental Affinity and Fiendish Resilience (choose the type at the top of the builder). The sheet
+  has no boxes of their own for these, so they're written to a feature, "Resistances, senses and
+  speeds".
+- **Attacks**: Archery, Defense, Great Weapon Fighting (noted on Two-Handed and Versatile melee
+  weapons) and Two-Weapon Fighting (in a Light weapon's off-hand damage); Rage Damage on Strength
+  attacks, Sneak Attack on Finesse and ranged weapons, a Champion's Critical Hit range, and what a
+  melee weapon does as a Pact of the Blade weapon.
+- **Uses** with a limit, such as Innate Sorcery, Tireless, Divine Intervention, Relentless Endurance
+  and Large Form, are added as resources from the level they start at.
+
+A feature's description is written again whenever its numbers or your choices change, until you
+edit it: then your text is kept. The same goes for Languages.
+
 ![Further down the same sheet: skills with the class's picks and the background's, hit dice and death saves, and attacks worked out from the weapon](../images/builder-sheet.webp)
 
 - **Spells you're given** are added to your spell list for you: those your subclass gives (Life
@@ -55,7 +81,7 @@ out, and **warnings** list anything still to choose.
     book; armor or a weapon), the Warnings panel says so, and that the sheet works out nothing for
     it, so the sheet never looks more complete than it is. One you've hidden on the Rules data page
     is called hidden instead. A few the sheet applies by name whatever the data says (Alert,
-    Skilled, Tough, Archery, Defense, Two-Weapon Fighting, and a Draconic subclass's Draconic
+    Skilled, Tough, Archery, Defense, Great Weapon Fighting, Two-Weapon Fighting, and a Draconic subclass's Draconic
     Resilience) are said to be applied still, so you don't add them twice.
   - Nothing is forced: untick one, or remove it, and the sheet notes that the rules have it
     prepared (with **Add it back** for one you removed). A spell you'd already added that a
