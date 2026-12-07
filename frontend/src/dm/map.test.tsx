@@ -1,11 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { blankMap, type MapData } from "../lib/map";
+import { blankMap, edgeBetween, type MapData } from "../lib/map";
 import { MapSvg } from "./map";
 
 /** A 6 × 4 map with a room in the revealed half and things hidden in the fogged half. */
 function fogged(): MapData {
-  const m = blankMap();
+  const m = blankMap("square");
   m.grid.cols = 6;
   m.grid.rows = 4;
   m.fog = { on: true, revealed: ["0,0", "1,0", "0,1", "1,1"] };
@@ -43,5 +43,42 @@ describe("the players' screen", () => {
     expect(players).toContain("map-edge wall");
     expect(players).not.toContain("map-edge secret");
     expect(dm).toContain("map-edge secret");
+  });
+});
+
+describe("the players' screen on hexes", () => {
+  it("shows a wall once a hex on either side is revealed, and secret doors as walls", () => {
+    const m = blankMap("hex");
+    m.grid.cols = 6;
+    m.grid.rows = 4;
+    m.fog = { on: true, revealed: ["0,0", "1,0"] };
+    m.walls = { [edgeBetween(m, [1, 0], [2, 0])]: "secret", [edgeBetween(m, [4, 3], [5, 3])]: "wall" };
+    const players = draw(m, true);
+    expect((players.match(/class="map-edge /g) ?? []).length).toBe(1);
+    expect(players).toContain("map-edge wall");
+    expect(draw(m, false)).toContain("map-edge secret");
+  });
+
+  it("fogs the gaps along the map's edges, and draws walls over the fog", () => {
+    const m = blankMap("hex");
+    m.grid.cols = 3;
+    m.grid.rows = 2;
+    m.fog = { on: true, revealed: ["0,0"] };
+    m.walls = { [edgeBetween(m, [0, 0], [1, 0])]: "wall" };
+    const players = draw(m, true);
+    expect(players).toMatch(/<path d="M0,0H[^"]+" fill-rule="evenodd" class="fog solid"/);
+    expect(players.lastIndexOf("fog solid")).toBeLessThan(players.indexOf('class="map-edge '));
+    expect(draw({ ...m, fog: { on: false, revealed: [] } }, true)).not.toContain("evenodd");
+  });
+
+  it("shows a wall on the grid's border once the hex inside it is revealed", () => {
+    const m = blankMap("hex");
+    m.grid.cols = 6;
+    m.grid.rows = 4;
+    m.fog = { on: true, revealed: [] };
+    m.walls = { [edgeBetween(m, [0, 2], [-1, 2])]: "wall" };
+    expect(draw(m, true)).not.toContain('class="map-edge ');
+    m.fog.revealed = ["0,2"];
+    expect(draw(m, true)).toContain('class="map-edge wall"');
   });
 });
