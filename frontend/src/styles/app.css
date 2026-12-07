@@ -176,6 +176,22 @@ textarea.mono { font-family: var(--mono); font-size: 0.88rem; }
 .table td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table td input[type="text"], .table td input:not([type]) { width: 100%; min-width: 90px; }
 .table.compact td { padding: 3px 4px; }
+/* Editable lists on a phone: a row's cells wrap onto as many lines as they need, each labelled. */
+@media (max-width: 600px) {
+  .table.stack-rows thead { display: none; }
+  .table.stack-rows, .table.stack-rows tbody { display: block; }
+  .table.stack-rows tr { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .table.stack-rows td { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; padding: 0; border: 0; }
+  .table.stack-rows td[data-label]:not([data-label=""])::before { content: attr(data-label); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+  .table.stack-rows td.stack-end { flex: 0 0 auto; margin-left: auto; }
+  /* A row's own heading (the ability's name) on a line of its own. */
+  .table.stack-rows th[scope="row"] { flex: 1 1 100%; padding: 0; border: 0; }
+  /* A panel on the board is never wider than the screen: what's wider scrolls inside it. */
+  .spot { max-width: 100%; min-width: 0; }
+}
+/* A spell's name keeps room for itself: a tag beside it (Always prepared) moves under it when narrow. */
+.spell-name { flex-wrap: wrap; }
+.table td .spell-name input { flex: 1 1 10em; width: auto; min-width: 10em; }
 
 .list { list-style: none; margin: 0; padding: 0; }
 .list-link { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--text); text-decoration: none; width: 100%; border: 0; background: none; cursor: pointer; text-align: left; flex-wrap: wrap; }
@@ -452,6 +468,22 @@ input.big-num { width: 80px; padding: 2px; font-size: 1.4rem; }
 .rules-fields input[type="text"], .rules-fields textarea { width: 100%; }
 .rules-json { font-family: var(--mono); font-size: 0.8rem; white-space: pre-wrap; margin: 0; max-height: 320px; overflow: auto; }
 textarea.rules-json.invalid { border-color: var(--bad); }
+.grants { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.choice-source { display: grid; gap: 8px; margin-top: 12px; }
+.choice-source h3, .choice-source p { margin: 0; }
+.grants.kept { padding-left: 0; list-style: none; }
+.choice-slot { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.chip.muted { background: var(--surface-2); color: var(--muted); }
+.grants-edit { display: grid; gap: 8px; justify-items: start; }
+.grant-edit { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin: 0; display: grid; gap: 6px; width: 100%; min-width: 0; }
+.grant-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: end; }
+.grant-head label { display: grid; gap: 2px; font-size: 0.85rem; color: var(--muted); }
+.grant-head label :is(input, select) { color: var(--text); font-size: 1rem; }
+.grant-head label.row { display: flex; align-self: center; }
+.grant-head .icon-btn { margin-left: auto; }
+.grant-edit .table { width: auto; }
+.use-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.use-line > .muted:first-child { min-width: 7em; font-size: 0.85rem; }
 @media (max-width: 760px) {
   .rules-layout { grid-template-columns: 1fr; }
   .rules-fields > div { grid-template-columns: 1fr; gap: 2px; }

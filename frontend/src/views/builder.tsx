@@ -8,12 +8,15 @@ import { Checkbox, Field, NumInput, Select, TextInput, type Option } from "../co
 import { Modal, useDialogs, useToast } from "../context/ui";
 import {
   METHODS, canStep, changeClass, classSpells, laterClassText, noneOf, overlapNotes, removeClass, hitDieOf, primaryShort, setStyle, spellProblems, standardArrayOK, styleClasses, styleOf, levelUp, needsLineage, ordinal,
-  parts, pickBackground, resetScores, resetText, skillKey, spellGuide, startingGear, step, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
+  featureOptions, parts, pickBackground, setFeatureOption, resetScores, resetText, skillKey, spellGuide, startingGear, step, subclassesOf, type Build, type BuiltWeapon, type Method, type Rules, type Sheet,
 } from "../lib/builder";
 import { ABILITIES, ABILITY_NAMES, damageRoll, signed, d20 } from "../lib/util";
 import type { Ability, Campaign, Character, Resource } from "../types";
 import type { Edit, Roll } from "./sheet-panels";
 import { Icon } from "../components/icons";
+
+/** The subclass box: one from the list (its spells are added for you) or any other name. */
+const SUBCLASS_HINT = "Pick from the list to have its spells added for you, or type any other subclass (add its spells yourself, or add it on the Rules data page)";
 
 export type EditBuild = (fn: (b: Build) => Build) => void;
 
@@ -98,7 +101,8 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
               <Select value={b.class} options={rules.classes.map((c): Option => [c.name, label(c)])} onChange={(v) => editBuild((x) => changeClass(x, 0, { name: v }))} />
             </Field>
             <Field label="Subclass">
-              <TextInput value={b.subclass} onChange={(v) => editBuild((x) => changeClass(x, 0, { subclass: v }))} placeholder={b.level >= 3 ? "Choose at level 3" : "From level 3"} />
+              <TextInput value={b.subclass} list={`dl-subclasses-${b.class}`} onChange={(v) => editBuild((x) => changeClass(x, 0, { subclass: v }))}
+                placeholder={b.level >= 3 ? "Choose at level 3" : "From level 3"} title={SUBCLASS_HINT} />
             </Field>
           </>
         )}
@@ -117,20 +121,46 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
                     options={rules.classes.filter((k) => k.name === c.name || !b.classes.some((x) => x.name === k.name)).map((k): Option => [k.name, label(k)])}
                     onChange={(v) => editBuild((x) => changeClass(x, i, { name: v }))} />
                   <span className="tag" title={`${c.name} level`}>Level {c.level}</span>
-                  <TextInput aria-label={`${c.name} subclass`} value={c.subclass} onChange={(v) => editBuild((x) => changeClass(x, i, { subclass: v }))}
-                    placeholder={c.level >= 3 ? "Subclass: choose at level 3" : "Subclass from level 3"} />
+                  <TextInput aria-label={`${c.name} subclass`} value={c.subclass} list={`dl-subclasses-${c.name}`} onChange={(v) => editBuild((x) => changeClass(x, i, { subclass: v }))}
+                    placeholder={c.level >= 3 ? "Subclass: choose at level 3" : "Subclass from level 3"} title={SUBCLASS_HINT} />
                   {i > 0 ? <button type="button" className="btn small ghost" aria-label={`Remove ${c.name}`} title={`Remove ${c.name}`} onClick={() => void remove(i)}><Icon name="close" /></button> : <span />}
                 </div>
               ))}
             </div>
           </Field>
         )}
+        {b.classes.map((c) => <datalist key={c.name} id={`dl-subclasses-${c.name}`}>{subclassesOf(rules, c.name).map((x) => <option key={x.name} value={x.name} />)}</datalist>)}
+        {p.taken.filter((t) => t.sub?.options.length).map((t) => (
+          <Field key={t.pick.name} label={`${t.sub!.option_label} (${t.sub!.name})`} hint="Change it after each Long Rest: its spells change with it">
+            <Select value={b.spell_options[t.pick.name] ?? ""} options={[dash, ...t.sub!.options.map((o): Option => [o, o])]}
+              onChange={(v) => editBuild((x) => ({ ...x, spell_options: { ...x.spell_options, [t.pick.name]: v } }))} />
+          </Field>
+        ))}
+        {featureOptions(b, p).map((r) => (
+          <Field key={`${r.cls}:${r.f.feature}`} label={multi ? `${r.f.feature} (${r.cls})` : r.f.feature} hint={r.chosen?.text ?? r.f.options.map((o) => o.name).join(" or ")}>
+            <Select value={r.chosen?.name ?? ""} options={[dash, ...r.f.options.map((o): Option => [o.name, o.name])]}
+              onChange={(v) => editBuild((x) => setFeatureOption(x, r.cls, r.f.feature, v))} />
+          </Field>
+        ))}
+        {s.resistanceChoices.map((c) => (
+          <Field key={c.feature} label={multi ? `${c.feature} (${c.cls})` : c.feature} hint={`You have Resistance to this damage type: ${c.change}`}>
+            <Select value={c.chosen} options={[dash, ...c.types.map((t): Option => [t, t])]}
+              onChange={(v) => editBuild((x) => setFeatureOption(x, c.cls, c.feature, v))} />
+          </Field>
+        ))}
         <Field label="Species">
           <Select value={b.species} options={[dash, ...rules.species.map((x): Option => [x.name, label(x)])]} onChange={(v) => editBuild((x) => ({ ...x, species: v, lineage: "", human_feat: "" }))} />
         </Field>
         <Field label={p.species?.choice_label ?? "Lineage"} hint={needsLineage(p) ? undefined : "No choice for this species"}>
-          <Select value={b.lineage} disabled={!needsLineage(p)} options={[dash, ...(p.species?.choices ?? []).map((c): Option => [c.name, c.name])]} onChange={(v) => set("lineage", v)} />
+          <Select value={b.lineage} disabled={!needsLineage(p) && !b.lineage} options={[dash, ...(p.species?.choices ?? []).map((c): Option => [c.name, c.name]),
+            ...(b.lineage && !p.lineage ? [[b.lineage, `${b.lineage} (not in the rules data)`] as Option] : [])]} onChange={(v) => set("lineage", v)} />
         </Field>
+        {!!p.species?.spell_abilities?.length && (
+          <Field label={`Ability for ${p.species.name} spells`} hint="Chosen with the lineage">
+            <Select value={b.spell_ability} options={[dash, ...p.species.spell_abilities.map((a): Option => [a, ABILITY_NAMES[a]])]}
+              onChange={(v) => set("spell_ability", v as Build["spell_ability"])} />
+          </Field>
+        )}
         <Field label="Background">
           <Select value={b.background} options={[dash, ...rules.backgrounds.map((x): Option => [x.name, label(x)])]} onChange={(v) => set("background", v)} />
         </Field>
@@ -143,7 +173,8 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
         </Field>
         {styleClasses(p).length <= 1 ? (
           <Field label={multi && styleClasses(p)[0] ? `Fighting style (${styleClasses(p)[0].pick.name})` : "Fighting style"} hint={styleClasses(p).length ? undefined : "Fighters from level 1, Paladins and Rangers from level 2"}>
-            <Select value={styleClasses(p)[0] ? styleOf(b, styleClasses(p)[0].pick.name) : ""} disabled={!styleClasses(p).length} options={[dash, ...rules.fighting_styles]}
+            <Select value={styleClasses(p)[0] ? styleOf(b, styleClasses(p)[0].pick.name) : ""} disabled={!styleClasses(p).length}
+              options={[dash, ...rules.fighting_styles, ...(styleClasses(p)[0]?.cls?.style_options ?? [])]}
               onChange={(v) => editBuild((x) => setStyle(x, styleClasses(p)[0].pick.name, v))} />
           </Field>
         ) : styleClasses(p).map((t) => {
@@ -151,7 +182,7 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
           const others = styleClasses(p).filter((o) => o !== t).map((o) => styleOf(b, o.pick.name)).filter(Boolean);
           return (
             <Field key={t.pick.name} label={`Fighting style (${t.pick.name})`} hint={others.length ? `Not ${others.join(" or ")}: taken already` : undefined}>
-              <Select value={styleOf(b, t.pick.name)} options={[dash, ...rules.fighting_styles.map((f): Option => [f, f, others.includes(f)])]}
+              <Select value={styleOf(b, t.pick.name)} options={[dash, ...[...rules.fighting_styles, ...(t.cls?.style_options ?? [])].map((f): Option => [f, f, others.includes(f)])]}
                 onChange={(v) => editBuild((x) => setStyle(x, t.pick.name, v))} />
             </Field>
           );
@@ -174,7 +205,10 @@ export function BuilderHeader({ ch, b, s, rules, edit, editBuild, campaigns, onL
 
 // ------------------------------------------------------------------ ability scores
 
-export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s: Sheet; rules: Rules; editBuild: EditBuild; roll: Roll }) {
+export function BuilderAbilities({ ch, b, s, rules, editBuild, roll }: { ch: Character; b: Build; s: Sheet; rules: Rules; editBuild: EditBuild; roll: Roll }) {
+  // With the sheet's bonus to every save (Aura of Protection's, and anything the player added).
+  const bonus = Number(ch.save_bonus) || 0;
+  const save = (a: Ability) => s.mods[a] + (s.saves.includes(a) ? s.pb : 0) + bonus;
   const { confirm } = useDialogs();
   const bg = parts(b, rules).background;
   const methodNote = {
@@ -221,7 +255,8 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
         </div>
       </div>
       <div className="table-wrap">
-        <table className="table compact ability-table">
+        {/* On a phone each ability's row stacks, its cells labelled from the head (.table.stack-rows). */}
+        <table className="table compact ability-table stack-rows">
           <thead>
             <tr><th>Ability</th><th>Base</th><th title="+2 and +1 on two of your background's abilities, or +1 on all three">Background</th><th title="Ability Score Improvements and other feats">Other +</th><th>Score</th><th>Mod</th><th>Save</th></tr>
           </thead>
@@ -229,21 +264,21 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
             {ABILITIES.map((a) => (
               <tr key={a} title={`${s.scoreHow[a]}\n${rules.ability_uses[a]}`}>
                 <th scope="row">{ABILITY_NAMES[a]}{s.spell?.ability === a && <span className="tag">Spellcasting</span>}</th>
-                <td>
+                <td data-label="Base">
                   <div className="stepper">
                     <button type="button" className="btn small" aria-label={`Lower ${ABILITY_NAMES[a]}`} disabled={!canStep(b, rules, a, -1)} onClick={() => editBuild((x) => step(x, rules, a, -1))}>−</button>
                     <strong>{b.base[a]}</strong>
                     <button type="button" className="btn small" aria-label={`Raise ${ABILITY_NAMES[a]}`} disabled={!canStep(b, rules, a, 1)} onClick={() => editBuild((x) => step(x, rules, a, 1))}>+</button>
                   </div>
                 </td>
-                <td><div className="row gap-sm nowrap" role="radiogroup" aria-label={`${ABILITY_NAMES[a]} background bonus`}>{radio(a, 2)}{radio(a, 1)}</div></td>
-                <td><NumInput className="num-input tiny" min={0} max={10} aria-label={`${ABILITY_NAMES[a]} other bonus`} value={b.other_bonus[a] ?? 0}
+                <td data-label="Background"><div className="row gap-sm nowrap" role="radiogroup" aria-label={`${ABILITY_NAMES[a]} background bonus`}>{radio(a, 2)}{radio(a, 1)}</div></td>
+                <td data-label="Other +"><NumInput className="num-input tiny" min={0} max={10} aria-label={`${ABILITY_NAMES[a]} other bonus`} value={b.other_bonus[a] ?? 0}
                   onChange={(v) => editBuild((x) => ({ ...x, other_bonus: { ...x.other_bonus, [a]: Math.max(0, v) } }))} /></td>
-                <td><strong className="score">{s.scores[a]}</strong></td>
-                <td><button type="button" className="link mod" title={`Roll ${ABILITY_NAMES[a]} check`} onClick={() => roll(d20(s.mods[a]), `${ABILITY_NAMES[a]} check`)}>{signed(s.mods[a])}</button></td>
-                <td>
-                  <button type="button" className="link" title={s.saves.includes(a) ? "Proficient (your class)" : "Not proficient"} onClick={() => roll(d20(s.mods[a] + (s.saves.includes(a) ? s.pb : 0)), `${ABILITY_NAMES[a]} save`)}>
-                    {s.saves.includes(a) && <><Icon name="check" label="Proficient" />{" "}</>}{signed(s.mods[a] + (s.saves.includes(a) ? s.pb : 0))}
+                <td data-label="Score"><strong className="score">{s.scores[a]}</strong></td>
+                <td data-label="Mod"><button type="button" className="link mod" title={`Roll ${ABILITY_NAMES[a]} check`} onClick={() => roll(d20(s.mods[a]), `${ABILITY_NAMES[a]} check`)}>{signed(s.mods[a])}</button></td>
+                <td data-label="Save">
+                  <button type="button" className="link" title={`${s.saves.includes(a) ? `Proficient: ${s.savesHow}` : "Not proficient"}${bonus ? `. Includes ${signed(bonus)} to every save${s.aura.value ? ` (Aura of Protection +${s.aura.value})` : ""}` : ""}`} onClick={() => roll(d20(save(a)), `${ABILITY_NAMES[a]} save`)}>
+                    {s.saves.includes(a) && <><Icon name="check" label="Proficient" />{" "}</>}{signed(save(a))}
                   </button>
                 </td>
               </tr>
@@ -256,6 +291,7 @@ export function BuilderAbilities({ b, s, rules, editBuild, roll }: { b: Build; s
         <Check label="Ability scores" result={s.checks.abilities} />
         <Check label="Background +" result={s.checks.background} />
       </div>
+      {s.aura.value > 0 && <p className="small">{s.aura.how}</p>}
       <p className="muted small">{methodNote} {bg ? `${bg.name}: +2 to one and +1 to another of ${bg.abilities.map((x) => ABILITY_NAMES[x]).join(", ")}, or +1 to all three. Nothing above ${rules.score_cap}.` : "Pick a background: it decides which abilities get +2 and +1."}</p>
     </section>
   );
@@ -306,7 +342,8 @@ export function BuilderSkills({ b, s, rules, editBuild, roll }: { b: Build; s: S
                     <Checkbox aria-label={`${name} expertise`} checked={b.expertise.includes(key)} onChange={(v) => toggle(key, "expertise", v)}
                       disabled={!b.expertise.includes(key) && (!proficient || s.expertise.used >= s.expertise.allowed || (!!s.expertise.options && !s.expertise.options.includes(key)))} />
                   </td>
-                  <td><button type="button" className="link" onClick={() => roll(d20(sk.bonus), name)}>{signed(sk.bonus)}</button>{sk.prof === "half" && <span className="muted small" title="Jack of All Trades: half Proficiency Bonus"> ½</span>}</td>
+                  <td><button type="button" className="link" onClick={() => roll(d20(sk.bonus), name)}>{signed(sk.bonus)}</button>{sk.prof === "half" && <span className="muted small" title="Jack of All Trades: half Proficiency Bonus"> ½</span>}
+                    {sk.extra && <span className="muted small" title={`Checks only: ${sk.extra}`}> {sk.extra}</span>}</td>
                 </tr>
               );
             })}
@@ -338,6 +375,10 @@ export function BuilderTiles({ s, initiative, roll }: { s: Sheet; initiative: nu
       {tile("Speed", `${s.speed.value} ft`, s.speed.how)}
       {tile("HP max", s.hp.value, s.hp.how)}
       {tile("Darkvision", s.darkvision.value ? `${s.darkvision.value} ft` : "None", s.darkvision.how)}
+      {s.senses.value && tile("Senses", s.senses.value, s.senses.how)}
+      {s.otherSpeeds.value && tile("Climb / Swim", s.otherSpeeds.value, s.otherSpeeds.how)}
+      {s.resistances.value.length > 0 && tile("Resistances", s.resistances.value.map((r) => r.type).join(", "), s.resistances.how)}
+      {s.immunities.value.length > 0 && tile("Immune to", s.immunities.value.map((r) => r.type).join(", "), s.immunities.how)}
       {tile("Passive Perception", s.passivePerception.value, s.passivePerception.how)}
       {tile("Attacks / action", s.attacksPerAction.value, s.attacksPerAction.how)}
       {tile("Weapon masteries", s.masteries.value, s.masteries.how)}
@@ -370,7 +411,8 @@ export function BuilderWeapons({ b, s, rules, editBuild, roll }: { b: Build; s: 
       <td>{i !== null && <button type="button" className="icon-btn" aria-label={`Remove ${w.name}`} onClick={() => editBuild((x) => ({ ...x, weapons: x.weapons.filter((_, j) => j !== i) }))}><Icon name="close" /></button>}</td>
     </tr>
   );
-  const training = p.cls ? `Training: ${p.cls.armor_text || "none"}. Weapons: ${p.cls.weapons_text}.` : "";
+  // Everything the character is trained with: later classes' and a role's (Protector) too.
+  const training = p.cls ? `Training: ${s.proficiencies.armor || "none"}. Weapons: ${s.proficiencies.weapons}.` : "";
   return (
     <section className="panel">
       <div className="panel-head">
@@ -470,6 +512,10 @@ export function BuilderHow({ b, s, rules }: { b: Build; s: Sheet; rules: Rules }
     ["Proficiency Bonus", `${signed(s.pb)} at level ${b.level} (+2 at levels 1–4, +3 at 5–8, +4 at 9–12, +5 at 13–16, +6 at 17–20). Added to anything you're proficient in.`],
     ["Passive Perception", s.passivePerception.how],
     ["Darkvision", s.darkvision.how],
+    ["Saving throws", `Proficient: ${s.savesHow || "none"}.${s.aura.how ? ` ${s.aura.how}` : ""}`],
+    ["Resistances", s.resistances.how],
+    ...(s.senses.how ? [["Senses", s.senses.how] as [string, string]] : []),
+    ["Other speeds", s.otherSpeeds.how],
     ["Spellcasting", s.spell ? [s.spell.how, s.slotHow].filter(Boolean).join(" ")
       : `${noneOf(b, "cast")} spells (their spellcasting subclasses aren't in the SRD).`],
     ["Attacks", s.attacksPerAction.how],
@@ -518,7 +564,10 @@ export function BuilderSpellNotes({ b, s, ch }: { b: Build; s: Sheet; ch: Charac
       {s.pact.slots > 0 && <p className="muted small">{s.pact.slots} Pact Magic slot{s.pact.slots > 1 ? "s" : ""}, {ordinal(s.pact.level)} level</p>}
       {problems.map((x) => <p key={x} className="check-result bad">{x}</p>)}
       <ul className="small muted">{spellGuide(b, s).map((line) => <li key={line}>{line}</li>)}</ul>
-      <p className="small muted">Spells a feature, feat or species gives (Thaumaturge, Magic Initiate, a lineage, Mystic Arcanum): add them with "+ From a feature", and they don't count toward a class.</p>
+      {s.featureCasting.filter((f) => f.ability).map((f) => (
+        <p key={f.source} className="small muted">Spells from {f.source} use {ABILITY_NAMES[f.ability!]}: save DC {f.dc}, attack {signed(f.attack)}.</p>
+      ))}
+      <p className="small muted">Spells your class, subclass, species and lineage give are added for you, and so are the ones you pick under Spells you choose (Magic Initiate, Mystic Arcanum, Spell Mastery): none count toward a class. For any other feature's spells, use "+ From a feature".</p>
     </div>
   );
 }

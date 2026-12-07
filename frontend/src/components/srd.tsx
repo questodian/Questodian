@@ -31,9 +31,12 @@ export function useStatblock() {
 }
 
 /** Search an SRD category in a modal; each click hands an entry back. */
-export function SrdPicker({ category, className = "", onPick, onClose, maxLevel, edition: forEdition, refuse, note, title = "Add from SRD", onlyClassFixed = false }: {
+export function SrdPicker({ category, className = "", onPick, onClose, maxLevel, edition: forEdition, refuse, note, title = "Add from SRD", onlyClassFixed = false, filters }: {
   category: string;
+  /** Spells: the class's list, or several as "Bard|Cleric" (any of them). */
   className?: string;
+  /** More filters on the entries' data (`level: 6`, `ritual: "true"`, `casting_time: "Action"`). */
+  filters?: Record<string, string | number>;
   onPick: (e: SrdEntry) => void;
   onClose: () => void;
   /** Spells: only up to this level (0 for cantrips only). */
@@ -55,7 +58,7 @@ export function SrdPicker({ category, className = "", onPick, onClose, maxLevel,
   const [results, setResults] = useState<SrdEntry[]>([]);
   const search = useDebounced((text: string, cls: boolean) => {
     api
-      .srdSearch({ q: text.trim(), category, limit: 60, classes: cls ? className : undefined, edition, level_max: maxLevel })
+      .srdSearch({ ...filters, q: text.trim(), category, limit: 60, classes: cls ? className : undefined, edition, level_max: maxLevel })
       .then((r) => setResults(r.results), (e: Error) => toast(e.message, "error"));
   }, 200);
   useEffect(() => search(q, onlyClass), [q, onlyClass, search]);
@@ -66,7 +69,7 @@ export function SrdPicker({ category, className = "", onPick, onClose, maxLevel,
         {/* Not focused on a touch screen: the keyboard would cover the list before anyone types. */}
         <input type="search" className="wide" {...(touchScreen() ? {} : { "data-autofocus": true })} placeholder={`Search ${category.replace("-", " ")}…`} value={q} onChange={(e) => setQ(e.target.value)} />
         {category === "spells" && className && !onlyClassFixed && (
-          <label className="check small"><Checkbox checked={onlyClass} onChange={setOnlyClass} /> Only {className} spells</label>
+          <label className="check small"><Checkbox checked={onlyClass} onChange={setOnlyClass} /> Only {className.split("|").join(", ")} spells</label>
         )}
         <ul className="list pick-list">
           {results.map((e) => (

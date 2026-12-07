@@ -1,6 +1,11 @@
 """Build the character-builder rules data: data/rules-2024.json.gz.
 
     python3 scripts/build_rules_2024.py path/to/dnd/tools/character-sheet
+    python3 scripts/build_rules_2024.py --spells
+
+The second form changes only what's set from SRD 5.2.1 here (add_grants below: granted and chosen
+spells, uses, features' text, Resistances) in the file already built, so they can be updated
+without the character sheet.
 
 The data comes from the character sheet in the `dnd` repo: `origins.py` (backgrounds and
 starting gear), `srd.json` (class level tables and weapons, from SRD 5.2.1) and `items.json`
@@ -16,6 +21,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -125,6 +131,23 @@ RESOURCES = {
     "Rogue": [], "Sorcerer": [("Sorcery Points", {"column": 0}, "none")], "Warlock": [],
     "Wizard": [("Arcane Recovery", {"fixed": 1}, "none")],
 }
+# Uses that start later than level 1 and aren't counted by level (an ability modifier's): the class
+# level they start at. Others start when their count is above 0.
+# (SRD 5.2.1: Innate Sorcery, Uncanny Metabolism, Magical Cunning, Sorcerous Restoration, Divine
+# Intervention, Tireless, Nature's Veil and Stroke of Luck.)
+RESOURCES["Cleric"] += [("Divine Intervention", {"by_level": {"10": 1}}, "none")]
+RESOURCES["Monk"] += [("Uncanny Metabolism", {"by_level": {"2": 1}}, "none")]
+RESOURCES["Ranger"] += [("Tireless", {"ability_mod": "wis", "min": 1}, "none", 10),
+                        ("Nature's Veil", {"ability_mod": "wis", "min": 1}, "none", 14)]
+RESOURCES["Rogue"] += [("Stroke of Luck", {"by_level": {"20": 1}}, "all")]
+RESOURCES["Sorcerer"] += [("Innate Sorcery", {"fixed": 2}, "none"), ("Sorcerous Restoration", {"by_level": {"5": 1}}, "none")]
+RESOURCES["Warlock"] += [("Magical Cunning", {"by_level": {"2": 1}}, "none")]
+
+
+def uses(rows: list[tuple]) -> list[dict]:
+    """Resources as the builder reads them: name, most, what a Short Rest gives back, and the level
+    they start at (when it isn't 1 and the count doesn't say)."""
+    return [{"name": r[0], "max": r[1], "short_rest": r[2], **({"level": r[3]} if len(r) > 3 else {})} for r in rows]
 
 SPECIES = [  # name, size, speed, darkvision, HP per level, extra skill picks, carry multiplier, traits
     ("Dragonborn", "Medium", 30, 60, 0, 0, 1, "Draconic Ancestry (choose dragon colour) · Breath Weapon (replaces one attack; uses = Proficiency Bonus per Long Rest) · Damage Resistance (ancestry type) · Darkvision 60 ft · Draconic Flight at level 5"),
@@ -139,10 +162,19 @@ SPECIES = [  # name, size, speed, darkvision, HP per level, extra skill picks, c
 ]
 SPECIES_RESOURCE = {"Dragonborn": ("Breath Weapon", "none"), "Dwarf": ("Stonecunning", "none"),
                     "Goliath": ("Giant Ancestry boon", "none"), "Orc": ("Adrenaline Rush", "all")}
+# A species' other uses, by character level (SRD 5.2.1: Draconic Flight and Large Form from level 5,
+# Relentless Endurance), each once per Long Rest.
+SPECIES_RESOURCES = {"Dragonborn": [("Draconic Flight", {"by_level": {"5": 1}}, "none")],
+                     "Goliath": [("Large Form", {"by_level": {"5": 1}}, "none")],
+                     "Orc": [("Relentless Endurance", {"fixed": 1}, "none")]}
+# Damage Resistances a species gives, whatever its lineage, and each lineage's (SRD 5.2.1: Dwarven
+# Resilience, Draconic Ancestry by dragon, Fiendish Legacy).
+SPECIES_RESISTANCES = {"Dwarf": ["Poison"]}
+LINEAGE_RESISTANCES = {"Abyssal": ["Poison"], "Chthonic": ["Necrotic"], "Infernal": ["Fire"]}
 # Species whose extra skill comes from a list (Elf: Keen Senses); others choose any skill.
 SPECIES_SKILLS = {"Elf": ["Insight", "Perception", "Survival"]}
 CHOICE_LABEL = {"Dragonborn": "Dragon ancestor", "Elf": "Elven lineage", "Gnome": "Gnomish lineage", "Goliath": "Giant ancestry", "Tiefling": "Fiendish legacy"}
-SPELLS_NOTE = " Spells from this use Intelligence, Wisdom or Charisma (your choice); add them on the Spells tab."
+SPELLS_NOTE = " Spells from this use Intelligence, Wisdom or Charisma (your choice); they're added to your spells."
 LATER = " At level 3 you learn {a} and at level 5 {b}: always prepared, each cast once per Long Rest without a slot (or with slots)."
 GIANT = " Uses: your Proficiency Bonus per Long Rest."
 LINEAGES = [  # species, choice, what it gives, darkvision (0 = species default), extra speed
@@ -165,11 +197,17 @@ LINEAGES = [  # species, choice, what it gives, darkvision (0 = species default)
     ("Tiefling", "Infernal", "Resistance to Fire damage. You know the Fire Bolt cantrip." + LATER.format(a="Hellish Rebuke", b="Darkness") + SPELLS_NOTE, 0, 0),
 ]
 
+# SRD 5.2.1's Magic Initiate, for each list it can be taken with.
+MAGIC_INITIATE = ("You learn two {x} cantrips, and choose one level 1 {x} spell, which you always have prepared: "
+                  "you can cast it once without a spell slot (again after a Long Rest), and with any spell slots you have. "
+                  "Intelligence, Wisdom or Charisma is your spellcasting ability for them (choose with the feat). "
+                  "Whenever you gain a level, you can replace one of these spells with another of the same level from the {x} list. "
+                  "You can take this feat again, with a different list each time.")
 FEATS = [  # origin feats
     ("Alert", "Add your Proficiency Bonus to Initiative (included). Swap Initiative with a willing ally after rolling."),
-    ("Magic Initiate (Cleric)", "Two Cleric cantrips and one level 1 Cleric spell (cast once free per Long Rest). Choose Int, Wis or Cha as the ability."),
-    ("Magic Initiate (Druid)", "Two Druid cantrips and one level 1 Druid spell (cast once free per Long Rest). Choose Int, Wis or Cha as the ability."),
-    ("Magic Initiate (Wizard)", "Two Wizard cantrips and one level 1 Wizard spell (cast once free per Long Rest). Choose Int, Wis or Cha as the ability."),
+    ("Magic Initiate (Cleric)", MAGIC_INITIATE.format(x="Cleric")),
+    ("Magic Initiate (Druid)", MAGIC_INITIATE.format(x="Druid")),
+    ("Magic Initiate (Wizard)", MAGIC_INITIATE.format(x="Wizard")),
     ("Savage Attacker", "Once per turn when you hit with a weapon, roll its damage dice twice and use either roll."),
     ("Skilled", "Proficiency in any three skills or tools (skills: mark them as skill picks)."),
     ("Crafter", "Proficiency with three kinds of Artisan's Tools. 20% off nonmagical items you buy. After a Long Rest you can make one simple item (e.g. a ladder, torch or rope) with tools you're proficient with; it lasts until your next Long Rest."),
@@ -208,6 +246,315 @@ ABILITY_USES = {
     "cha": "Deception, Intimidation, Performance, Persuasion · Bard, Paladin, Sorcerer and Warlock spellcasting · Bardic Inspiration uses",
 }
 ALIGNMENTS = ["Lawful Good", "Neutral Good", "Chaotic Good", "Lawful Neutral", "Neutral", "Chaotic Neutral", "Lawful Evil", "Neutral Evil", "Chaotic Evil"]
+
+# Spells a class, subclass, species or lineage gives, from SRD 5.2.1: always prepared (they don't
+# count toward the number a class prepares; a class's count as that class's spells). Each grant:
+# (feature, level, spells, option, free casts). The level is the class's for a class or subclass,
+# the character's for a species. `option` is the subclass option it belongs to ("Arid": Circle of
+# the Land's land type), or "". Free casts: (most, what a Short Rest gives back), as for resources;
+# None when the spell has none (or a class resource counts them: the Ranger's Favored Enemy).
+# Checked against the SRD's own text and tables by a test (crates/core/src/builder.rs).
+ONCE = ({"fixed": 1}, "none")
+# Other classes' lists a class may prepare its own spells from, from a class level (each chosen
+# spell counts as the class's): the Bard's Magical Secrets.
+CLASS_LISTS = {"Bard": [("Magical Secrets", 10, ["Cleric", "Druid", "Wizard"])]}
+CLASS_GRANTS = {
+    "Bard": [("Words of Creation", 20, ["Power Word Heal", "Power Word Kill"], "", None)],
+    "Druid": [("Druidic", 1, ["Speak with Animals"], "", None)],
+    "Paladin": [("Paladin's Smite", 2, ["Divine Smite"], "", ONCE), ("Faithful Steed", 5, ["Find Steed"], "", ONCE)],
+    "Ranger": [("Favored Enemy", 1, ["Hunter's Mark"], "", None)],
+    "Warlock": [("Contact Patron", 9, ["Contact Other Plane"], "", ONCE)],
+}
+LANDS = {
+    "Arid": [["Blur", "Burning Hands", "Fire Bolt"], ["Fireball"], ["Blight"], ["Wall of Stone"]],
+    "Polar": [["Fog Cloud", "Hold Person", "Ray of Frost"], ["Sleet Storm"], ["Ice Storm"], ["Cone of Cold"]],
+    "Temperate": [["Misty Step", "Shocking Grasp", "Sleep"], ["Lightning Bolt"], ["Freedom of Movement"], ["Tree Stride"]],
+    "Tropical": [["Acid Splash", "Ray of Sickness", "Web"], ["Stinking Cloud"], ["Polymorph"], ["Insect Plague"]],
+}
+
+
+def table(feature: str, rows: list[tuple[int, list[str]]], option: str = "") -> list[tuple]:
+    return [(feature, level, spells, option, None) for level, spells in rows]
+
+
+# class, subclass, the option's label and options (or None), grants
+SUBCLASSES = [
+    ("Barbarian", "Path of the Berserker", None, []),
+    ("Bard", "College of Lore", None, []),
+    ("Cleric", "Life Domain", None, table("Life Domain Spells", [
+        (3, ["Aid", "Bless", "Cure Wounds", "Lesser Restoration"]), (5, ["Mass Healing Word", "Revivify"]),
+        (7, ["Aura of Life", "Death Ward"]), (9, ["Greater Restoration", "Mass Cure Wounds"])])),
+    ("Druid", "Circle of the Land", ("Land type", list(LANDS)),
+     [g for land, rows in LANDS.items() for g in table("Circle of the Land Spells", list(zip((3, 5, 7, 9), rows)), land)]),
+    ("Fighter", "Champion", None, []),
+    ("Monk", "Warrior of the Open Hand", None, []),
+    ("Paladin", "Oath of Devotion", None, table("Oath of Devotion Spells", [
+        (3, ["Protection from Evil and Good", "Shield of Faith"]), (5, ["Aid", "Zone of Truth"]),
+        (9, ["Beacon of Hope", "Dispel Magic"]), (13, ["Freedom of Movement", "Guardian of Faith"]),
+        (17, ["Commune", "Flame Strike"])])),
+    ("Ranger", "Hunter", None, []),
+    ("Rogue", "Thief", None, []),
+    ("Sorcerer", "Draconic Sorcery", None, table("Draconic Spells", [
+        (3, ["Alter Self", "Chromatic Orb", "Command", "Dragon's Breath"]), (5, ["Fear", "Fly"]),
+        (7, ["Arcane Eye", "Charm Monster"]), (9, ["Legend Lore", "Summon Dragon"])])
+     + [("Dragon Companion", 18, ["Summon Dragon"], "", ONCE)]),
+    ("Warlock", "Fiend Patron", None, table("Fiend Spells", [
+        (3, ["Burning Hands", "Command", "Scorching Ray", "Suggestion"]), (5, ["Fireball", "Stinking Cloud"]),
+        (7, ["Fire Shield", "Wall of Fire"]), (9, ["Geas", "Insect Plague"])])),
+    ("Wizard", "Evoker", None, []),
+]
+
+# Uses a subclass gives, like RESOURCES (by the class's level). Natural Recovery's two parts
+# each come back on a Long Rest: a level 1+ Circle spell cast without a slot, and slots recovered
+# after a Short Rest (SRD 5.2.1, Druid level 6).
+SUBCLASS_RESOURCES = {
+    "Circle of the Land": [("Natural Recovery (free Circle spell)", {"by_level": {"6": 1}}, "none"),
+                           ("Natural Recovery (spell slots)", {"by_level": {"6": 1}}, "none")],
+    # Each once per Long Rest (or by spending a resource the sheet already counts).
+    "Warrior of the Open Hand": [("Wholeness of Body", {"ability_mod": "wis", "min": 1}, "none", 6)],
+    "Fiend Patron": [("Dark One's Own Luck", {"ability_mod": "cha", "min": 1}, "none", 6),
+                     ("Hurl Through Hell", {"by_level": {"14": 1}}, "none")],
+    "Draconic Sorcery": [("Dragon Wings", {"by_level": {"14": 1}}, "none")],
+    "Oath of Devotion": [("Holy Nimbus", {"by_level": {"20": 1}}, "none")],
+}
+
+
+def lineage(feature: str, cantrips: list[str], third: str | None = None, fifth: str | None = None) -> list[tuple]:
+    """A lineage's spells: its cantrips from level 1, and (Elf, Tiefling) a spell at character
+    levels 3 and 5, each cast once without a slot per Long Rest."""
+    later = [(feature, lv, [name], "", ONCE) for lv, name in ((3, third), (5, fifth)) if name]
+    return [(feature, 1, cantrips, "", None)] + later
+
+
+SPECIES_GRANTS = {"Tiefling": [("Otherworldly Presence", 1, ["Thaumaturgy"], "", None)]}
+LINEAGE_GRANTS = {
+    "Drow": lineage("Elven Lineage", ["Dancing Lights"], "Faerie Fire", "Darkness"),
+    "High Elf": lineage("Elven Lineage", ["Prestidigitation"], "Detect Magic", "Misty Step"),
+    "Wood Elf": lineage("Elven Lineage", ["Druidcraft"], "Longstrider", "Pass without Trace"),
+    "Forest Gnome": lineage("Gnomish Lineage", ["Minor Illusion"])
+    + [("Gnomish Lineage", 1, ["Speak with Animals"], "", ({"proficiency_bonus": True}, "none"))],
+    "Rock Gnome": lineage("Gnomish Lineage", ["Mending", "Prestidigitation"]),
+    "Abyssal": lineage("Fiendish Legacy", ["Poison Spray"], "Ray of Sickness", "Hold Person"),
+    "Chthonic": lineage("Fiendish Legacy", ["Chill Touch"], "False Life", "Ray of Enfeeblement"),
+    "Infernal": lineage("Fiendish Legacy", ["Fire Bolt"], "Hellish Rebuke", "Darkness"),
+}
+# Species whose spells use an ability the player chooses (with the lineage).
+SPELL_ABILITY_CHOICE = {"Elf", "Gnome", "Tiefling"}
+
+
+def choice(key: str, feature: str, level: int, count: int, lists: list[str], low: int, high: int, *, up_to_slots=False,
+           ritual=False, casting_time="", spellbook=False, always_prepared=True, free=None, at_will=False,
+           change="level", replaces="", option="") -> dict:
+    """Spells the player chooses: `count` of them, from `lists` ([] any), of level `low` to `high`.
+    `up_to_slots`: no higher than the class has slots for; `spellbook`: from the Wizard's own
+    spells; `change`: when the rules let a choice be swapped ("level", "long_rest", "rest" or
+    "never"); `replaces`: a spell the same entry gives that the choice stands in for; `option`: the
+    Fighting Style option it comes with ("" for none)."""
+    return {"key": key, "feature": feature, "level": level, "count": count, "lists": lists, "min_level": low,
+            "max_level": high, "up_to_slots": up_to_slots, "ritual": ritual, "casting_time": casting_time,
+            "spellbook": spellbook, "always_prepared": always_prepared,
+            "free": {"max": free[0], "short_rest": free[1]} if free else None, "at_will": at_will, "change": change,
+            "replaces": replaces, "option": option}
+
+
+# Spells a class, subclass, feat or lineage lets the player choose. Checked against the SRD by a
+# test (crates/core/src/builder.rs, spell_choices_match_the_srd).
+CLASS_CHOICES = {
+    "Warlock": [choice(f"arcanum-{n}", "Mystic Arcanum", lv, 1, ["Warlock"], n, n, always_prepared=False, free=ONCE)
+                for n, lv in ((6, 11), (7, 13), (8, 15), (9, 17))],
+    "Wizard": [choice("mastery-1", "Spell Mastery", 18, 1, ["Wizard"], 1, 1, casting_time="Action", spellbook=True,
+                      at_will=True, change="long_rest"),
+               choice("mastery-2", "Spell Mastery", 18, 1, ["Wizard"], 2, 2, casting_time="Action", spellbook=True,
+                      at_will=True, change="long_rest"),
+               choice("signature", "Signature Spells", 20, 2, ["Wizard"], 3, 3, spellbook=True,
+                      free=({"fixed": 1}, "all"), change="never")],
+    "Paladin": [choice("blessed-warrior", "Fighting Style", 2, 2, ["Cleric"], 0, 0, always_prepared=False,
+                       option="Blessed Warrior")],
+    "Ranger": [choice("druidic-warrior", "Fighting Style", 2, 2, ["Druid"], 0, 0, always_prepared=False,
+                      option="Druidic Warrior")],
+}
+# Pact of the Tome's Book of Shadows (an Eldritch Invocation): chosen again each time the book
+# appears, at the end of a Short or Long Rest; they function as Warlock spells.
+CLASS_CHOICES["Warlock"] += [
+    choice("tome-cantrips", "Pact of the Tome", 1, 3, [], 0, 0, always_prepared=False, change="rest",
+           option="Pact of the Tome"),
+    choice("tome-rituals", "Pact of the Tome", 1, 2, [], 1, 1, ritual=True, always_prepared=False, change="rest",
+           option="Pact of the Tome"),
+]
+# A class's Fighting Style options besides the Fighting Style feats (SRD 5.2.1, Paladin and Ranger
+# level 2): chosen in the same place, with the spells above.
+STYLE_OPTIONS = {"Paladin": ["Blessed Warrior"], "Ranger": ["Druidic Warrior"]}
+
+
+def order(name: str, text: str, *, martial=False, armor="", extra_cantrips=0, check=None) -> dict:
+    """One option of a level 1 role (Divine Order, Primal Order): its training, extra cantrips and
+    check bonus (`check`: the skills, and the ability whose modifier, at least `min`, is added)."""
+    return {"name": name, "text": text, "martial_weapons": martial, "armor": armor, "extra_cantrips": extra_cantrips,
+            "check_bonus": {"skills": check[0], "ability": check[1], "min": check[2]} if check else None}
+
+
+# Roles a class chooses one of (SRD 5.2.1, Cleric and Druid level 1). Checked against the SRD by a
+# test (crates/core/src/builder.rs, feature_options_match_the_srd).
+FEATURE_OPTIONS = {
+    "Cleric": [{"feature": "Divine Order", "level": 1, "options": [
+        order("Protector", "Trained for battle, you gain proficiency with Martial weapons and training with Heavy armor.",
+              martial=True, armor="heavy"),
+        order("Thaumaturge", "You know one extra cantrip from the Cleric spell list. In addition, your mystical connection"
+              " to the divine gives you a bonus to your Intelligence (Arcana or Religion) checks. The bonus equals your"
+              " Wisdom modifier (minimum of +1).", extra_cantrips=1, check=(["Arcana", "Religion"], "wis", 1)),
+    ]}],
+    "Druid": [{"feature": "Primal Order", "level": 1, "options": [
+        order("Magician", "You know one extra cantrip from the Druid spell list. In addition, your mystical connection"
+              " to nature gives you a bonus to your Intelligence (Arcana or Nature) checks. The bonus equals your Wisdom"
+              " modifier (minimum bonus of +1).", extra_cantrips=1, check=(["Arcana", "Nature"], "wis", 1)),
+        order("Warden", "Trained for battle, you gain proficiency with Martial weapons and training with Medium armor.",
+              martial=True, armor="medium"),
+    ]}],
+}
+SUBCLASS_CHOICES = {
+    "College of Lore": [choice("discoveries", "Magical Discoveries", 6, 2, ["Cleric", "Druid", "Wizard"], 0, 9,
+                               up_to_slots=True)],
+}
+FEAT_CHOICES = {
+    f"Magic Initiate ({x})": [choice("cantrips", f"Magic Initiate ({x})", 1, 2, [x], 0, 0, always_prepared=False),
+                               choice("spell", f"Magic Initiate ({x})", 1, 1, [x], 1, 1, free=ONCE)]
+    for x in ("Cleric", "Druid", "Wizard")
+}
+LINEAGE_CHOICES = {
+    "High Elf": [choice("cantrip", "Elven Lineage", 1, 1, ["Wizard"], 0, 0, always_prepared=False, change="long_rest",
+                         replaces="Prestidigitation")],
+}
+SRD_2024 = OUT.parent / "srd-2024.json.gz"
+
+
+def invocations(spells: dict[str, dict]) -> list[dict]:
+    """The Warlock's Eldritch Invocation options, read from SRD 5.2.1's own words: each one's text,
+    the Warlock level and invocation it needs, whether it can be taken again (and what each one is
+    for: a cantrip, or an Origin feat), and the spells it lets you cast without a spell slot."""
+    srd = json.loads(gzip.decompress(SRD_2024.read_bytes()))
+    body = next(e["body"] for e in srd["entries"] if e["id"] == "classes/warlock")
+    section = body[body.index("### Eldritch Invocation Options"):body.index("### Warlock Spell List")]
+    out = []
+    for part in section.split("\n#### ")[1:]:
+        name, text = part.split("\n", 1)
+        text = text.strip()
+        need = re.match(r"_Prerequisite: (.*)_", text)
+        level = re.search(r"Level (\d+)\+ Warlock", need[1]) if need else None
+        requires = re.search(r"([A-Z][\w ]+?) Invocation", need[1]) if need else None
+        cast = re.findall(r"(?:cast|learn the) _([^_]+)_[^.]*?(once )?without expending a spell slot", text)
+        missing = [n for n, _ in cast if n.lower() not in spells]
+        if missing:
+            raise SystemExit(f"{name}: {', '.join(missing)} isn't a spell in SRD 5.2.1")
+        repeatable = "**_Repeatable._**" in text
+        out.append({
+            "name": name, "text": text, "level": int(level[1]) if level else 1,
+            "requires": requires[1] if requires else "", "repeatable": repeatable,
+            "pick": ("origin_feat" if "Origin feat" in text else "cantrip") if repeatable else "",
+            "spells": [spells[n.lower()] for n, _ in cast],
+            "free": {"max": ONCE[0], "short_rest": ONCE[1]} if any(once for _, once in cast) else None,
+        })
+    return out
+
+
+def features(body: str, start: str) -> list[dict]:
+    """The features under one heading of a class's SRD 5.2.1 text ("### Monk Class Features", or a
+    subclass's): each one's name, the class level it comes at, and its text."""
+    i = body.index(start)
+    end = body.find("\n### ", i + len(start))
+    section = body[i:end if end >= 0 else len(body)]
+    out = []
+    for part in section.split("\n#### ")[1:]:
+        head, text = part.split("\n", 1)
+        m = re.fullmatch(r"Level (\d+): (.+)", head.strip())
+        if m:
+            out.append({"name": m[2].replace("’", "'"), "level": int(m[1]), "text": text.strip()})
+    return out
+
+
+def srd_body(cls: str) -> str:
+    srd = json.loads(gzip.decompress(SRD_2024.read_bytes()))
+    return next(e["body"] for e in srd["entries"] if e["id"] == f"classes/{cls.lower()}")
+
+
+def spell_index() -> dict[str, dict]:
+    """SRD 5.2.1's spells by name (lower case, ’ as '): id and level."""
+    srd = json.loads(gzip.decompress(SRD_2024.read_bytes()))
+    return {e["name"].lower().replace("’", "'"): {"name": e["name"], "level": e["data"]["level"], "srd_id": e["id"]}
+            for e in srd["entries"] if e["category"] == "spells"}
+
+
+def grants(rows: list[tuple], spells: dict[str, dict]) -> list[dict]:
+    out = []
+    for feature, level, names, option, free in rows:
+        missing = [n for n in names if n.lower() not in spells]
+        if missing:
+            raise SystemExit(f"{feature}: {', '.join(missing)} isn't a spell in SRD 5.2.1")
+        out.append({"feature": feature, "level": level, "spells": [spells[n.lower()] for n in names], "option": option,
+                    "always_prepared": True, "free": {"max": free[0], "short_rest": free[1]} if free else None})
+    return out
+
+
+def add_grants(rules: dict) -> None:
+    """Set the spells each class, subclass, species and lineage grants (GRANTS above)."""
+    spells = spell_index()
+    for c in rules["classes"]:
+        c["granted_spells"] = grants(CLASS_GRANTS.get(c["name"], []), spells)
+        c["spell_lists"] = [{"feature": f, "level": lv, "lists": lists} for f, lv, lists in CLASS_LISTS.get(c["name"], [])]
+        c["spell_choices"] = CLASS_CHOICES.get(c["name"], [])
+        c["feature_options"] = FEATURE_OPTIONS.get(c["name"], [])
+        c["style_options"] = STYLE_OPTIONS.get(c["name"], [])
+        c["invocations"] = invocations(spells) if c["name"] == "Warlock" else []
+        c["resources"] = uses(RESOURCES[c["name"]])
+        c["feature_texts"] = features(srd_body(c["name"]), f"### {c['name']} Class Features")
+    for s in rules["species"]:
+        s["granted_spells"] = grants(SPECIES_GRANTS.get(s["name"], []), spells)
+        s["spell_abilities"] = ["int", "wis", "cha"] if s["name"] in SPELL_ABILITY_CHOICE else []
+        s["resources"] = uses(SPECIES_RESOURCES.get(s["name"], []))
+        s["resistances"] = SPECIES_RESISTANCES.get(s["name"], [])
+        for choice in s["choices"]:
+            # Dragonborn: the damage type is in the lineage's name ("Black (Acid)").
+            dragon = re.fullmatch(r".+ \((\w+)\)", choice["name"]) if s["name"] == "Dragonborn" else None
+            choice["resistances"] = [dragon[1]] if dragon else LINEAGE_RESISTANCES.get(choice["name"], [])
+            choice["granted_spells"] = grants(LINEAGE_GRANTS.get(choice["name"], []), spells)
+            choice["spell_choices"] = LINEAGE_CHOICES.get(choice["name"], [])
+    for f in rules["feats"]:
+        f["spell_choices"] = FEAT_CHOICES.get(f["name"], [])
+        f["spell_abilities"] = ["int", "wis", "cha"] if f["spell_choices"] else []
+        if f["spell_choices"]:  # Magic Initiate's text says what its choices are
+            f["text"] = dict(FEATS)[f["name"]]
+    rules["subclasses"] = [
+        {"name": name, "class": cls, "option_label": option[0] if option else "", "options": option[1] if option else [],
+         "granted_spells": grants(rows, spells),
+         "resources": uses(SUBCLASS_RESOURCES.get(name, [])),
+         "spell_choices": SUBCLASS_CHOICES.get(name, []),
+         "feature_texts": features(srd_body(cls), f"### {cls} Subclass: {name}"), "srd": True}
+        for cls, name, option, rows in SUBCLASSES
+    ]
+
+
+def write(rules: dict) -> None:
+    OUT.write_bytes(gzip.compress(json.dumps(rules, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
+
+
+def spells_only() -> None:
+    """Update only the granted spells in the file already built (no character sheet needed)."""
+    rules = json.loads(gzip.decompress(OUT.read_bytes()))
+    # Feats change only in their spells (and Magic Initiate's text, which describes them).
+    def rest(r: dict) -> str:
+        feats = [{k: v for k, v in f.items() if k not in ("spell_choices", "spell_abilities")
+                  and not (k == "text" and f["name"] in FEAT_CHOICES)} for f in r["feats"]]
+        return json.dumps([{k: v for k, v in r.items() if k not in ("classes", "species", "subclasses", "feats")}, feats],
+                          sort_keys=True)
+    before = rest(rules)
+    add_grants(rules)
+    texts = {(l[0], l[1]): l[2] for l in LINEAGES}  # what they say about spells changes with them
+    for sp in rules["species"]:
+        for choice in sp["choices"]:
+            choice["text"] = texts[(sp["name"], choice["name"])]
+    assert rest(rules) == before
+    write(rules)
+    print(f"wrote {OUT}: granted spells for {len(rules['classes'])} classes, {len(rules['subclasses'])} subclasses, "
+          f"{len(rules['species'])} species")
 
 
 def num(x: str):
@@ -308,7 +655,8 @@ def main(tools: Path) -> None:
         "masteries": [{"name": n, "text": t} for n, t in MASTERY],
         "items": items,
     }
-    OUT.write_bytes(gzip.compress(json.dumps(rules, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
+    add_grants(rules)
+    write(rules)
     print(f"wrote {OUT}: {len(rules['classes'])} classes, {len(rules['species'])} species, {len(rules['backgrounds'])} backgrounds, "
           f"{len(rules['feats'])} feats, {len(rules['weapons'])} weapons, {len(rules['items'])} items")
 
@@ -316,4 +664,7 @@ def main(tools: Path) -> None:
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    main(Path(sys.argv[1]))
+    if sys.argv[1] == "--spells":
+        spells_only()
+    else:
+        main(Path(sys.argv[1]))

@@ -5,15 +5,23 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
-import { Checkbox, EmptyState, LoadError, Loading, NumInput, TextArea, TextInput } from "../components/ui";
+import { Checkbox, EmptyState, LoadError, Loading, Markdown, NumInput, TextArea, TextInput } from "../components/ui";
 import { useDialogs, useToast } from "../context/ui";
-import type { Rules } from "../lib/builder";
+import type { FeatureText, Rules } from "../lib/builder";
 import { setRules, useRules } from "./builder";
+import { ABILITIES, ABILITY_NAMES } from "../lib/util";
+import { GrantsEditor, GrantsView, LineagesEditor, LineagesView, isGrants, isLineages } from "./rules-grants";
+import { UseEditor, UsesEditor, UsesView, isUse, isUses } from "./rules-uses";
 
 const KINDS: [string, string][] = [
-  ["classes", "Classes"], ["species", "Species"], ["backgrounds", "Backgrounds"], ["feats", "Feats"],
+  ["classes", "Classes"], ["subclasses", "Subclasses"], ["species", "Species"], ["backgrounds", "Backgrounds"], ["feats", "Feats"],
   ["armor", "Armor"], ["weapons", "Weapons"], ["masteries", "Masteries"], ["items", "Items"], ["settings", "Settings"],
 ];
+/** One of each kind, for "Name of the new …". */
+const ONE: Record<string, string> = {
+  classes: "class", subclasses: "subclass", species: "species", backgrounds: "background", feats: "feat",
+  armor: "armor", weapons: "weapon", masteries: "mastery", items: "item",
+};
 const SETTINGS: [string, string][] = [
   ["point_buy", "Point buy"], ["standard_array", "Standard array"], ["rolled", "Rolled scores"], ["score_cap", "Highest score"],
   ["skills", "Skills and their abilities"], ["ability_uses", "What each ability is for"], ["alignments", "Alignments"], ["fighting_styles", "Fighting styles"],
@@ -65,7 +73,7 @@ function EntryList({ kind, rules }: { kind: string; rules: Rules }) {
     toast(`Saved ${name}`);
   };
   const add = async () => {
-    const name = (await prompt(`Name of the new ${kind === "species" ? "species" : kind.replace(/s$/, "")}`, { label: "Add" }))?.trim();
+    const name = (await prompt(`Name of the new ${ONE[kind] ?? kind}`, { label: "Add" }))?.trim();
     if (!name) return;
     if (entries.some((e) => e.name === name)) return toast(`${name} is already in the list`, "error");
     // Start from a copy of the one on screen, so every field is there to fill in.
@@ -133,9 +141,10 @@ function EntryList({ kind, rules }: { kind: string; rules: Rules }) {
         )}
       </aside>
       {entry ? (
-        <EntryEditor key={`${entry.name}-${adding ? "new" : entry.source}`} entry={entry} isNew={!!adding} onSave={save} onCancel={() => setAdding(null)}
+        <EntryEditor key={`${entry.name}-${adding ? "new" : entry.source}`} kind={kind} entry={entry} isNew={!!adding} onSave={save} onCancel={() => setAdding(null)}
           onReset={entry.source !== "bundled" && !adding ? () => reset(entry) : undefined}
-          onHide={entry.source === "bundled" ? () => hide(entry) : undefined} />
+          onHide={entry.source === "bundled" ? () => hide(entry) : undefined}
+          columnsOf={(cls) => rules.classes.find((c) => c.name === cls)?.column_labels} />
       ) : <EmptyState title="Nothing here" text="Add an entry, or bring back a hidden one." />}
     </div>
   );
@@ -152,8 +161,11 @@ function SourceTags({ e }: { e: Entry }) {
 }
 
 /** One entry: read it, or Edit → change → Done (with a confirmation) to save. */
-function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
+function EntryEditor({ kind, entry, isNew, onSave, onCancel, onReset, onHide, columnsOf }: {
+  kind: string;
   entry: Entry;
+  /** A class's level table columns, by its name. */
+  columnsOf?: (cls: string) => string[] | undefined;
   isNew: boolean;
   onSave: (data: Entry, name: string) => Promise<void>;
   onCancel: () => void;
@@ -189,6 +201,37 @@ function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
     if (isNew) onCancel();
   };
   const fields = Object.keys(draft).filter((k) => k !== "name" && k !== "source");
+  const put = (k: string) => (v: unknown) => setDraft((d) => ({ ...d, [k]: v }));
+  // A subclass's uses can count from its class's level table.
+  const ofClass = (e: Entry) => (Array.isArray(e.column_labels) ? (e.column_labels as string[]) : columnsOf?.(String(e.class ?? "")));
+  /** Fields with an editor of their own (spells, uses, lineages), when they have the shape it reads. */
+  const species = kind === "species";
+  const special = (k: string) => {
+    const [now, was] = [draft[k], entry[k]];
+    if (k === "granted_spells" && isGrants(now) && isGrants(was)) {
+      return editing
+        ? <GrantsEditor value={now} options={Array.isArray(draft.options) ? (draft.options as string[]) : []} name={FIELD_LABELS[k]} onChange={put(k)} species={species} />
+        : <GrantsView grants={was} species={species} />;
+    }
+    if (k === "resources" && isUses(now) && isUses(was)) {
+      return editing ? <UsesEditor value={now} onChange={put(k)} columns={ofClass(draft)} name="Use" /> : <UsesView uses={was} columns={ofClass(entry)} species={species} />;
+    }
+    if (k === "resource" && (now === null || isUse(now)) && (was === null || isUse(was))) {
+      return editing ? <UseEditor value={now} onChange={put(k)} name="Use" /> : <UsesView uses={was ? [was] : []} species />;
+    }
+    if (k === "feature_texts" && !editing && isFeatureTexts(was)) {
+      return was.length ? (
+        <div className="grants-edit">
+          {was.map((f, i) => <details key={i} className="small"><summary>Level {f.level}: {f.name}</summary><Markdown source={f.text} /></details>)}
+        </div>
+      ) : <span className="muted">None</span>;
+    }
+    if (k === "choices" && isLineages(now) && isLineages(was)) {
+      const one = typeof draft.choice_label === "string" && draft.choice_label ? draft.choice_label : "Lineage";
+      return editing ? <LineagesEditor value={now} onChange={put(k)} name={one} /> : <LineagesView lineages={was} />;
+    }
+    return null;
+  };
 
   return (
     <section className="panel rules-entry">
@@ -214,10 +257,10 @@ function EntryEditor({ entry, isNew, onSave, onCancel, onReset, onHide }: {
           <div key={k}>
             <dt>{FIELD_LABELS[k] ?? k.replace(/_/g, " ")}</dt>
             <dd>
-              {editing ? (
+              {special(k) ?? (editing ? (
                 <ValueEditor value={draft[k]} shape={entry[k]} name={FIELD_LABELS[k] ?? k.replace(/_/g, " ")} onChange={(v) => setDraft((d) => ({ ...d, [k]: v }))}
                   onBroken={(bad) => setBroken((s) => { const n = new Set(s); if (bad) n.add(k); else n.delete(k); return n; })} />
-              ) : <ValueView value={entry[k]} />}
+              ) : <ValueView value={entry[k]} />)}
             </dd>
           </div>
         ))}
@@ -231,7 +274,25 @@ const FIELD_LABELS: Record<string, string> = {
   primary_abilities: "primary abilities (multiclassing needs 13)",
   primary_any: "either primary ability is enough",
   multiclass: "as a later class (multiclassing)",
+  granted_spells: "spells it gives",
+  resources: "uses",
+  spell_lists: "other lists its spells can come from",
+  spell_choices: "spells the player chooses",
+  feature_options: "roles it chooses one of (Divine Order)",
+  style_options: "Fighting Style options besides the feats",
+  invocations: "Eldritch Invocation options",
+  resource: "use",
+  choices: "lineages, ancestries or legacies",
+  choice_label: "choice (its name)",
+  option_label: "choice (its name)",
+  options: "choice (its options)",
+  spell_abilities: "abilities its spells can use",
+  feature_texts: "features, with their SRD text",
+  resistances: "Damage Resistances",
 };
+
+const isFeatureTexts = (v: unknown): v is FeatureText[] =>
+  Array.isArray(v) && v.every((f) => !!f && typeof f === "object" && typeof f.name === "string" && typeof f.text === "string");
 
 function ValueView({ value }: { value: unknown }) {
   if (value === null || value === undefined || value === "") return <span className="muted">—</span>;
@@ -258,7 +319,20 @@ function ValueEditor({ value, shape, name, onChange, onBroken }: {
       : <TextInput value={value} onChange={onChange} aria-label={name} />;
   }
   // A comma list for lists of names; lists with blank places (column labels) keep their positions in JSON.
-  if (Array.isArray(shape) && shape.length > 0 && shape.every((v) => typeof v === "string" && v.trim() && !v.includes(","))) {
+  if (name === FIELD_LABELS.spell_abilities) {
+    const on = Array.isArray(value) ? (value as string[]) : [];
+    return (
+      <div className="row gap wrap">
+        {ABILITIES.map((a) => (
+          <label key={a} className="row gap-sm">
+            <Checkbox checked={on.includes(a)} aria-label={`${ABILITY_NAMES[a]} for its spells`}
+              onChange={(v) => onChange(ABILITIES.filter((x) => (x === a ? v : on.includes(x))))} /> {ABILITY_NAMES[a]}
+          </label>
+        ))}
+      </div>
+    );
+  }
+  if (name === FIELD_LABELS.options || (Array.isArray(shape) && shape.length > 0 && shape.every((v) => typeof v === "string" && v.trim() && !v.includes(",")))) {
     return <ListText value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} name={name} />;
   }
   return <JsonText value={value} onChange={onChange} onBroken={onBroken} name={name} />;
@@ -307,7 +381,7 @@ function SettingsList({ rules }: { rules: Rules }) {
         const edited = rules.edited_settings.includes(key);
         const entry: Entry = { name: title, source: edited ? "edited" : "bundled", value: data[key] };
         return (
-          <EntryEditor key={`${key}-${JSON.stringify(data[key])}`} entry={entry} isNew={false}
+          <EntryEditor key={`${key}-${JSON.stringify(data[key])}`} kind="settings" entry={entry} isNew={false}
             onSave={(d) => save(key, d.value)} onCancel={() => {}}
             onReset={edited ? async () => {
               if (!(await confirm(`Reset ${title.toLowerCase()} to the bundled version?`, { label: "Reset" }))) return;

@@ -104,6 +104,8 @@ jobs:
       - run: npm ci --ignore-scripts --prefix frontend
       - run: npm run typecheck --prefix frontend
       - run: npm test --prefix frontend
+      # The SRD build scripts' text handling (no PDF or packages needed): scripts/tests.
+      - run: python3 -m unittest discover scripts/tests
 
   package:
     name: Build and smoke-test package

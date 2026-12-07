@@ -1,8 +1,8 @@
-# SRD sections the data sources don't have
+# SRD sections transcribed by hand
 
-Sections of the SRDs that aren't in 5e-bits/5e-database (or the SRD 5.2.1 Markdown the 2024
-build reads), transcribed by hand from the official PDFs. `build_srd.py` adds the `5.1-*.md`
-files and `build_srd_2024.py` the `5.2.1-*.md` files as rules entries.
+Sections of the SRDs whose layout `srd_pdf.py` can't convert reliably, transcribed by hand from
+the official PDFs. The builds leave them out of what they read from the PDFs; `build_srd.py` adds
+the `5.1-*.md` files and `build_srd_2024.py` the `5.2.1-*.md` files as rules entries instead.
 
 Each file starts with three lines (`name:`, `chapter:`, then a blank line) and then the section's
 Markdown.

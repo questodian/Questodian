@@ -111,6 +111,21 @@ async fn revision_0005_upgrades_and_sync_sees_none_of_it_as_changed() {
     assert_eq!(count("SELECT count(*) FROM sync_outbox"), 0);
 }
 
+/// Made by the 0.4.0 release at 0006 (sync): the 0005 fixture upgraded by its CLI. Its characters
+/// gain a save bonus and the text fields for what features give, empty.
+#[tokio::test]
+async fn revision_0006_upgrades_its_characters_and_sync_sees_none_of_it_as_changed() {
+    check_fixture("v0006", true).await;
+    let dir = tempfile::tempdir().unwrap();
+    let db = open_fixture("v0006", dir.path()).await;
+    db.close().await;
+    let conn = rusqlite::Connection::open(&db.path).unwrap();
+    let count = |sql: &str| conn.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!(count("SELECT count(*) FROM characters WHERE save_bonus = 0 AND resistances = '' AND senses = ''"), 2);
+    // Upgrading isn't an edit: nothing waits to be synced.
+    assert_eq!(count("SELECT count(*) FROM sync_outbox"), 0);
+}
+
 #[tokio::test]
 async fn revision_0001_upgrades_and_moves_session_encounters() {
     check_fixture("v0001", true).await;
@@ -174,7 +189,7 @@ async fn upgraded_schema_matches_a_new_database() {
     let fresh = schema_shape(&fresh.path().join(DB_FILENAME)).await;
     assert!(fresh.iter().any(|line| line.starts_with("rule_overrides table_info")));
     assert!(fresh.iter().any(|line| line.starts_with("saved_requests table_info")));
-    for name in ["pre_alembic", "v0001", "v0002", "v0003", "v0004", "v0005"] {
+    for name in ["pre_alembic", "v0001", "v0002", "v0003", "v0004", "v0005", "v0006"] {
         let upgraded = tempfile::tempdir().unwrap();
         open_fixture(name, upgraded.path()).await.close().await;
         assert_eq!(schema_shape(&upgraded.path().join(DB_FILENAME)).await, fresh, "{name}");

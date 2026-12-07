@@ -95,7 +95,7 @@ https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is
 licensed under the Creative Commons Attribution 4.0 International License
 available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
-The SRD data was converted from [5e-bits/5e-database](https://github.com/5e-bits/5e-database) (MIT).
+The SRD data is converted from the official SRD 5.1 and SRD 5.2.1 PDFs.
 
 The character builder's rules data also has 16 backgrounds and 6 origin feats that aren't in
 the SRD. They're tagged "not SRD" on the Rules data page, and the licence above doesn't cover them.

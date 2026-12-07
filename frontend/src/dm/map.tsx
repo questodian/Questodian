@@ -9,7 +9,7 @@ import { api } from "../api";
 import { Checkbox, NumInput, Select, TextInput, type Option } from "../components/ui";
 import { useDialogs, useToast } from "../context/ui";
 import {
-  MARKER_ICONS, TOKEN_COLORS, along, cellAt, cellCenter, cellKey, cropTo, edgeAt, edgeLine, edgeOn, floodFill, hexPoints, mapSize, newId, vttWalls,
+  MARKER_ICONS, TOKEN_COLORS, along, cellAt, cellCenter, cellKey, cropTo, edgeAt, edgeClicked, edgeLine, edgeOn, edgeSides, floodFill, hexPoints, mapSize, nearLine, newId, strokeStep, vttWalls,
   type Edge, type GridType, type MapData, type MapToken,
 } from "../lib/map";
 import { emptyHistory, redo, remember, undo } from "../lib/history";
@@ -70,6 +70,11 @@ export function MapSvg({ map, players = false, svgRef, onPointerDown, onPointerM
       if (hidden) fog.push(shape({ className: players ? "fog solid" : "fog" }));
     }
   }
+  // Hexes leave gaps along the map's straight edges: fog covers those too, as they're no cell's.
+  if (map.fog.on && type === "hex") {
+    const hexes = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => `M${hexPoints(map, c, r)}Z`).join("")).join("");
+    fog.push(<path key="edges" d={`M0,0H${width}V${height}H0Z${hexes}`} fillRule="evenodd" className={players ? "fog solid" : "fog"} />);
+  }
   // On the players' screen, things under fog stay hidden. Labels sit anywhere (in cell units).
   const fogged = (c: number, r: number) => map.fog.on && !revealed.has(cellKey(c, r));
   const visible = (c: number, r: number) => !players || !fogged(c, r);
@@ -85,14 +90,6 @@ export function MapSvg({ map, players = false, svgRef, onPointerDown, onPointerM
       <style>{MAP_CSS}</style>
       <rect width={width} height={height} fill={map.background} />
       <g>{cells}</g>
-      {Object.entries(map.walls).map(([key, kind]) => {
-        const line = edgeLine(map, key);
-        const [c, r] = key.split(",").map(Number);
-        // A wall shows once a cell on either side of it is revealed.
-        if (players && !visible(c, r) && !visible(c - (key.endsWith("w") ? 1 : 0), r - (key.endsWith("n") ? 1 : 0))) return null;
-        const shown: Edge = players && kind === "secret" ? "wall" : kind;
-        return <line key={key} {...line} className={`map-edge ${shown}`} />;
-      })}
       {map.labels.filter((l) => !(players && l.secret) && labelVisible(l.c, l.r)).map((l) => {
         const p = labelAt(l.c, l.r);
         return <text key={l.id} x={p.x} y={p.y} className={`map-label ${l.secret ? "secret" : ""}`} fontSize={l.size} fill={l.color} data-item={`label:${l.id}`}>{l.text}</text>;
@@ -108,6 +105,14 @@ export function MapSvg({ map, players = false, svgRef, onPointerDown, onPointerM
         );
       })}
       <g>{fog}</g>
+      {/* Walls over the fog, so one beside a hidden cell shows whole (only those by a cell the players see). */}
+      {Object.entries(map.walls).map(([key, kind]) => {
+        const line = edgeLine(map, key);
+        // A wall shows once a cell on either side of it is revealed.
+        if (players && !edgeSides(map, key).some(([c, r]) => visible(c, r))) return null;
+        const shown: Edge = players && kind === "secret" ? "wall" : kind;
+        return <line key={key} {...line} className={`map-edge ${shown}`} />;
+      })}
       {map.tokens.filter((t) => visible(t.c, t.r)).map((t) => {
         const p = cellCenter(map, t.c, t.r);
         return (
@@ -226,7 +231,7 @@ const TOOLS: [Tool, IconName | "T", string][] = [
   ["paint", "brush", "Paint cells with the chosen legend colour"],
   ["fill", "bucket", "Fill an area of the same colour (stops at walls)"],
   ["erase", "eraser", "Erase: colours, walls, text, markers or tokens"],
-  ["wall", "wall", "Walls and doors on the lines between cells (square grids)"],
+  ["wall", "wall", "Walls and doors on the lines between cells"],
   ["text", "T", "Text: click to place a label"],
   ["marker", "map-pin", "Markers: click to drop the chosen symbol"],
   ["token", "token", "Tokens: click to place one for the party or anyone else"],
@@ -364,11 +369,11 @@ export function MapEditor({ name, map, onChange, view, onView, characters }: {
           }
         });
       case "wall": {
-        if (map.grid.type !== "square") return toast("Walls and doors are for square grids; on hexes, paint walls as cells", "error");
-        const e = edgeAt(map, p.x, p.y);
+        // The stroke starts here even when the click itself isn't on a side.
+        lastPoint.current = p;
+        const e = edgeClicked(map, p.x, p.y);
         if (!e) return;
         lastCell.current = e;
-        lastPoint.current = p;
         return set((m) => {
           if (m.walls[e] === edge) delete m.walls[e];
           else m.walls[e] = edge;
@@ -402,7 +407,7 @@ export function MapEditor({ name, map, onChange, view, onView, characters }: {
       const from = lastPoint.current ?? p;
       lastPoint.current = p;
       const side = Math.abs(p.x - from.x) >= Math.abs(p.y - from.y) ? "n" : "w";
-      const edges = new Set(along(from, p, map.grid.size / 4).map((q) => edgeOn(map, q.x, q.y, side)).filter((e): e is string => !!e));
+      const edges = new Set(along(from, p, strokeStep(map)).map((q) => edgeOn(map, q.x, q.y, side)).filter((e): e is string => !!e));
       edges.delete(lastCell.current);
       if (!edges.size) return;
       lastCell.current = [...edges].at(-1)!;
@@ -455,7 +460,7 @@ export function MapEditor({ name, map, onChange, view, onView, characters }: {
       if (format === "png-players") download(`${file}-players.png`, (await mapPng(map, true)).blob);
       if (format === "png-dm") download(`${file}-dm.png`, (await mapPng(map, false)).blob);
       if (format === "uvtt") {
-        if (map.grid.type === "hex") toast("Universal VTT grids are square: the image is exported, but walls and doors only exist on square grids");
+        if (map.grid.type === "hex") toast("The walls and doors fit the picture, but the file can't say the grid is hexes: set that in your VTT and line its grid up with the picture");
         download(`${file}.dd2vtt`, JSON.stringify(await universalVtt(map)), "application/json");
       }
       if (format === "svg") download(`${file}.svg`, mapSvgText(map, false), "image/svg+xml");
@@ -580,13 +585,6 @@ export function MapEditor({ name, map, onChange, view, onView, characters }: {
   );
 }
 
-/** Whether a point is close to an edge's line (for erasing walls rather than the cell). */
-function nearLine(map: MapData, p: Point, key: string) {
-  const l = edgeLine(map, key);
-  const d = l.x1 === l.x2 ? Math.abs(p.x - l.x1) : Math.abs(p.y - l.y1);
-  return d < map.grid.size * 0.2;
-}
-
 function GridSettings({ map, onChange, confirm }: { map: MapData; onChange: (m: MapData) => void; confirm: (m: string, o?: { label?: string; danger?: boolean }) => Promise<boolean> }) {
   const resize = async (patch: Partial<MapData["grid"]>) => {
     const next = { ...map, grid: { ...map.grid, ...patch } };
@@ -597,8 +595,9 @@ function GridSettings({ map, onChange, confirm }: { map: MapData; onChange: (m: 
   const changeType = async (type: GridType) => {
     if (type === map.grid.type) return;
     const walls = Object.keys(map.walls).length;
-    if (type === "hex" && walls && !(await confirm(`Switch to hexes? The ${walls} walls and doors are removed (they're for square grids).`, { label: "Switch" }))) return;
-    onChange({ ...map, grid: { ...map.grid, type }, walls: type === "hex" ? {} : map.walls });
+    // Walls run along the cells' sides, which don't carry over from one shape to the other.
+    if (walls && !(await confirm(`Switch to ${type === "hex" ? "hexes" : "squares"}? The ${walls} walls and doors are removed: they don't fit the new cells.`, { label: "Switch" }))) return;
+    onChange({ ...map, grid: { ...map.grid, type }, walls: {} });
   };
   return (
     <div className="map-grid-settings row gap wrap">

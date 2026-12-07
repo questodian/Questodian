@@ -58,7 +58,8 @@ export function derive(ch: Character, meta: Meta | null, edition: Edition = "201
   const passiveMinus = edition !== "2024" && Number(ch.exhaustion) >= 1 ? 5 : 0;
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, modOf(ch.abilities[a])])) as Record<Ability, number>;
   const saves = Object.fromEntries(
-    ABILITIES.map((a) => [a, mods[a] + (ch.save_proficiencies.includes(a) ? pb : 0) - minus]),
+    // And the bonus to every save (a Paladin's Aura of Protection).
+    ABILITIES.map((a) => [a, mods[a] + (ch.save_proficiencies.includes(a) ? pb : 0) + (Number(ch.save_bonus) || 0) - minus]),
   ) as Record<Ability, number>;
   const skills: Record<string, number> = {};
   for (const [skill, ab] of Object.entries(meta?.skills || {})) {

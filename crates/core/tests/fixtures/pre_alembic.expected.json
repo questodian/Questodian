@@ -103,6 +103,11 @@
    "ac": 10,
    "initiative_misc": 0,
    "speed": 30,
+   "save_bonus": 0,
+   "resistances": "",
+   "immunities": "",
+   "senses": "",
+   "other_speeds": "",
    "hp": {
     "max": 21,
     "current": 9,
@@ -193,6 +198,11 @@
    "ac": 10,
    "initiative_misc": 0,
    "speed": 30,
+   "save_bonus": 0,
+   "resistances": "",
+   "immunities": "",
+   "senses": "",
+   "other_speeds": "",
    "hp": {
     "max": 10,
     "current": 10,

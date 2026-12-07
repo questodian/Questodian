@@ -29,7 +29,7 @@ The toolbar along the top:
 | Paint (brush) | Paint cells with the chosen legend colour, or **Clear** to blank them. Hold the button and drag to paint a line |
 | Fill (bucket) | **Same-colour area** fills the connected cells painted like the one you click. **Up to the walls** fills everything the walls and doors enclose, whatever its colour (the whole grid if there are none) |
 | Erase (eraser) | Remove colours, walls, text, markers or tokens |
-| Walls (bricks) | Click or drag along the lines between cells for a **Wall**, **Door** or **Secret door**; click one again to remove it. Square grids only |
+| Walls (bricks) | Click or drag along the lines between cells for a **Wall**, **Door** or **Secret door**; click one again to remove it. On hexes they go along the hexes' sides, the grid's border included |
 | T Text | Click to place a label |
 | Markers (pin) | Click to drop the chosen symbol |
 | Tokens (dot) | Click to place a token for a party member, or for anyone else (you name it) |
@@ -41,7 +41,9 @@ Also on the toolbar:
 - **Undo and redo** (the curved arrows): Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y (⌘ on a Mac).
 - **Fit:** fits the whole map in view.
 - **Grid…:** the map's settings:
-  - square or hex grid, columns and rows (up to 120 each) and cell size;
+  - hex or square grid (new maps start as hexes, pointy-top), columns and rows (up to 120 each)
+    and cell size. Switching between the two removes the walls and doors, after asking, as they
+    don't fit the other shape;
   - the background colour;
   - the legend: name each colour; **+ Colour** adds one, and removing a colour blanks its cells;
   - whether the legend shows on the map;
@@ -90,6 +92,8 @@ the map).
 - **PNG: the DM's view;**
 - **SVG**, the DM's view;
 - **Universal VTT (`.dd2vtt`):** the map image with its walls and doors, for Foundry and other
-  virtual tabletops that read the format.
+  virtual tabletops that read the format. The walls and doors fit the picture, but the format
+  only knows square grids: for a hex map, set the VTT's grid to hexes (pointy-top) and line it up
+  with the picture using the VTT's own grid tools.
 
 **Copy link** at the top of any handout copies `[[its name]]`, to paste into notes.

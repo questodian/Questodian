@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from "../api";
 import { useToast } from "../context/ui";
 import { usePref } from "../lib/hooks";
-import type { Campaign, Character, Edition, Kind, KindMap } from "../types";
+import type { Campaign, Character, Edition, Kind, KindMap, SrdEntry } from "../types";
 
 /** Record kinds that open as workspace tabs. */
 export type DocKind = "campaigns" | "sessions" | "scenes" | "npcs" | "monsters" | "notes" | "encounters" | "handouts" | "trackers";
@@ -256,7 +256,11 @@ export function DMProvider({ campaign: initial, children }: { campaign: Campaign
       }
       // Not a campaign record: look it up in the rules.
       const res = await api.srdSearch({ q: name, category: SRD_CATEGORY[kind.toLowerCase()], limit: 5, edition: campaign.edition });
-      const exact = res.results.find((e) => e.name.toLowerCase() === needle) ?? (res.total === 1 ? res.results[0] : undefined);
+      // (The SRD prints curly apostrophes: "Hunter’s Mark" is [[Hunter's Mark]]. An entry the SRD
+      // calls otherwise now is found by its former name: [[Drow]] is "Elf, Drow".)
+      const folded = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'");
+      const named = (e: SrdEntry) => [e.name, ...((e.data.former_names as string[] | undefined) ?? [])].some((n) => folded(n) === folded(needle));
+      const exact = res.results.find(named) ?? (res.total === 1 ? res.results[0] : undefined);
       if (exact) show({ type: "srd", id: exact.id });
       else toast(`Nothing called “${name}” yet`, "error");
     },

@@ -21,9 +21,12 @@ use crate::schemas::{Character, Edition, Session};
 pub const FORMAT: &str = "questodian";
 /// The bundle format. 1: a session holds its encounter. 2: DM screen records, encounters on
 /// their own. 3: characters' builder choices, rules data edits and drawn maps. 4: the class each
-/// spell is for, and Hit Dice by size (multiclassing). Older versions refuse newer files rather than import them
-/// without what's new.
-pub const VERSION: i64 = 4;
+/// spell is for, and Hit Dice by size (multiclassing). 5: the spells a class, subclass or species
+/// gives, and the spells, roles and invocations a character chooses (builder choices, subclass
+/// edits in the rules data), and characters' save bonus, resistances, immunities, senses and other
+/// speeds. Older versions refuse newer files
+/// rather than import them without what's new.
+pub const VERSION: i64 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -773,13 +776,24 @@ pub fn character_markdown(c: &Character, edition: Edition) -> String {
         ),
     ];
 
+    if c.save_bonus != 0 {
+        out.extend(["".into(), format!("Saving throws include {} to every save.", signed(c.save_bonus))]);
+    }
     let p = &c.proficiencies;
-    let profs: Vec<String> =
-        [("armor", &p.armor), ("weapons", &p.weapons), ("tools", &p.tools), ("languages", &p.languages)]
-            .iter()
-            .filter(|(_, v)| !v.is_empty())
-            .map(|(k, v)| format!("**{}:** {v}  ", title_case(k)))
-            .collect();
+    let profs: Vec<String> = [
+        ("armor", &p.armor),
+        ("weapons", &p.weapons),
+        ("tools", &p.tools),
+        ("languages", &p.languages),
+        ("damage resistances", &c.resistances),
+        ("immunities", &c.immunities),
+        ("senses", &c.senses),
+        ("other speeds", &c.other_speeds),
+    ]
+    .iter()
+    .filter(|(_, v)| !v.is_empty())
+    .map(|(k, v)| format!("**{}:** {v}  ", title_case(k)))
+    .collect();
     if !profs.is_empty() {
         out.extend(["".into(), "## Proficiencies".into(), "".into()]);
         out.extend(profs);
@@ -946,6 +960,27 @@ mod tests {
         assert_eq!(markdown_to_handbook("#\nNext line\nbody", "")["title"], "Next line");
         assert_eq!(title_case("sleight of hand"), "Sleight Of Hand");
         assert_eq!(title_case("o'brien"), "O'Brien");
+    }
+
+    #[test]
+    fn the_save_bonus_and_defenses_are_exported() {
+        use crate::schemas::Lenient;
+        let ch = Character::from_json(serde_json::json!({
+            "name": "Aura", "classes": [{"name": "Paladin", "level": 6}], "abilities": {"cha": 16},
+            "save_proficiencies": ["cha"], "save_bonus": 3,
+            "resistances": "Fire (Infernal)", "immunities": "Poisoned", "senses": "Darkvision 60 ft", "other_speeds": "Climb 30 ft",
+        }))
+        .unwrap();
+        let md = character_markdown(&ch, Edition::E2024);
+        assert!(md.contains("\n\nSaving throws include +3 to every save."), "{md}");
+        for line in [
+            "**Damage Resistances:** Fire (Infernal)",
+            "**Immunities:** Poisoned",
+            "**Senses:** Darkvision 60 ft",
+            "**Other Speeds:** Climb 30 ft",
+        ] {
+            assert!(md.contains(line), "{line}\n{md}");
+        }
     }
 
     #[test]
