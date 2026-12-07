@@ -175,16 +175,19 @@ def run(url):
                   lambda: expect(page.get_by_text("Ranger can only have spells up to level 1: Darkvision (2).", exact=True)).to_be_visible())
         def of_class(cls):  # the rows whose spell is for this class
             return rows.filter(has=page.locator(f"select[aria-label=\"Spell's class\"]:has(option[value={cls}]:checked)"))
-        ranger_dv = of_class("Ranger")
+        # Darkvision's row: the Ranger also has Favored Enemy's spell, always prepared.
+        panel = page.locator("section.panel", has=page.get_by_role("heading", name="Spells", exact=True))
+        ranger_dv = panel.get_by_role("row", name=re.compile(r"\bDarkvision\b")).filter(
+            has=page.locator("select[aria-label=\"Spell's class\"]:has(option[value=Ranger]:checked)"))
         prepared = ranger_dv.get_by_label("Prepared", exact=True)
         # Opening a sheet changes nothing behind the player's back: it stays prepared, and is listed.
         expecting("one that came in prepared stays prepared, listed as a problem", lambda: expect(prepared).to_be_checked())
-        saved("and opening the sheet didn't change it", rs, lambda c: [(s["class"], s["prepared"]) for s in c["spellcasting"]["spells"]], [("Ranger", True)])
+        saved("and opening the sheet didn't change it", rs, lambda c: [(s["class"], s["prepared"]) for s in c["spellcasting"]["spells"] if s["name"] == "Darkvision"], [("Ranger", True)])
         prepared.uncheck()
         expecting("unprepared, it can't be prepared again",
                   lambda: (expect(prepared).not_to_be_checked(), expect(prepared).to_be_disabled(),
                            expect(prepared).to_have_attribute("title", "Ranger 4 can prepare spells up to level 1: this one is level 2")))
-        saved("and that's saved", rs, lambda c: [(s["class"], s["prepared"]) for s in c["spellcasting"]["spells"]], [("Ranger", False)])
+        saved("and that's saved", rs, lambda c: [(s["class"], s["prepared"]) for s in c["spellcasting"]["spells"] if s["name"] == "Darkvision"], [("Ranger", False)])
         expecting("its level and class can't be changed on the sheet",
                   lambda: (expect(ranger_dv.get_by_label("Spell level")).to_be_disabled(), expect(ranger_dv.get_by_label("Spell's class")).to_be_disabled()))
 
@@ -194,7 +197,7 @@ def run(url):
         found = picker.locator(".pick-list")
         above = re.compile(r"^Level [2-9] ")
         page.get_by_role("button", name="+ Ranger spell").click()
-        found.get_by_text("Hunter's Mark", exact=True).wait_for(timeout=10000)
+        found.get_by_text("Cure Wounds", exact=True).wait_for(timeout=10000)
         expecting("the Ranger's list offers only spells up to level 1",
                   lambda: (expect(found.get_by_text(above)).to_have_count(0), expect(found.get_by_text("Darkvision", exact=True)).to_have_count(0)))
         expecting("it's the Ranger's list, with no switch to show other classes' spells",
@@ -203,7 +206,8 @@ def run(url):
         picker.get_by_placeholder("Search spells…").fill("Chromatic Orb")
         expecting("another class's spell isn't on it", lambda: expect(found.get_by_text("Chromatic Orb", exact=True)).to_have_count(0))
         picker.get_by_role("button", name="Close").click()
-        check("and nothing is added", rows.locator("input[aria-label='Spell name']").evaluate_all("l => l.map(i => i.value)") == ["Darkvision"])
+        # (Hunter's Mark is Favored Enemy's, on the sheet from the start.)
+        check("and nothing is added", sorted(rows.locator("input[aria-label='Spell name']").evaluate_all("l => l.map(i => i.value)")) == ["Darkvision", "Hunter’s Mark"])
 
         page.get_by_role("button", name="+ Sorcerer spell").click()
         found.get_by_text("Darkvision", exact=True).wait_for(timeout=10000)
@@ -217,7 +221,7 @@ def run(url):
         expecting("and a Sorcerer 3 can prepare it", lambda: expect(sorc_dv.get_by_label("Prepared", exact=True)).to_be_checked())
         saved("it's saved: Darkvision unprepared for the Ranger, prepared for the Sorcerer", rs,
               lambda c: [(s["name"], s["class"], s["prepared"]) for s in c["spellcasting"]["spells"]],
-              [("Darkvision", "Ranger", False), ("Darkvision", "Sorcerer", True)])
+              [("Hunter’s Mark", "Ranger", True), ("Darkvision", "Ranger", False), ("Darkvision", "Sorcerer", True)])
 
         # Typed by hand: a spell with no SRD entry is held to the same limits.
         page.locator("section.panel", has=page.get_by_role("heading", name="Spells", exact=True)).get_by_role("button", name="+ Add", exact=True).click()
