@@ -350,7 +350,7 @@ export interface Adopted { key: string; name: string; srd_id: string; class: str
 /** Whether the character has builder choices (worked out unless `manual`, or its class is missing). */
 export const isBuilt = (ch: Character) => {
   const b = ch.build as Partial<Build> | undefined;
-  return !!(b?.class || (Array.isArray(b?.classes) && b.classes[0]?.name));
+  return !!(Array.isArray(b?.classes) && b.classes[0]?.name);
 };
 
 /** What a choice takes, in words: "a level 7 Warlock spell", "2 Wizard cantrips", "2 spells of level 0–3 from the Cleric, Druid or Wizard lists". */
@@ -418,7 +418,6 @@ export function buildOf(ch: Character): Build {
   const b = (ch.build ?? {}) as Partial<Build>;
   const zero = () => Object.fromEntries(ABILITIES.map((a) => [a, 0])) as Record<Ability, number>;
   const clampLevel = (n: unknown) => Math.min(20, Math.max(1, Number(n) || 1));
-  // Builds from before multiclassing have only class, level and subclass.
   // A saved list is tidied: each class once, and 20 levels at most (an imported or hand-edited
   // build could have more).
   const saved = Array.isArray(b.classes) ? b.classes.filter((c) => c && typeof c.name === "string" && c.name) : [];
@@ -430,7 +429,7 @@ export function buildOf(ch: Character): Build {
     room -= level;
     classes.push({ name: c.name, level, subclass: String(c.subclass ?? "") });
   }
-  if (!classes.length) classes.push({ name: b.class ?? "", level: clampLevel(b.level), subclass: b.subclass ?? "" });
+  if (!classes.length) classes.push({ name: "", level: 1, subclass: "" });
   return withClasses({
     // Fields this version doesn't know (from a newer one) are kept, so saving here doesn't lose them.
     ...b,

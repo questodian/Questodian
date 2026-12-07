@@ -270,10 +270,10 @@ async fn builder_characters_rest_by_the_2024_rules_in_a_2014_campaign() {
     // Built with a class from the rules data: 2024 (all Hit Dice back). By hand, without a
     // build, or with a class the rules data no longer has: the campaign's 2014 rules (half).
     let cases = [
-        (json!({"class": "Fighter"}), 4),
-        (json!({"class": "Fighter", "manual": true}), 2),
+        (json!({"classes": [{"name": "Fighter", "level": 4}]}), 4),
+        (json!({"classes": [{"name": "Fighter", "level": 4}], "manual": true}), 2),
         (json!({}), 2),
-        (json!({"class": "Gunslinger"}), 2),
+        (json!({"classes": [{"name": "Gunslinger", "level": 4}]}), 2),
     ];
     for (build, regained) in cases {
         let (_, ch) = call(&router, Method::POST, "/api/characters", Some(body(build.clone()))).await;

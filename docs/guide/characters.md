@@ -158,9 +158,10 @@ it isn't counted twice.
   score is short, and lets you go ahead if your DM allows it.
 
   Every device has to run this version or newer to sync: an older one stops syncing and asks to be
-  updated, so it can't rewrite characters it doesn't understand. Characters from before keep
-  their class; give each of their spells a class (the Class column shows until each has one) and
-  pick their Fighting Style again.
+  updated, so it can't rewrite characters it doesn't understand. A builder character saved
+  before 0.4.0 (from an old backup, say) opens as a sheet filled in by hand, with everything on it
+  kept; **Use the builder** sets it up again. A spell with no class shows the Class column until
+  it has one.
 
 **Edit by hand** (top of the sheet) turns the builder off for that sheet, so you can type anything.
 **Back to the builder** turns it on again and works everything out from your choices once more.
