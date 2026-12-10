@@ -14,6 +14,11 @@ A newer version upgraded your database, and the version you're running is older,
 database untouched. Use the newer version. To go back to the older version for good, restore the
 backup the upgrade saved: see [Data and backups](data-and-backups.md#automatic-backups).
 
+The desktop app then opens on a page that says so, with where your data is, instead of the usual
+screens. From there it can check GitHub for the newer version and install it (or open the download
+page); the newer version opens your data as it was. The same page shows any other reason the data
+can't be opened.
+
 ## An export won't import
 
 Files exported by a newer version can't be imported into an older one. Update the copy you're

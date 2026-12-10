@@ -62,8 +62,15 @@ fn main() {
         })
         .setup(|app| {
             let data_dir = db::default_data_dir();
-            let database = tauri::async_runtime::block_on(Database::open(&data_dir))?;
-            app.manage(server::router(App::new(database, Ui::Embedded(ui_file))));
+            // Data this version can't open (made by a newer one, say) mustn't make the app quit
+            // without a word: the window opens on a page that says why, and can still update.
+            app.manage(match tauri::async_runtime::block_on(Database::open(&data_dir)) {
+                Ok(database) => Data::Open(server::router(App::new(database, Ui::Embedded(ui_file)))),
+                Err(e) => {
+                    eprintln!("questodian: {e}");
+                    Data::Unopened(e.to_string())
+                }
+            });
             let config_dir = app.path().app_config_dir()?;
             app.manage(Arc::new(Google::new(config_dir.clone())));
             let updates = Arc::new(Updates::load(updates::settings_path(config_dir)));
@@ -105,13 +112,22 @@ async fn handle(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>>
     response
 }
 
+/// The data folder, open behind the router `questodian serve` uses, or why it couldn't be opened.
+enum Data {
+    Open(axum::Router),
+    Unopened(String),
+}
+
 /// The router `questodian serve` uses, called directly.
 async fn api(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let router = match app.state::<Data>().inner() {
+        Data::Open(router) => router.clone(),
+        Data::Unopened(why) => return unopened(request.uri().path(), why),
+    };
     let (mut parts, body) = request.into_parts();
     // Only this app's own windows can reach this scheme, so the API's guard against
     // other websites doesn't apply (and their Origin wouldn't match a Host anyway).
     parts.headers.remove(header::ORIGIN);
-    let router = app.state::<axum::Router>().inner().clone();
     let response = router.oneshot(Request::from_parts(parts, Body::from(body))).await.expect("the router never fails");
     let (parts, body) = response.into_parts();
     let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap_or_default();
@@ -251,6 +267,33 @@ fn install(app: &AppHandle, updates: Arc<Updates>) {
     }
 }
 
+/// While the data can't be opened: the API answers 503 with the reason, and every page is one
+/// that says what happened, where the data and its backups are, and offers a newer version.
+fn unopened(path: &str, why: &str) -> Response<Vec<u8>> {
+    if path.starts_with("/api/") {
+        return Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(serde_json::json!({ "detail": why }).to_string().into_bytes())
+            .expect("a valid response");
+    }
+    let page = UNOPENED_PAGE
+        .replace("{why}", &escape(why))
+        .replace("{folder}", &escape(&db::default_data_dir().display().to_string()))
+        .replace("{version}", env!("CARGO_PKG_VERSION"));
+    // A plain 200: the window shows this page as it is, whatever a webview makes of an error status.
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .body(page.into_bytes())
+        .expect("a valid response")
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+const UNOPENED_PAGE: &str = include_str!("unopened.html");
+
 fn status(code: StatusCode) -> Response<Vec<u8>> {
     Response::builder().status(code).body(Vec::new()).expect("a valid response")
 }
@@ -316,5 +359,25 @@ mod tests {
             assert_eq!((url.scheme(), url.host_str()), (base.scheme(), base.host_str()), "{elsewhere}");
         }
         assert_eq!(players_url("https://example.com/"), base);
+    }
+
+    #[test]
+    fn data_it_cant_open_gets_a_page_saying_why_and_the_api_says_so_too() {
+        let why = "Questodian can't open /data/<odd> & \"name\".db: it was made by a newer version of Questodian (schema 0007)";
+        let api = unopened("/api/characters", why);
+        assert_eq!(api.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body: serde_json::Value = serde_json::from_slice(api.body()).unwrap();
+        assert_eq!(body["detail"], why);
+
+        for path in ["/", "/project/abc", "/index.html"] {
+            let page = unopened(path, why);
+            assert_eq!(page.status(), StatusCode::OK);
+            assert_eq!(page.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8");
+            let html = String::from_utf8(page.body().clone()).unwrap();
+            assert!(html.contains("/data/&lt;odd&gt; &amp; &quot;name&quot;.db"), "{html}");
+            assert!(!html.contains("<odd>"));
+            assert!(html.contains(&format!("This is Questodian {}.", env!("CARGO_PKG_VERSION"))));
+            assert!(!html.contains("{why}") && !html.contains("{folder}") && !html.contains("{version}"));
+        }
     }
 }

@@ -1,0 +1,78 @@
+<!doctype html>
+<!-- Shown in the desktop app's window when the data folder can't be opened (see `unopened` in
+     main.rs): why, where the data and its backups are, and a newer version if there is one. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questodian can't open your data</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f3ec; --fg: #1f1b16; --muted: #625a4f; --box: #fff; --line: #d8d0c2; --accent: #8a3b2a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16181d; --fg: #e8e4dc; --muted: #a39d92; --box: #20232a; --line: #383c45; --accent: #e08a6f; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 48px auto; padding: 0 16px; }
+  h1 { font-size: 1.5rem; margin: 0 0 16px; }
+  .box { background: var(--box); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 16px 0; overflow-wrap: anywhere; }
+  code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; }
+  .muted { color: var(--muted); }
+  button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; margin: 4px 8px 4px 0; }
+  button.plain { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Questodian can't open your data</h1>
+  <div class="box">{why}</div>
+  <p>Your data is in <code>{folder}</code>. When Questodian upgrades its
+    data it first keeps a copy there, named <code>questodian.db.backup-</code> and the version it came from.</p>
+  <h2>If a newer version of Questodian made it</h2>
+  <p>This is Questodian {version}. Install the newer version, and it opens your data as it was.</p>
+  <p id="state" class="muted" aria-live="polite"></p>
+  <div id="actions"></div>
+</main>
+<script>
+  const state = document.getElementById("state");
+  const actions = document.getElementById("actions");
+  const call = async (method, path, body) => {
+    try {
+      const res = await fetch(`/desktop/updates${path}`, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+      return res.ok ? await res.json() : null;
+    } catch { return null; }
+  };
+  const button = (label, onClick, plain) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    if (plain) b.className = "plain";
+    b.onclick = async () => { b.disabled = true; await onClick(); };
+    return b;
+  };
+  let polling = false;
+  const show = (s) => {
+    actions.replaceChildren();
+    if (!s) { state.textContent = "The update check isn't available here."; return; }
+    if (s.installing != null) {
+      state.textContent = `Downloading Questodian ${s.available?.version ?? ""}: ${Math.round(s.installing * 100)}%. It restarts when it's done.`;
+      if (!polling) { polling = true; const tick = async () => { const n = await call("GET", ""); show(n); if (n?.installing != null) setTimeout(tick, 1000); else polling = false; }; setTimeout(tick, 1000); }
+      return;
+    }
+    if (s.available) {
+      state.textContent = `Questodian ${s.available.version} is available.`;
+      if (s.can_install) actions.append(button(`Update to ${s.available.version}`, async () => show(await call("POST", "/install"))));
+      actions.append(button("Open the download page", async () => show(await call("POST", "/page")), s.can_install));
+    } else if (s.checking) {
+      state.textContent = "Checking GitHub for a newer version…";
+      setTimeout(async () => show(await call("GET", "")), 1000);
+    } else {
+      state.textContent = s.error ?? (s.last_check?.answered ? "GitHub has no newer version than this one." : "");
+      if (s.check === true) actions.append(button("Check GitHub for a newer version", async () => show(await call("POST", "/check"))));
+      else actions.append(button("Turn on update checks and check now", async () => { await call("PUT", "", { check: true }); show(await call("POST", "/check")); }));
+      actions.append(button("Open the download page", async () => show(await call("POST", "/page")), true));
+    }
+    if (s.error && s.installing == null && !s.available) state.textContent = s.error;
+  };
+  call("GET", "").then(show);
+</script>
+</body>
+</html>
