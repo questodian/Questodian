@@ -85,3 +85,12 @@ make run
 This opens http://localhost:8765. It answers this computer only. To show maps and handouts on a
 projector or TV, use the players' window on a second screen: see
 [Maps and handouts](maps-and-handouts.md#showing-it-to-players).
+
+This is a development build, so it keeps its data in `questodian-development` (`Questodian (development)` on
+Windows and macOS), apart from the installed app's. To use the installed app's data instead, give its
+folder. A newer build may upgrade it (after saving a backup), and the installed app then can't open it
+until it's updated too:
+
+```bash
+QUESTODIAN_DATA=~/.local/share/questodian make run
+```

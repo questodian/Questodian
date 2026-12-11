@@ -63,6 +63,9 @@ const SAVES_KEPT: chrono::TimeDelta = chrono::TimeDelta::days(1);
 /// Answers larger than this aren't kept (a save sent again then gets "saved: reload").
 const ANSWER_KEPT_UP_TO: usize = 64 * 1024;
 
+/// Part of the message for data from a newer version (the desktop app looks for it, to offer that version).
+pub const NEWER_VERSION: &str = "made by a newer version of Questodian";
+
 /// A development build (a debug build: `make dev`, `make run`, `make app`). It keeps its own data,
 /// settings and Google sign-in, so trying out unreleased changes never upgrades or syncs the data
 /// the installed version uses.
@@ -74,8 +77,18 @@ pub fn default_data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("QUESTODIAN_DATA").filter(|d| !d.is_empty()) {
         return expand_home(PathBuf::from(dir));
     }
+    data_dir_of(DEVELOPMENT)
+}
+
+/// The installed (release) app's data folder, whatever this build is: a development build
+/// mentions it, so data there isn't taken for lost.
+pub fn installed_data_dir() -> PathBuf {
+    data_dir_of(false)
+}
+
+fn data_dir_of(development: bool) -> PathBuf {
     let home = std::env::home_dir().unwrap_or_default();
-    let name = |folder: &str| if DEVELOPMENT { format!("{folder} (development)") } else { folder.to_string() };
+    let name = |folder: &str| if development { format!("{folder} (development)") } else { folder.to_string() };
     if cfg!(windows) {
         let roaming =
             std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Roaming"));
@@ -84,7 +97,7 @@ pub fn default_data_dir() -> PathBuf {
         home.join("Library").join("Application Support").join(name("Questodian"))
     } else {
         let base = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
-        let folder = if DEVELOPMENT { "questodian-development" } else { "questodian" };
+        let folder = if development { "questodian-development" } else { "questodian" };
         base.unwrap_or_else(|| home.join(".local").join("share")).join(folder)
     }
 }
@@ -414,7 +427,7 @@ fn upgrade_with(conn: &Connection, path: &Path, alone: bool) -> Result<Option<Pa
     if !KNOWN.contains(&version.as_str()) {
         return Err(refused(
             path,
-            &format!("it was made by a newer version of Questodian (schema {version}), or isn't a Questodian database"),
+            &format!("it was {NEWER_VERSION} (schema {version}), or isn't a Questodian database"),
         ));
     }
     // Only an older version this app would upgrade needs the folder to itself.

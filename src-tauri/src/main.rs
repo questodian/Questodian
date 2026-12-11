@@ -85,7 +85,7 @@ fn main() {
                     tokio::time::sleep(Duration::from_secs(30 * 60)).await;
                 }
             });
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(base_url()))
+            own_storage(WebviewWindowBuilder::new(app, "main", WebviewUrl::External(base_url())), app.handle())
                 .on_navigation(stay_in_app(app.handle().clone()))
                 .title(format!(
                     "Questodian {}{}",
@@ -272,25 +272,87 @@ fn install(app: &AppHandle, updates: Arc<Updates>) {
     }
 }
 
-/// While the data can't be opened: the API answers 503 with the reason, and every page is one
-/// that says what happened, where the data and its backups are, and offers a newer version.
-fn unopened(path: &str, why: &str) -> Response<Vec<u8>> {
-    if path.starts_with("/api/") {
-        return Response::builder()
-            .status(StatusCode::SERVICE_UNAVAILABLE)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(serde_json::json!({ "detail": why }).to_string().into_bytes())
-            .expect("a valid response");
+/// A development build's windows keep their own browser storage (whether sync is on, the UI's
+/// remembered state), so they can't turn on, or off, the installed app's sync. Windows and Linux:
+/// a folder beside the installed app's (`app_local_data_dir` is its default); macOS 14 and later:
+/// a store of its own (older ones share the installed app's).
+fn own_storage<'a, M: Manager<tauri::Wry>>(
+    builder: WebviewWindowBuilder<'a, tauri::Wry, M>,
+    app: &AppHandle,
+) -> WebviewWindowBuilder<'a, tauri::Wry, M> {
+    if !db::DEVELOPMENT {
+        return builder;
     }
-    let page = UNOPENED_PAGE
-        .replace("{why}", &escape(why))
-        .replace("{folder}", &escape(&db::default_data_dir().display().to_string()))
-        .replace("{version}", env!("CARGO_PKG_VERSION"));
+    let builder = match app.path().app_local_data_dir() {
+        Ok(dir) => {
+            let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            builder.data_directory(dir.with_file_name(format!("{name}.development")))
+        }
+        Err(_) => builder,
+    };
+    builder.data_store_identifier(*b"questodian-dev01")
+}
+
+/// While the data can't be opened: the API answers 503 with the reason, and every page is one
+/// that says what happened and where the data and its backups are; when a newer version made
+/// the data, it offers that version (the script, `unopened.js`, asks the update check).
+fn unopened(path: &str, why: &str) -> Response<Vec<u8>> {
+    let respond = |status: StatusCode, kind: &str, body: Vec<u8>| {
+        Response::builder()
+            .status(status)
+            .header(header::CONTENT_TYPE, kind)
+            // The page's own script and styles, and requests to this app only.
+            .header(
+                header::CONTENT_SECURITY_POLICY,
+                // (`questodian:` too, as macOS serves the window from `questodian://localhost`.)
+                "default-src 'none'; script-src 'self' questodian:; style-src 'unsafe-inline'; connect-src 'self' questodian:; frame-ancestors 'none'; base-uri 'none'",
+            )
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::REFERRER_POLICY, "no-referrer")
+            .body(body)
+            .expect("a valid response")
+    };
+    if path == "/api" || path.starts_with("/api/") {
+        let body = serde_json::json!({ "detail": why }).to_string().into_bytes();
+        return respond(StatusCode::SERVICE_UNAVAILABLE, "application/json", body);
+    }
+    if path == "/unopened.js" {
+        return respond(StatusCode::OK, "text/javascript; charset=utf-8", UNOPENED_SCRIPT.as_bytes().to_vec());
+    }
+    let folder = db::default_data_dir().display().to_string();
+    let advice = if from_newer_version(why, &folder) {
+        format!(
+            "<h2>A newer version of Questodian made it</h2>\n  <p>This is Questodian {}. Install the newer version, and it opens your data as it was.</p>\n  <p id=\"state\" class=\"muted\" aria-live=\"polite\"></p>\n  <div id=\"actions\"></div>",
+            env!("CARGO_PKG_VERSION")
+        )
+    } else {
+        "<p>Once that's sorted out, close Questodian and open it again.</p>".to_string()
+    };
+    let folder = escape(&folder);
+    let page = fill(UNOPENED_PAGE, &[("{why}", &escape(why)), ("{folder}", &folder), ("{advice}", &advice)]);
     // A plain 200: the window shows this page as it is, whatever a webview makes of an error status.
-    Response::builder()
-        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-        .body(page.into_bytes())
-        .expect("a valid response")
+    respond(StatusCode::OK, "text/html; charset=utf-8", page.into_bytes())
+}
+
+/// Whether the reason is data from a newer version. It names the data's path, which is left out.
+fn from_newer_version(why: &str, folder: &str) -> bool {
+    why.replace(folder, "").contains(db::NEWER_VERSION)
+}
+
+/// Put each value in place of its key, in one pass over the template: a value is never searched
+/// for keys itself (a data folder named `{advice}` stays as it is).
+fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some((at, key, value)) =
+        values.iter().filter_map(|(key, value)| rest.find(key).map(|at| (at, key, value))).min_by_key(|x| x.0)
+    {
+        out.push_str(&rest[..at]);
+        out.push_str(value);
+        rest = &rest[at + key.len()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn escape(text: &str) -> String {
@@ -298,6 +360,7 @@ fn escape(text: &str) -> String {
 }
 
 const UNOPENED_PAGE: &str = include_str!("unopened.html");
+const UNOPENED_SCRIPT: &str = include_str!("unopened.js");
 
 fn status(code: StatusCode) -> Response<Vec<u8>> {
     Response::builder().status(code).body(Vec::new()).expect("a valid response")
@@ -339,7 +402,7 @@ fn open_players(app: &AppHandle, path: &str) -> tauri::Result<()> {
         window.show()?;
         return window.set_focus();
     }
-    WebviewWindowBuilder::new(app, "players", WebviewUrl::External(url))
+    own_storage(WebviewWindowBuilder::new(app, "players", WebviewUrl::External(url)), app)
         .on_navigation(stay_in_app(app.clone()))
         .title("Questodian: players")
         .inner_size(1280.0, 800.0)
@@ -382,7 +445,39 @@ mod tests {
             assert!(html.contains("/data/&lt;odd&gt; &amp; &quot;name&quot;.db"), "{html}");
             assert!(!html.contains("<odd>"));
             assert!(html.contains(&format!("This is Questodian {}.", env!("CARGO_PKG_VERSION"))));
-            assert!(!html.contains("{why}") && !html.contains("{folder}") && !html.contains("{version}"));
+            assert!(!html.contains("{why}") && !html.contains("{folder}") && !html.contains("{advice}"));
+            assert!(html.contains("A newer version of Questodian made it") && html.contains(r#"id="actions""#));
+            assert!(page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("script-src 'self'"));
         }
+        assert_eq!(unopened("/api", why).status(), StatusCode::SERVICE_UNAVAILABLE);
+        let script = unopened("/unopened.js", why);
+        assert_eq!(script.headers()[header::CONTENT_TYPE], "text/javascript; charset=utf-8");
+        assert!(String::from_utf8(script.body().clone()).unwrap().contains("/desktop/updates"));
+    }
+
+    #[test]
+    fn other_reasons_say_to_reopen_and_offer_no_update() {
+        let why = "Questodian can't open /data/questodian.db: another copy of Questodian has it open.";
+        let html = String::from_utf8(unopened("/", why).body().clone()).unwrap();
+        assert!(html.contains("close Questodian and open it again"));
+        assert!(!html.contains("newer version") && !html.contains(r#"id="actions""#));
+    }
+
+    #[test]
+    fn only_the_reason_not_the_folder_decides_whether_to_offer_a_newer_version() {
+        let folder = "/data/made by a newer version of Questodian";
+        let busy = format!("Questodian can't open {folder}/questodian.db: another copy of Questodian has it open.");
+        assert!(!from_newer_version(&busy, folder));
+        let newer = format!(
+            "Questodian can't open {folder}/questodian.db: it was made by a newer version of Questodian (schema 9)."
+        );
+        assert!(from_newer_version(&newer, folder));
+    }
+
+    #[test]
+    fn filling_the_page_never_fills_in_a_value() {
+        let page =
+            fill("<p>{why}</p><code>{folder}</code>{why}", &[("{why}", "in {folder}"), ("{folder}", "/data/{why}")]);
+        assert_eq!(page, "<p>in {folder}</p><code>/data/{why}</code>in {folder}");
     }
 }

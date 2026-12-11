@@ -134,6 +134,13 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
         println!("Database: {}", database_path.display());
         if db::DEVELOPMENT {
             println!("(A development build: it has its own data folder, apart from the installed app's.)");
+            let installed = db::installed_data_dir();
+            if database_path.parent() != Some(installed.as_path()) && installed.join(db::DB_FILENAME).is_file() {
+                println!(
+                    "The installed app's data is in {}. To use it, set QUESTODIAN_DATA to that folder; if this build upgrades it, the installed app can't open it until it's updated too.",
+                    installed.display()
+                );
+            }
         }
         println!("Press Ctrl+C to stop.");
         if !args.no_browser && open_browser(&url).is_err() {

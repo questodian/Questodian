@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Shown in the desktop app's window when the data folder can't be opened (see `unopened` in
-     main.rs): why, where the data and its backups are, and a newer version if there is one. -->
+     main.rs): why, where the data and its backups are, and what to do about it. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -26,53 +26,8 @@
   <div class="box">{why}</div>
   <p>Your data is in <code>{folder}</code>. When Questodian upgrades its
     data it first keeps a copy there, named <code>questodian.db.backup-</code> and the version it came from.</p>
-  <h2>If a newer version of Questodian made it</h2>
-  <p>This is Questodian {version}. Install the newer version, and it opens your data as it was.</p>
-  <p id="state" class="muted" aria-live="polite"></p>
-  <div id="actions"></div>
+  {advice}
 </main>
-<script>
-  const state = document.getElementById("state");
-  const actions = document.getElementById("actions");
-  const call = async (method, path, body) => {
-    try {
-      const res = await fetch(`/desktop/updates${path}`, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
-      return res.ok ? await res.json() : null;
-    } catch { return null; }
-  };
-  const button = (label, onClick, plain) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = label;
-    if (plain) b.className = "plain";
-    b.onclick = async () => { b.disabled = true; await onClick(); };
-    return b;
-  };
-  let polling = false;
-  const show = (s) => {
-    actions.replaceChildren();
-    if (!s) { state.textContent = "The update check isn't available here."; return; }
-    if (s.installing != null) {
-      state.textContent = `Downloading Questodian ${s.available?.version ?? ""}: ${Math.round(s.installing * 100)}%. It restarts when it's done.`;
-      if (!polling) { polling = true; const tick = async () => { const n = await call("GET", ""); show(n); if (n?.installing != null) setTimeout(tick, 1000); else polling = false; }; setTimeout(tick, 1000); }
-      return;
-    }
-    if (s.available) {
-      state.textContent = `Questodian ${s.available.version} is available.`;
-      if (s.can_install) actions.append(button(`Update to ${s.available.version}`, async () => show(await call("POST", "/install"))));
-      actions.append(button("Open the download page", async () => show(await call("POST", "/page")), s.can_install));
-    } else if (s.checking) {
-      state.textContent = "Checking GitHub for a newer version…";
-      setTimeout(async () => show(await call("GET", "")), 1000);
-    } else {
-      state.textContent = s.error ?? (s.last_check?.answered ? "GitHub has no newer version than this one." : "");
-      if (s.check === true) actions.append(button("Check GitHub for a newer version", async () => show(await call("POST", "/check"))));
-      else actions.append(button("Turn on update checks and check now", async () => { await call("PUT", "", { check: true }); show(await call("POST", "/check")); }));
-      actions.append(button("Open the download page", async () => show(await call("POST", "/page")), true));
-    }
-    if (s.error && s.installing == null && !s.available) state.textContent = s.error;
-  };
-  call("GET", "").then(show);
-</script>
+<script src="/unopened.js"></script>
 </body>
 </html>

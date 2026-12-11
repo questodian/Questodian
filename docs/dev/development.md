@@ -50,8 +50,10 @@ Run `make` to list them all. The main ones:
 
 Development builds (`make dev`, `make run`, `make app`: debug builds) keep their own data folder
 beside the installed app's, `Questodian (development)` (`questodian-development` on Linux), and
-their own settings and Google sign-in. So unreleased changes never upgrade the data the installed
-version uses (which it then can't open), and can't sync with its Drive folder. The window title and
+their own settings, Google sign-in and window storage. So unreleased changes never upgrade the data
+the installed version uses (which it then can't open), and don't sync unless you sign in to them;
+signing in with the same Google account syncs with the same Drive folder, so use another account
+for testing sync. The window title and
 `questodian serve` say when a build is one. To use another folder, set `QUESTODIAN_DATA`, for
 example to an empty one for scratch data. Setting `QUESTODIAN_LOG=1` makes the desktop app log
 every request.
@@ -132,6 +134,7 @@ characters and handbook entries.
 - `crates/core/tests/api.rs`: the HTTP API end to end;
 - `crates/core/tests/database.rs`: upgrading real old databases (see
   [Database and migrations](database.md));
+- the desktop app's tests (`src-tauri`; CI doesn't run these, as they need WebKitGTK on Linux);
 - the frontend's Vitest tests (`*.test.ts` next to the code they test);
 - `scripts/tests/`: the SRD build scripts' text handling (`make test-scripts`).
 

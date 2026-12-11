@@ -17,7 +17,7 @@ backup the upgrade saved: see [Data and backups](data-and-backups.md#automatic-b
 The desktop app then opens on a page that says so, with where your data is, instead of the usual
 screens. From there it can check GitHub for the newer version and install it (or open the download
 page); the newer version opens your data as it was. The same page shows any other reason the data
-can't be opened.
+can't be opened, to sort out before opening Questodian again.
 
 ## An export won't import
 

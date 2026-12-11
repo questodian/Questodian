@@ -504,7 +504,8 @@ pub fn config_dir() -> PathBuf {
     } else if cfg!(target_os = "macos") {
         home.join("Library").join("Application Support")
     } else {
-        let config = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
+        // Only an absolute one, as Tauri's `app_config_dir` (the `dirs` crate) takes it.
+        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|d| d.is_absolute());
         config.unwrap_or_else(|| home.join(".config"))
     };
     base.join(if cfg!(debug_assertions) { "app.questodian.desktop.development" } else { "app.questodian.desktop" })
