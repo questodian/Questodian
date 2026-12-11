@@ -132,6 +132,9 @@ fn serve(data_dir: Option<PathBuf>, args: ServeArgs) -> ExitCode {
         let url = format!("http://localhost:{}/", listener.local_addr()?.port());
         println!("Questodian {} running at {url}", env!("CARGO_PKG_VERSION"));
         println!("Database: {}", database_path.display());
+        if db::DEVELOPMENT {
+            println!("(A development build: it has its own data folder, apart from the installed app's.)");
+        }
         println!("Press Ctrl+C to stop.");
         if !args.no_browser && open_browser(&url).is_err() {
             println!("Open {url} in your browser.");

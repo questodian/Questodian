@@ -63,21 +63,29 @@ const SAVES_KEPT: chrono::TimeDelta = chrono::TimeDelta::days(1);
 /// Answers larger than this aren't kept (a save sent again then gets "saved: reload").
 const ANSWER_KEPT_UP_TO: usize = 64 * 1024;
 
-/// `$QUESTODIAN_DATA`, else the usual per-user data folder for this OS.
+/// A development build (a debug build: `make dev`, `make run`, `make app`). It keeps its own data,
+/// settings and Google sign-in, so trying out unreleased changes never upgrades or syncs the data
+/// the installed version uses.
+pub const DEVELOPMENT: bool = cfg!(debug_assertions);
+
+/// `$QUESTODIAN_DATA`, else the usual per-user data folder for this OS (its own for a
+/// [development build](DEVELOPMENT)).
 pub fn default_data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("QUESTODIAN_DATA").filter(|d| !d.is_empty()) {
         return expand_home(PathBuf::from(dir));
     }
     let home = std::env::home_dir().unwrap_or_default();
+    let name = |folder: &str| if DEVELOPMENT { format!("{folder} (development)") } else { folder.to_string() };
     if cfg!(windows) {
         let roaming =
             std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Roaming"));
-        roaming.join("Questodian")
+        roaming.join(name("Questodian"))
     } else if cfg!(target_os = "macos") {
-        home.join("Library").join("Application Support").join("Questodian")
+        home.join("Library").join("Application Support").join(name("Questodian"))
     } else {
         let base = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
-        base.unwrap_or_else(|| home.join(".local").join("share")).join("questodian")
+        let folder = if DEVELOPMENT { "questodian-development" } else { "questodian" };
+        base.unwrap_or_else(|| home.join(".local").join("share")).join(folder)
     }
 }
 

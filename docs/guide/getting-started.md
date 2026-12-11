@@ -64,7 +64,8 @@ Handout images sit next to it in `handouts/`. Before a new version changes the d
 copy next to it (`questodian.db.backup-…`). See [Data and backups](data-and-backups.md).
 
 To keep the data somewhere else, set `QUESTODIAN_DATA` to a folder, or start the command-line app
-with `--data-dir`.
+with `--data-dir`. A copy of Questodian built from the source code for development keeps its own
+folder, named `Questodian (development)` (`questodian-development` on Linux).
 
 ## In a browser instead
 

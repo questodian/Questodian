@@ -48,8 +48,13 @@ Run `make` to list them all. The main ones:
 
 `make api` and `make web` run the two dev servers on their own.
 
-To try a build against scratch data instead of your own, set `QUESTODIAN_DATA` to an empty folder
-first. Setting `QUESTODIAN_LOG=1` makes the desktop app log every request.
+Development builds (`make dev`, `make run`, `make app`: debug builds) keep their own data folder
+beside the installed app's, `Questodian (development)` (`questodian-development` on Linux), and
+their own settings and Google sign-in. So unreleased changes never upgrade the data the installed
+version uses (which it then can't open), and can't sync with its Drive folder. The window title and
+`questodian serve` say when a build is one. To use another folder, set `QUESTODIAN_DATA`, for
+example to an empty one for scratch data. Setting `QUESTODIAN_LOG=1` makes the desktop app log
+every request.
 
 To try sync's Google sign-in in a desktop build, put the desktop Google client's secret in a
 `.google-desktop-secret` file at the top of the repository (git ignores it); see

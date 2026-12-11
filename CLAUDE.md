@@ -31,7 +31,7 @@ The repository is `questodian/Questodian` on GitHub, in its own organisation so 
 ### Ask first
 
 - **Never run `sudo` (or doas/pkexec/su) or push to a remote without the user's explicit approval for that specific action.** That includes `git push` in any form and GitHub CLI commands that change GitHub (`gh pr create/merge`, releases, `gh api` …). A hook in `.claude/settings.json` enforces this. Don't try to get around it. Local commits are fine.
-- Never modify the user's real data folder (`~/.local/share/questodian`, `%APPDATA%\Questodian`, `~/Library/Application Support/Questodian`) without asking, and back it up first. Test on scratch copies.
+- Never modify the user's real data folder (`~/.local/share/questodian`, `%APPDATA%\Questodian`, `~/Library/Application Support/Questodian`) without asking, and back it up first. Test on scratch copies. Debug builds use their own `… (development)` / `questodian-development` folder; a release build (`--release`, `make desktop`) uses the real one, so give it `QUESTODIAN_DATA` or `--data-dir`.
 - Don't move or rewrite files under an app that's running. Check first.
 
 ### No hallucinations

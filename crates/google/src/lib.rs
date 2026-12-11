@@ -47,7 +47,10 @@ const GOOGLE_WAIT: Duration = Duration::from_secs(30);
 /// An access token isn't handed out with less than this left.
 const MARGIN: Duration = Duration::from_secs(120);
 /// Where the refresh token is kept in the credential store.
-const KEYRING: (&str, &str) = ("Questodian", "google-sync");
+/// A development build (debug) has a sign-in of its own, so it can't sync with the installed
+/// version's Drive folder by accident (see `questodian_core::db::DEVELOPMENT`).
+const KEYRING: (&str, &str) =
+    ("Questodian", if cfg!(debug_assertions) { "google-sync-development" } else { "google-sync" });
 
 /// Whether this build can sign in at all (it was built with the client secret).
 pub fn available() -> bool {
@@ -492,7 +495,8 @@ fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 
 /// Where the desktop app keeps its settings, and the sign-in when there's no credential store:
 /// the system's settings folder and the app's identifier, as Tauri works it out
-/// (`app_config_dir`), so `questodian serve` finds the same one.
+/// (`app_config_dir`), so `questodian serve` finds the same one. A development build (debug)
+/// has its own, beside it.
 pub fn config_dir() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_default();
     let base = if cfg!(windows) {
@@ -503,7 +507,7 @@ pub fn config_dir() -> PathBuf {
         let config = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
         config.unwrap_or_else(|| home.join(".config"))
     };
-    base.join("app.questodian.desktop")
+    base.join(if cfg!(debug_assertions) { "app.questodian.desktop.development" } else { "app.questodian.desktop" })
 }
 
 /// An answer to the page: a status code and JSON.

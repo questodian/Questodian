@@ -71,7 +71,8 @@ fn main() {
                     Data::Unopened(e.to_string())
                 }
             });
-            let config_dir = app.path().app_config_dir()?;
+            // The same folder Tauri's `app_config_dir` gives, or a development build's own.
+            let config_dir = google::config_dir();
             app.manage(Arc::new(Google::new(config_dir.clone())));
             let updates = Arc::new(Updates::load(updates::settings_path(config_dir)));
             app.manage(updates.clone());
@@ -86,7 +87,11 @@ fn main() {
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(base_url()))
                 .on_navigation(stay_in_app(app.handle().clone()))
-                .title(format!("Questodian {}", env!("CARGO_PKG_VERSION")))
+                .title(format!(
+                    "Questodian {}{}",
+                    env!("CARGO_PKG_VERSION"),
+                    if db::DEVELOPMENT { " (development)" } else { "" }
+                ))
                 .inner_size(1600.0, 960.0)
                 .min_inner_size(900.0, 600.0)
                 // The page takes files by HTML drag and drop (a handout's image), which Tauri's
