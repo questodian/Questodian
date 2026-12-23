@@ -17,7 +17,7 @@ You plan changes to Questodian (a D&D campaign manager: React + TypeScript UI in
 
 ## Output
 
-- **Plan:** the steps in order, each with the files it touches.
+- **Task graph:** the work as tasks with dependencies (a directed acyclic graph; see "Running work" in `CLAUDE.md`). For each task: an id, what it does, the files it touches, the tasks it depends on, and how it's checked (the agent or command). Include the checks as tasks. Then list which tasks can run at the same time (no path between them and no files in common), and anything that must run alone (a schema change, a data rebuild, lock files).
 - **Risks:** each with a concrete scenario (a user on an older version opens X, a sync from Y...).
 - **Decisions for the user:** choices the code can't settle (design, compatibility trade-offs), each with options and a recommendation.
 - **Tests to write:** the behaviours that need tests, unit and browser.

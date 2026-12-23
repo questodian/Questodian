@@ -515,3 +515,16 @@ async fn a_save_is_recorded_with_its_commit() {
     assert_eq!(db.saved("d").await.unwrap(), None);
     db.close().await;
 }
+
+/// A development build (these tests are one, unless run with --release) keeps its own data
+/// folder beside the installed app's, so it never upgrades the data that version uses.
+#[test]
+fn a_development_build_has_its_own_data_folder() {
+    if std::env::var_os("QUESTODIAN_DATA").is_some_and(|d| !d.is_empty()) {
+        return; // a folder chosen by hand is used as it is
+    }
+    let folder = questodian_core::db::default_data_dir();
+    let name = folder.file_name().unwrap().to_string_lossy().to_lowercase();
+    assert!(name.starts_with("questodian"), "{}", folder.display());
+    assert_eq!(name.contains("development"), questodian_core::db::DEVELOPMENT, "{}", folder.display());
+}

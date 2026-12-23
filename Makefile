@@ -62,6 +62,10 @@ test: ## Rust: format check, lint and tests
 	cargo clippy -p questodian-core -p questodian-cli -p questodian-google --all-targets -- -D warnings
 	cargo clippy -p questodian-core -p questodian-web --target wasm32-unknown-unknown -- -D warnings
 	cargo test -p questodian-core -p questodian-cli -p questodian-google
+	@# The desktop app needs WebKitGTK on Linux, so CI leaves it to this.
+	cargo clippy -p questodian-app --all-targets -- -D warnings
+	cargo clippy -p questodian-app --all-targets --features updater -- -D warnings
+	cargo test -p questodian-app
 
 typecheck: ## Typecheck and test the frontend
 	$(NPM) run typecheck
