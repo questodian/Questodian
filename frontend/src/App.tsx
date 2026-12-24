@@ -4,6 +4,7 @@ import { useApp } from "./context/app";
 import { ProjectionView } from "./dm/docs2";
 import { DmScreen } from "./dm/screen";
 import { usePref } from "./lib/hooks";
+import { applyTheme, otherTheme, type Theme } from "./lib/theme";
 import { CampaignList } from "./views/campaigns";
 import { CharacterList, CharacterSheet } from "./views/characters";
 import { RulesData } from "./views/rules-data";
@@ -26,14 +27,9 @@ const MODES = [
 ];
 
 function useTheme() {
-  const [theme, setTheme] = usePref<"" | "light" | "dark">("theme", "");
-  useEffect(() => {
-    if (theme) document.documentElement.dataset.theme = theme;
-    else delete document.documentElement.dataset.theme;
-  }, [theme]);
-  return () => {
-    setTheme(theme === "dark" ? "light" : "dark"); // light is the default
-  };
+  const [theme, setTheme] = usePref<Theme>("theme", "");
+  useEffect(() => applyTheme(theme), [theme]);
+  return () => setTheme(otherTheme(theme));
 }
 
 function CampaignChip() {

@@ -5,6 +5,7 @@ import App from "./App";
 import { AppProvider } from "./context/app";
 import { DiceProvider } from "./context/dice";
 import { DialogProvider, DrawerProvider, ToastProvider } from "./context/ui";
+import { applyTheme, type Theme } from "./lib/theme";
 import { readPref } from "./lib/util";
 import "./styles/fonts.css";
 import "./styles/app.css";
@@ -15,8 +16,7 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 // The chosen theme, before anything is drawn (App.tsx keeps it up to date): set any later, the
 // page would open light and its buttons fade to dark.
-const theme = readPref("theme", "");
-if (theme) document.documentElement.dataset.theme = theme;
+applyTheme(readPref<Theme>("theme", ""));
 
 function render() {
   createRoot(document.getElementById("root")!).render(

@@ -101,6 +101,7 @@ A Cargo workspace plus a React app:
     - `derive.ts`: a hand-filled sheet's numbers;
     - `hooks.ts`: shared hooks (saved preferences, drafts that save themselves, drag to reorder,
       pan and zoom);
+    - `theme.ts`: light or dark; its test checks both themes' text contrast from `app.css`;
     - `desktop.ts`: the desktop app's own addresses.
   - `web/`: the web version's start-up (only in `make pwa` builds). The first window to open
     becomes the host: its worker (`db-worker.ts`) runs the core from `crates/web`. The service

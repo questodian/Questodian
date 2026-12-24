@@ -52,7 +52,7 @@
   --accent-soft: rgb(248 202 67 / 0.2);
   --ok: #7fd39e;
   --warn: #f7ab5c;
-  --bad: #ff9583;
+  --bad: #ff9e8e;
   --blue: #a9cbdb;
   --brown: #dcae74;
   --focus: #a9cbdb;
@@ -156,12 +156,19 @@ a.card:hover, button.card:hover { transform: rotate(-1deg) translateY(-3px); box
 }
 .empty h3 { color: var(--text); font-size: clamp(1.5rem, 4vw, 2.3rem); letter-spacing: -0.045em; }
 
+/* The read-aloud box is blue in both themes: what sits in it (its editor, link menu, tags, code)
+   takes light layers, so its ink stays readable. The rest of its look is in dm.css. */
+.doc-section.read-aloud {
+  --muted: #2f3c42; --surface: #ece8df; --surface-2: #dedacf; --surface-3: #d2cdc0; --key: #ece8df; --well: #ece8df; --border: #6f8d9b;
+  color-scheme: light;
+}
+
 /* ---------------------------------------------------------------- controls */
 input, select, textarea, button { font: inherit; color: inherit; }
 input[type="text"], input[type="number"], input[type="search"], input[type="date"], input:not([type]), select, textarea {
   background-color: var(--well); border: 1px solid transparent; border-radius: 7px; padding: 6px 9px; min-width: 0; max-width: 100%; box-shadow: var(--pressed);
 }
-input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.8; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--accent); }
 select:not([multiple]) {
   appearance: none; -webkit-appearance: none; padding-right: 24px;
@@ -311,6 +318,8 @@ input.title-input:hover, input.title-input:focus { box-shadow: var(--pressed); }
   background: var(--key); border: 0; box-shadow: var(--raised); border-radius: var(--radius); color: inherit; cursor: pointer; }
 .class-pick:hover { background: var(--surface-3); }
 .class-pick.on { background: var(--mark); color: var(--ink); --muted: #574c22; --accent: var(--ink); }
+/* Yellow and blue are the same in both themes, so the status colours on them are the light ones. */
+.now-banner, .class-pick.on, .palette li button.on, .doc-section.read-aloud { --ok: #1f5533; --warn: #6e4000; --bad: #96200f; --focus: #252422; }
 .class-rows .class-row { display: grid; grid-template-columns: minmax(8rem, 14rem) 4.5rem minmax(0, 1fr) 2rem; gap: 6px; align-items: center; }
 .class-rows .class-row select, .class-rows .class-row input { width: 100%; min-width: 0; }
 .class-rows .class-row .tag { justify-self: start; }

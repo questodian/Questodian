@@ -4,6 +4,7 @@ import { ArrangeButton, Board } from "../components/board";
 import { Checkbox } from "../components/ui";
 import { useUpdates } from "../context/updates";
 import { usePref } from "../lib/hooks";
+import type { Theme } from "../lib/theme";
 import { fmtDate } from "../lib/util";
 
 export function Settings() {
@@ -65,7 +66,7 @@ function UpdatesPanel() {
 }
 
 function ThemePanel() {
-  const [theme, setTheme] = usePref<"" | "light" | "dark">("theme", "");
+  const [theme, setTheme] = usePref<Theme>("theme", "");
   return (
     <section className="panel">
       <h2>Appearance</h2>
