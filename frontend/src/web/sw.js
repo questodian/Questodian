@@ -3,7 +3,8 @@
 // with them.
 //
 // - Keeps the app's files, so the app opens offline. A new build installs alongside and takes
-//   over once every window of the old one has closed, so open windows never mix versions.
+//   over once every window of the old one has closed, or when a window asks (updates.ts); every
+//   window then reloads, so open windows never mix versions.
 // - Answers `/api/...` by passing the request to the host window (the one with the database
 //   open), which answers it from its worker. A request with no answer (its host closed, say)
 //   is sent again: each save carries an id, and the core makes a save with a known id only
@@ -126,6 +127,9 @@ self.addEventListener("message", (event) => {
   } else if (data.type === "claim") {
     event.waitUntil(self.clients.claim());
     return;
+  } else if (data.type === "take-over") {
+    event.waitUntil(takeOver(data.ifAlone, event.ports[0]));
+    return;
   } else if (data.type === "build") {
     event.ports[0]?.postMessage(PRECACHE.build);
     return;
@@ -137,6 +141,16 @@ self.addEventListener("message", (event) => {
   }
   for (const wake of hostWaiters) wake();
 });
+
+/** Take over from the version before this one (updates.ts); with `ifAlone`, only if the window
+ *  asking is the only one of the app's (a page of its own, like privacy.html, doesn't count). */
+async function takeOver(ifAlone, port) {
+  const open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+    .filter((w) => w.url.startsWith(SCOPE) && !new URL(w.url).pathname.endsWith(".html"));
+  const go = !ifAlone || open.length <= 1;
+  port?.postMessage(go);
+  if (go) await self.skipWaiting();
+}
 
 /** What the self-test (selftest.ts) asks of this worker. */
 async function check(asker) {

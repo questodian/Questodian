@@ -10,6 +10,8 @@
 //   while another window waits hands over and queues again (a browser may pause a background
 //   window, which would leave the others waiting).
 
+import { isReplaced, startWaitingVersion, watchForVersions } from "./updates";
+
 const BASE = import.meta.env.BASE_URL;
 
 interface WorkerReply {
@@ -125,6 +127,7 @@ async function hostWhileHeld(round: number): Promise<"handed over" | "failed" | 
 let queued = false;
 
 function queueToHost(round = 1) {
+  if (isReplaced()) return; // reloading: the new version may have upgraded the database by now
   queued = true;
   void navigator.locks.request(HOST_LOCK, () => {
     queued = false;
@@ -222,6 +225,7 @@ export async function boot() {
   const registration = await navigator.serviceWorker.register(`${BASE}sw.js`, { scope: BASE });
   await installed(registration);
   await controlled(registration);
+  await startWaitingVersion(registration);
   // Every window runs the build its service worker serves, so an old and a new version never
   // share the database. A page from another build (say, loaded past the service worker)
   // reloads into the worker's; once only, in case something keeps them apart.
@@ -231,6 +235,7 @@ export async function boot() {
     await new Promise(() => {});
   }
   sessionStorage.removeItem("questodian-reloaded");
+  watchForVersions(registration);
   // Host now, or once the window holding the lock closes. The app starts either way: until a
   // window hosts, the service worker holds API requests for a few seconds.
   if (navigator.locks) {

@@ -15,6 +15,7 @@ import { HandbookEditor, HandbookList } from "./views/handbook";
 import { Reference } from "./views/reference";
 import { Tools } from "./views/tools";
 import { backupDue, BACKUP_EVERY_DAYS, useLastBackup } from "./web/backup";
+import { switchToNewVersion, useNewVersion } from "./web/updates";
 import { Icon } from "./components/icons";
 
 const MODES = [
@@ -160,6 +161,27 @@ function MovedNotice() {
   );
 }
 
+/** In the web version: a new version is downloaded, and this switches to it (web/updates.ts). */
+function NewVersionNotice() {
+  const ready = useNewVersion();
+  const [hidden, setHidden] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  if (!ready || hidden) return null;
+  const reload = async () => {
+    setBusy(true);
+    setProblem(await switchToNewVersion());
+    setBusy(false);
+  };
+  return (
+    <div className="moved-notice new-version" role="status">
+      <span>{problem || "A new version is ready. Reload saves your edits and updates every open window."}</span>
+      <button type="button" className="btn small primary" disabled={busy} onClick={() => void reload()}>{busy ? "Updating…" : "Reload"}</button>
+      <button type="button" className="icon-btn" aria-label="Not now" title="Not now" onClick={() => setHidden(true)}><Icon name="close" /></button>
+    </div>
+  );
+}
+
 export default function App() {
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
@@ -201,6 +223,7 @@ export default function App() {
         </Routes>
       </main>
       <MovedNotice />
+      <NewVersionNotice />
     </div>
     </UpdatesProvider>
   );

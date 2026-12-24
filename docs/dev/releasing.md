@@ -51,8 +51,8 @@ The Release workflow's last two jobs build the web version (`make pwa
 QUESTODIAN_BASE=/Questodian/`) from the release's commit and deploy it to GitHub Pages, at
 https://questodian.github.io/Questodian/. They run only once every desktop build is in the draft,
 and the site changes as soon as they finish, so **publish the release soon after**: until then,
-the web version is newer than the desktop download. Open copies of the web version switch to the
-new one once all their windows have been closed.
+the web version is newer than the desktop download. Open copies of the web version offer the
+new one with a **Reload** button; others get it the next time they're opened.
 
 One-time setup in the repository's settings, before the first release that deploys:
 1. **Settings → Pages → Build and deployment → Source:** "GitHub Actions" (don't pick either
