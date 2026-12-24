@@ -54,12 +54,12 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def settled(page, old):
+def settled(page, old, shows="main"):
     """The build a window runs once it has moved on from `old` (it may be reloading meanwhile)."""
     build = old
     for _ in range(60):
         try:
-            page.wait_for_selector("main", timeout=30000)
+            page.wait_for_selector(shows, timeout=30000)
             build = page.evaluate(BUILD)
             if build != old:
                 break
@@ -295,19 +295,32 @@ def main():
         check("refreshing the only window switches to it", third != second)
         check("... and the notice goes", fresh.locator(notice).count() == 0)
 
-        # With two windows, a refresh doesn't switch; Reload in one does, in both.
+        # With other windows open, a refresh doesn't switch; Reload in one does, in all of them. The
+        # players' view asks for changes twice a second, which used to keep Chromium from switching.
         other = context.new_page()
         other.goto(url)
         other.wait_for_selector("main", timeout=30000)
+        players = context.new_page()
+        players.goto(url + "project")
+        players.wait_for_selector(".projection", timeout=30000)
         deploy()
         fresh.evaluate(look)
         fresh.wait_for_selector(notice, timeout=30000)
         fresh.reload()
         fresh.wait_for_selector(notice, timeout=30000)
         check("with another window open, a refresh keeps the version", fresh.evaluate(BUILD) == third)
+        # Wait for the pages to go, asking the service worker nothing meanwhile: a question from
+        # here isn't held back as the app's own requests are (updates.ts).
+        for page in (fresh, other, players):
+            page.evaluate("() => { window.beforeReload = true; }")
         fresh.click(notice + " .btn")
-        builds = [settled(page, third) for page in (fresh, other)]
-        check("Reload switches every window to the new version", builds[0] == builds[1] != third, builds)
+        for page in (fresh, other, players):
+            try:
+                page.wait_for_function("() => !window.beforeReload", timeout=60000)
+            except Error:
+                print("     still on the old page:", page.url)
+        builds = [settled(page, third, main) for page, main in ((fresh, "main"), (other, "main"), (players, ".projection"))]
+        check("Reload switches every window to the new version", builds[0] == builds[1] == builds[2] != third, builds)
         both = [json.loads(api(page, "GET", "campaigns")["text"])["campaigns"] for page in (fresh, other)]
         check("... with the same data in both", all(len(campaigns) == 1 for campaigns in both))
 

@@ -117,7 +117,9 @@ A Cargo workspace plus a React app:
     - **Updates:** a new build installs in the background and waits. It takes over when a window
       opens or is refreshed with no other open, when someone presses **Reload** in the notice, or
       once every window has closed (`updates.ts`). Every window then saves its edits and reloads,
-      and an old one no longer queues for the database, so two versions never share it.
+      and an old one no longer queues for the database, so two versions never share it. While
+      the switch happens every window holds its requests: one reaching the old service worker as
+      Chromium stops it would start it again, and put the switch off by minutes.
     - **Refused:** API writes that arrive as page navigations (a form on another site).
     - **Self-test:** `selftest.ts` is the Data page's **Check this browser**: what the web version
       relies on, tried in the browser it runs in, with a report to copy.
