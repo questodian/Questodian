@@ -5,8 +5,9 @@ borrowing it and taking over, and working offline.
     make pwa QUESTODIAN_BASE=/Questodian/
     uv run --with playwright python crates/web/smoke/pwa.py
 
-It also deploys a second build over the first (rebuilding the frontend with the same base) to
-check that an open app keeps working on its version and the new one takes over afterwards.
+It also deploys newer builds over the first (rebuilding the frontend with the same base) to check
+that an open app keeps working on its version, and that the new one takes over once every window
+has closed, on a refresh of the only window, and in every window when Reload is pressed.
 
 Uses Playwright's Chromium (`playwright install chromium` once, or set CHROMIUM to a browser), or
 its WebKit with BROWSER=webkit (`playwright install --with-deps webkit`; WebKit is the engine
@@ -26,7 +27,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[3]
 DIST = ROOT / "frontend" / "dist-web"
@@ -51,6 +52,21 @@ def check(what, ok, detail=""):
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+
+def settled(page, old, shows="main"):
+    """The build a window runs once it has moved on from `old` (it may be reloading meanwhile)."""
+    build = old
+    for _ in range(60):
+        try:
+            page.wait_for_selector(shows, timeout=30000)
+            build = page.evaluate(BUILD)
+            if build != old:
+                break
+        except Error:  # the page went away mid-question: it's reloading
+            pass
+        page.wait_for_timeout(500)
+    return build
 
 
 def main():
@@ -225,10 +241,14 @@ def main():
         # A new version deployed while the app is open (the old hashed files go, as on GitHub Pages).
         first = guest.evaluate(BUILD)
         site_base = site / base.strip("/") if base.strip("/") else site
-        env = {**os.environ, "QUESTODIAN_BASE": base}
-        subprocess.run(["npm", "--prefix", str(ROOT / "frontend"), "run", "build:web"], env=env, check=True, capture_output=True)
-        shutil.rmtree(site_base)
-        shutil.copytree(DIST, site_base)
+
+        def deploy():
+            env = {**os.environ, "QUESTODIAN_BASE": base}
+            subprocess.run(["npm", "--prefix", str(ROOT / "frontend"), "run", "build:web"], env=env, check=True, capture_output=True)
+            shutil.rmtree(site_base)
+            shutil.copytree(DIST, site_base)
+
+        deploy()
         guest.reload()
         guest.wait_for_selector("main", timeout=30000)
         check("after a deploy, an open app keeps its version", guest.evaluate(BUILD) == first)
@@ -261,6 +281,48 @@ def main():
             fresh.wait_for_selector("main", timeout=30000)
         check("once every window has closed, the new version is used", fresh.evaluate(BUILD) != first)
         check("... with the same data", len(json.loads(api(fresh, "GET", "campaigns")["text"])["campaigns"]) == 1)
+
+        # The only window, refreshed with a new version waiting, switches to it.
+        notice = ".new-version"
+        look = "navigator.serviceWorker.getRegistration().then(r => r.update()).then(() => true)"
+        second = fresh.evaluate(BUILD)
+        deploy()
+        fresh.evaluate(look)
+        fresh.wait_for_selector(notice, timeout=30000)
+        check("an open app says a new version is ready, and keeps its own", fresh.evaluate(BUILD) == second)
+        fresh.reload()
+        third = settled(fresh, second)
+        check("refreshing the only window switches to it", third != second)
+        check("... and the notice goes", fresh.locator(notice).count() == 0)
+
+        # With other windows open, a refresh doesn't switch; Reload in one does, in all of them. The
+        # players' view asks for changes twice a second, which used to keep Chromium from switching.
+        other = context.new_page()
+        other.goto(url)
+        other.wait_for_selector("main", timeout=30000)
+        players = context.new_page()
+        players.goto(url + "project")
+        players.wait_for_selector(".projection", timeout=30000)
+        deploy()
+        fresh.evaluate(look)
+        fresh.wait_for_selector(notice, timeout=30000)
+        fresh.reload()
+        fresh.wait_for_selector(notice, timeout=30000)
+        check("with another window open, a refresh keeps the version", fresh.evaluate(BUILD) == third)
+        # Wait for the pages to go, asking the service worker nothing meanwhile: a question from
+        # here isn't held back as the app's own requests are (updates.ts).
+        for page in (fresh, other, players):
+            page.evaluate("() => { window.beforeReload = true; }")
+        fresh.click(notice + " .btn")
+        for page in (fresh, other, players):
+            try:
+                page.wait_for_function("() => !window.beforeReload", timeout=60000)
+            except Error:
+                print("     still on the old page:", page.url)
+        builds = [settled(page, third, main) for page, main in ((fresh, "main"), (other, "main"), (players, ".projection"))]
+        check("Reload switches every window to the new version", builds[0] == builds[1] == builds[2] != third, builds)
+        both = [json.loads(api(page, "GET", "campaigns")["text"])["campaigns"] for page in (fresh, other)]
+        check("... with the same data in both", all(len(campaigns) == 1 for campaigns in both))
 
         check("no console errors", not errors, errors)
         context.close()

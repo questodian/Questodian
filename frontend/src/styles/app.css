@@ -675,3 +675,5 @@ textarea.rules-json.invalid { border-color: var(--bad); }
 /* The notice on the web version's old address (App.tsx): over the page, so no layout moves. */
 .moved-notice { position: fixed; left: 12px; right: 72px; bottom: 12px; z-index: 50; display: flex; gap: 10px; align-items: center; max-width: 760px; margin: 0 auto; padding: 10px 12px; background: var(--surface); border: 1.5px solid var(--warn); border-radius: var(--radius); box-shadow: var(--lift); }
 .moved-notice span { flex: 1; }
+/* A new version of the web version is ready: news, not a warning. */
+.moved-notice.new-version { border-color: var(--mark); max-width: 620px; }

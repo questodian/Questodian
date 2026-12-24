@@ -94,10 +94,14 @@ const RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 
 // Edits waiting out the pause before saving are saved at once when the page is hidden or closed
 // (switching app, closing the tab), with requests the browser finishes after the page has gone.
+/** Save every open draft now; whether everything is saved. */
+export const saveOpenDrafts = async () =>
+  (await Promise.allSettled([...openDrafts].map((save) => save()))).every((r) => r.status === "fulfilled" && r.value);
+
 if (typeof window !== "undefined") {
   const saveAll = () => {
     leaving.now = true;
-    void Promise.allSettled([...openDrafts].map((save) => save())).finally(() => {
+    void saveOpenDrafts().finally(() => {
       leaving.now = false;
     });
   };

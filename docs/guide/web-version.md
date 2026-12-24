@@ -62,8 +62,13 @@ again to the new one, and is made only once.
 
 ## Updates
 
-New versions download in the background while you're online. One is used once every Questodian
-window has been closed, so an open app never changes under you.
+New versions download in the background while you're online: Questodian looks for one when you open
+it, when you come back to it, and every hour. You don't need to clear anything or force a refresh.
+- **Opening or refreshing Questodian** uses the new version straight away, if it has finished
+  downloading and no other Questodian window is open.
+- **If it's already open,** a message says a new version is ready. **Reload** saves your edits and
+  updates every open Questodian window, the players' view included. Close the message to carry on
+  as you are: an open app never changes until you say so.
 
 ## Checking a browser
 

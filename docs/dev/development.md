@@ -114,8 +114,12 @@ A Cargo workspace plus a React app:
       next host. Each save carries an id (`x-questodian-save`), and `crates/web` makes a save
       whose id it has seen only once, answering with the first answer (the `saved_requests`
       table, kept a day).
-    - **Updates:** a new build installs in the background and takes over once every window of
-      the old one has closed, so two versions never share the database.
+    - **Updates:** a new build installs in the background and waits. It takes over when a window
+      opens or is refreshed with no other open, when someone presses **Reload** in the notice, or
+      once every window has closed (`updates.ts`). Every window then saves its edits and reloads,
+      and an old one no longer queues for the database, so two versions never share it. While
+      the switch happens every window holds its requests: one reaching the old service worker as
+      Chromium stops it would start it again, and put the switch off by minutes.
     - **Refused:** API writes that arrive as page navigations (a form on another site).
     - **Self-test:** `selftest.ts` is the Data page's **Check this browser**: what the web version
       relies on, tried in the browser it runs in, with a report to copy.
@@ -145,7 +149,7 @@ characters and handbook entries.
 The web version has two tests in a real browser, not part of `make check`:
 - the core alone: after `make wasm`, `uv run --with playwright python crates/web/smoke/smoke.py`;
 - the whole app (the service worker, a second window taking over, handing over from the
-  background, a save cut off by its host closing, the self-test, offline, an update deployed
+  background, a save cut off by its host closing, the self-test, offline, updates deployed
   while it's open): after `make pwa QUESTODIAN_BASE=/Questodian/`,
   `uv run --with playwright python crates/web/smoke/pwa.py`.
 
