@@ -1,5 +1,7 @@
 // The page that loads this (unopened.html, from main.rs) says why the data can't be opened; when a
 // newer version made it, this offers that version through the update check (/desktop/updates).
+// The theme chosen in the app (lib/util.ts readPref): light unless it was Dark.
+try { if (localStorage.getItem("questodian.theme") === '"dark"') document.documentElement.dataset.theme = "dark"; } catch { /* no storage: light */ }
 const state = document.getElementById("state");
 const actions = document.getElementById("actions");
 const call = async (method, path, body) => {
