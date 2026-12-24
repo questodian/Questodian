@@ -31,7 +31,7 @@ The repository is `questodian/Questodian` on GitHub, in its own organisation so 
 ### Ask first
 
 - **Never run `sudo` (or doas/pkexec/su) or push to a remote without the user's explicit approval for that specific action.** That includes `git push` in any form and GitHub CLI commands that change GitHub (`gh pr create/merge`, releases, `gh api` …). A hook in `.claude/settings.json` enforces this. Don't try to get around it. Local commits are fine.
-- Never modify the user's real data folder (`~/.local/share/questodian`, `%APPDATA%\Questodian`, `~/Library/Application Support/Questodian`) without asking, and back it up first. Test on scratch copies.
+- Never modify the user's real data folder (`~/.local/share/questodian`, `%APPDATA%\Questodian`, `~/Library/Application Support/Questodian`) without asking, and back it up first. Test on scratch copies. Debug builds use their own `… (development)` / `questodian-development` folder; a release build (`--release`, `make desktop`) uses the real one, so give it `QUESTODIAN_DATA` or `--data-dir`.
 - Don't move or rewrite files under an app that's running. Check first.
 
 ### No hallucinations
@@ -81,3 +81,14 @@ Use these to plan work, check it, and audit it independently, so problems are ca
 | `consistency-auditor` | In each feature audit, and after folding in another branch: duplicated logic, parallel solutions, leftovers, drift |
 
 **When:** plan a feature with `architect` (and `rules-designer` when rules drive it); check as you build with `verifier`, `code-reviewer`, `rules-lawyer`, `data-guardian` and `ui-tester`. The **feature audit** (`consistency-auditor`, `security-auditor`, `ux-reviewer` for UI, `test-engineer`, and the reviewers again on what changed since they last looked) runs once per feature, after the user says they're satisfied with it, not mid-feature: it costs session credits.
+
+### Running work: a task graph, in parallel where it can be
+
+1. **Plan the work as a task graph.** Break any request with more than one step into tasks and what each needs first: a directed acyclic graph, where a task starts only when every task it depends on is done. For each task, say what it changes (files or areas), what it depends on, and how it's checked. Checks (`verifier`, the reviewers, `ui-tester`) are tasks in the graph too, after the work they check. For a feature, `architect` drafts the graph. Show the user the graph before starting anything of more than a few tasks; a one-step change needs none.
+2. **Run independent tasks at the same time.** Tasks with no path between them in the graph run in parallel:
+   - a task that edits files runs as an agent in its own git worktree (`isolation: "worktree"`). Commit what it builds on first, and check the worktree starts from the current branch, not `main`;
+   - a read-only task (a review, a rules or docs check) needs no worktree.
+
+   Tasks are only independent if they edit different files. Never in parallel: tasks touching the same files; schema changes (one migration at a time, as each moves `HEAD`); rebuilding a data file in `data/`; dependency and lock files; anything using the same scratch data folder or port.
+3. **Merge back in graph order.** The main session merges each worktree's commits into the working branch, runs `make check` after each merge, and resolves conflicts itself. A failed task stops the tasks that depend on it, not the independent ones; keep its worktree until the failure is understood, then remove it.
+4. **Mind the cost.** Every agent costs session credits: at most three agents at once unless the user says otherwise, and the feature audit stays once per feature.
