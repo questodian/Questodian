@@ -15,8 +15,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource/alegreya": "^5.3.0",
-    "@fontsource/alegreya-sans": "^5.3.0",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/reenie-beanie": "^5.3.1",
+    "@fontsource/space-mono": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.6"

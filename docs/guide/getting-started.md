@@ -40,7 +40,8 @@ The desktop app then asks whether it may check GitHub for new versions once a da
 
 ## Your first campaign
 
-1. Click the **Questodian** title (top left) to see your campaigns, and create one. Each campaign
+1. Click the **Questodian** title (the paperclipped slip at the top left, shortened to **Q** at
+   some window widths) to see your campaigns, and create one. Each campaign
    uses either the 2014 rules (SRD 5.1) or the 2024 rules (SRD 5.2.1); you can switch later from
    the campaign overview.
 2. Pick the campaign in the **Campaign** menu at the top. The **DM Screen** opens on it: see
@@ -48,7 +49,8 @@ The desktop app then asks whether it may check GitHub for new versions once a da
 3. Add the party on the **Characters** page: see [Characters](characters.md).
 
 The top bar also has **Library** (the SRD), **Handbook** (your own documents), **Tools** (dice and
-calculators) and **Data** (backups). The gear opens **Settings**, and the half-filled circle switches between dark and light.
+calculators) and **Data** (backups). The gear opens **Settings**, and the half-filled circle switches
+between light and dark.
 
 ## Where your data lives
 

@@ -4,7 +4,7 @@
 
 ## The quick roll
 
-The round dice button (a d20) at the bottom right of every page (except Tools, which has the full roller) opens the
+The yellow dice button (a d20) at the bottom right of every page (except Tools, which has the full roller) opens the
 quick roll. Press **R** to open or close it, when you're not typing in a field; **Escape** closes
 it.
 

@@ -31,13 +31,13 @@ const MAP_CSS = [
   ".map-edge.secret{stroke:#7a6cf0;stroke-dasharray:3 5}",
   ".fog{fill:rgba(20,20,30,.35);pointer-events:none}",
   ".fog.solid{fill:#0b0e13}",
-  ".map-label{font-family:Alegreya,Georgia,serif;font-weight:600;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:rgba(255,252,246,.85);stroke-width:.22em;stroke-linejoin:round}",
+  ".map-label{font-family:'Archivo',sans-serif;font-weight:700;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:rgba(255,252,246,.85);stroke-width:.22em;stroke-linejoin:round}",
   ".map-label.secret,.map-marker.secret{opacity:.6}",
   ".map-marker text,.map-token text{text-anchor:middle;dominant-baseline:central}",
   ".map-marker-back{fill:rgba(255,252,246,.85)}",
-  ".map-marker-label{font-family:'Alegreya Sans',sans-serif;fill:#2a241e;paint-order:stroke;stroke:rgba(255,252,246,.85);stroke-width:.22em;stroke-linejoin:round}",
+  ".map-marker-label{font-family:'Archivo',sans-serif;fill:#2a241e;paint-order:stroke;stroke:rgba(255,252,246,.85);stroke-width:.22em;stroke-linejoin:round}",
   ".map-token circle{stroke:#fff;stroke-width:2}",
-  ".map-token text{fill:#fff;font-weight:700;font-family:'Alegreya Sans',sans-serif;pointer-events:none}",
+  ".map-token text{fill:#fff;font-weight:700;font-family:'Archivo',sans-serif;pointer-events:none}",
 ].join("");
 
 /** The map as SVG. `players` hides fog, secret doors and secret notes. */
