@@ -83,6 +83,9 @@ A Cargo workspace plus a React app:
   - `dm/`: the DM screen (`map.tsx`: the map editor, its drawing and exports)
   - `views/`: the other pages (`characters.tsx` and `sheet-panels.tsx`: the character sheet;
     `builder.tsx`: the builder's panels; `rules-data.tsx`; `settings.tsx`)
+  - `styles/`: plain CSS. `app.css` has both themes' colours, shadows and fonts as variables at the
+    top (light is the default, dark is `data-theme="dark"`) and the shared pieces; `dm.css` has the
+    top bar, the DM screen, maps and the players' view; `fonts.css` loads the bundled fonts
   - `components/`: shared pieces (`board.tsx`: arrangeable panels in rows, laid out by `lib/layout.ts`; `splitter.tsx`: drag handles)
   - `context/`: app-wide state (dice and the quick roll, dialogs, update checks)
   - `lib/`: logic with no UI:
@@ -173,6 +176,12 @@ reported as described in [SECURITY.md](../../SECURITY.md).
 ## Conventions
 
 - The app is Questodian, and plain, specific wording is preferred in anything users read.
+- Use the colour variables in `app.css` rather than writing a colour into a rule, so both themes
+  stay readable (the few exceptions, such as the title's paper, look the same in both): `--mark`
+  (yellow) for what's current or selected, `--action` (blue) for a page's main button, `--key` for
+  other buttons and `--well` for fields. On yellow or blue, text and icons use `--ink`.
+- The pictures in `docs/images/` show the light theme and the made-up campaign "The Drowned Abbey".
+  Retake the ones a visible change affects.
 - Rules and numbers come from the bundled SRD for the right edition, never from memory.
 - Schema changes always come with a migration and an upgrade test: see
   [Database and migrations](database.md).

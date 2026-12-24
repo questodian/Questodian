@@ -55,7 +55,7 @@ function webApp(build: string): Plugin {
       return [
         { tag: "link", attrs: { rel: "manifest", href: `${base}manifest.webmanifest` }, injectTo: "head" },
         { tag: "link", attrs: { rel: "apple-touch-icon", href: `${base}apple-touch-icon.png` }, injectTo: "head" },
-        { tag: "meta", attrs: { name: "theme-color", content: "#0e131b" }, injectTo: "head" },
+        { tag: "meta", attrs: { name: "theme-color", content: "#e4e0d6" }, injectTo: "head" },
       ];
     },
     closeBundle() {

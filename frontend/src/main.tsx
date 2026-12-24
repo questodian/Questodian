@@ -5,12 +5,18 @@ import App from "./App";
 import { AppProvider } from "./context/app";
 import { DiceProvider } from "./context/dice";
 import { DialogProvider, DrawerProvider, ToastProvider } from "./context/ui";
+import { readPref } from "./lib/util";
 import "./styles/fonts.css";
 import "./styles/app.css";
 import "./styles/dm.css";
 
 /** The router's base: "" when served at the site's top, "/Questodian" for the web version. */
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+// The chosen theme, before anything is drawn (App.tsx keeps it up to date): set any later, the
+// page would open light and its buttons fade to dark.
+const theme = readPref("theme", "");
+if (theme) document.documentElement.dataset.theme = theme;
 
 function render() {
   createRoot(document.getElementById("root")!).render(

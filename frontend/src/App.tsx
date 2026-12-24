@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useApp } from "./context/app";
 import { ProjectionView } from "./dm/docs2";
@@ -32,7 +32,7 @@ function useTheme() {
     else delete document.documentElement.dataset.theme;
   }, [theme]);
   return () => {
-    setTheme(theme === "light" ? "dark" : "light"); // dark is the default
+    setTheme(theme === "dark" ? "light" : "dark"); // light is the default
   };
 }
 
@@ -55,6 +55,25 @@ function CampaignChip() {
   );
 }
 
+/** The clip on the title's slip of paper, pushed down over its top edge (8px down the drawing):
+ *  one wire, from the large loop behind the paper, over the bend, down the front and round the
+ *  small loop. The clip path hides the back leg from the paper's edge down. */
+function Paperclip() {
+  const wire = "M12 9V6.5a4.5 4.5 0 0 0-9 0V23a2.75 2.75 0 0 0 5.5 0V13.5";
+  return (
+    <svg className="paperclip" viewBox="0 0 15 34" aria-hidden="true">
+      <clipPath id="behind-paper"><path d="M-5-5H20V8H7v4h13V40H-5z" /></clipPath>
+      <g clipPath="url(#behind-paper)">
+        <g transform="rotate(4 7 8)">
+          <path className="edge" d={wire} />
+          <path className="metal" d={wire} />
+          <path className="shine" d={wire} />
+        </g>
+      </g>
+    </svg>
+  );
+}
+
 function TopBar() {
   const toggleTheme = useTheme();
   const [nav, setNav] = usePref("dm.nav", true);
@@ -67,7 +86,7 @@ function TopBar() {
     <header className="topbar">
       <button type="button" className="icon-btn menu-btn" aria-label="Show or hide the navigator" disabled={!onDm}
         title={onDm ? "Show or hide the navigator (scenes, NPCs, notes…)" : "The navigator is on the DM screen"} onClick={() => setNav(!nav)}><Icon name="menu" /></button>
-      <NavLink className="brand" to="/campaigns" title="All campaigns"><Icon name="logo" /> Questodian</NavLink>
+      <NavLink className="brand" to="/campaigns" title="All campaigns" aria-label="Questodian"><Paperclip />Q<span className="brand-rest">uestodian</span></NavLink>
       <nav className="modes" aria-label="Main">
         {MODES.map((m) => (
           <NavLink key={m.to} to={m.to} end={m.end} className={({ isActive }) => (isActive ? "on" : "")}
@@ -158,11 +177,14 @@ export default function App() {
     );
   }
   const onDm = pathname === "/";
+  const page = MODES.findIndex((m) => (m.end ? pathname === m.to : pathname.startsWith(m.to)));
+  // The page's place in the top bar, shown beside its title (app.css, .page-head h1).
+  const pageNo = page < 0 ? undefined : ({ "--page-no": `"${String(page + 1).padStart(2, "0")}"` } as CSSProperties);
   return (
     <UpdatesProvider>
     <div className="app">
       <TopBar />
-      <main ref={main} tabIndex={-1} className={onDm ? "app-main dm-main" : "app-main page"}>
+      <main ref={main} tabIndex={-1} className={onDm ? "app-main dm-main" : "app-main page"} style={pageNo}>
         <Routes>
           <Route path="/" element={<DmScreen />} />
           <Route path="/campaigns" element={<CampaignList />} />

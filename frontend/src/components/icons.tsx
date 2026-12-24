@@ -66,7 +66,6 @@ const ICONS = {
 
   // ------------------------------------------------------------- the app
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
-  logo: <path d="M12 3c.6 4.8 2.2 6.4 7 7-4.8.6-6.4 2.2-7 7-.6-4.8-2.2-6.4-7-7 4.8-.6 6.4-2.2 7-7z" {...filled} />,
   settings: <path d="M19.2 10.5l2.2.3v2.4l-2.2.3-1.1 2.5 1.4 1.8-1.7 1.7-1.8-1.4-2.5 1.1-.3 2.2h-2.4l-.3-2.2L8 18.1l-1.8 1.4-1.7-1.7 1.4-1.8-1.1-2.5-2.2-.3v-2.4l2.2-.3L5.9 8 4.5 6.2l1.7-1.7L8 5.9l2.5-1.1.3-2.2h2.4l.3 2.2 2.5 1.1 1.8-1.4 1.7 1.7L18.1 8zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />,
   theme: (
     <>
@@ -114,7 +113,7 @@ export type IconName = keyof typeof ICONS;
  *  chevrons…) take the text's colour. Each is a theme colour (styles/app.css `.tint-*`). */
 type Tint = "accent" | "red" | "green" | "gold" | "blue" | "brown" | "grey";
 const TINT: Partial<Record<IconName, Tint>> = {
-  d20: "accent", logo: "accent", "prof-half": "accent", "prof-full": "accent", "prof-expert": "accent",
+  d20: "accent", "prof-half": "accent", "prof-full": "accent", "prof-expert": "accent",
   book: "brown", present: "blue", pin: "red", info: "blue",
   "map-pin": "red", door: "brown", ladder: "brown", coins: "gold", key: "gold", warning: "gold", skull: "grey",
   flame: "red", tent: "gold", tree: "green", mountain: "grey", castle: "grey", house: "brown", anchor: "blue",
@@ -123,7 +122,7 @@ const TINT: Partial<Record<IconName, Tint>> = {
 /** The same colours as the light theme's, for markers drawn on a map (which is light in either
  *  theme, and is exported without the app's styles). */
 const ON_MAP: Record<Tint, string> = {
-  accent: "#b9550f", red: "#b3261e", green: "#2c7a47", gold: "#a8701a", blue: "#23709a", brown: "#8a5a30", grey: "#5b5248",
+  accent: "#2a5264", red: "#a3281a", green: "#23603a", gold: "#7d4a00", blue: "#2a5f7c", brown: "#74481f", grey: "#5c574d",
 };
 export const mapColour = (name: IconName) => ON_MAP[TINT[name] ?? "grey"];
 export const ICON_NAMES = Object.keys(ICONS) as IconName[];

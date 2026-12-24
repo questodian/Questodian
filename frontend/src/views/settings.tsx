@@ -70,8 +70,8 @@ function ThemePanel() {
     <section className="panel">
       <h2>Appearance</h2>
       <div className="row gap wrap" role="radiogroup" aria-label="Theme">
-        {([["", "Dark (default)"], ["light", "Light"]] as const).map(([value, label]) => (
-          <label key={value} className="check"><input type="radio" name="theme" checked={(theme || "") === value || (value === "" && theme === "dark")} onChange={() => setTheme(value)} /> {label}</label>
+        {([["", "Light (default)"], ["dark", "Dark"]] as const).map(([value, label]) => (
+          <label key={value} className="check"><input type="radio" name="theme" checked={(theme || "") === value || (value === "" && theme === "light")} onChange={() => setTheme(value)} /> {label}</label>
         ))}
       </div>
     </section>

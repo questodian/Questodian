@@ -96,7 +96,7 @@ function Roller() {
         <input type="text" className="wide expr" aria-label="Dice expression" placeholder="Click dice or type: 4d6dl1, 2d20kh1+5, 8d6…"
           value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} />
       </div>
-      <div className="row gap">
+      <div className="row gap wrap">
         <button type="button" className="btn primary big-btn" onClick={go}><Icon name="d20" /> Roll</button>
         <label className="row gap small">× <NumInput min={1} max={20} aria-label="Number of times" value={times} onChange={setTimes} /></label>
         <button type="button" className="btn" onClick={saveMacro}>Save macro</button>

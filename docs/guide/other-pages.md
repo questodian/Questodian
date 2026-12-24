@@ -64,4 +64,4 @@ Open the gear in the top bar.
 - **Updates** (desktop app): **Check for updates once a day** and **Check now**. When a new
   version is out, **Update to …** and **What's new** (its release page) appear here. See
   [Updates](updates.md).
-- **Appearance:** dark (the default) or light. The half-filled circle in the top bar switches too.
+- **Appearance:** light (the default) or dark. The half-filled circle in the top bar switches too.

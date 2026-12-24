@@ -65,6 +65,8 @@ What each kind of record holds:
 - **HP pills:** click one to change it: type an amount, then **Enter** for damage or
   **Shift+Enter** to heal (or the buttons, plus **Temp** for temporary hit points).
 - Conditions on each combatant, and combatants you can mark as hidden.
+- When the list is narrow (on a phone, or on a tablet with both side columns open), the rows leave
+  out AC and the eye that hides a combatant. Hide the left column or drag a border to see them.
 
 ## Right: the reference panel
 
